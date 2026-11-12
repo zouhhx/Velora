@@ -1,27 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- Debug-only Phase 0 probe becomes the launcher for the probe APK. -->
+        <!-- Debug-only Phase 0 probe. NOT the launcher: normal debug builds launch
+             MainActivity. Reach the probe via:
+             adb shell am start -n com.zouhu.speedlimit/.probe.ProbeActivity -->
         <activity
             android:name="com.zouhu.speedlimit.probe.ProbeActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
-            android:theme="@style/Theme.AppCompat.NoActionBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <!-- Keep a single launcher icon in the probe APK. -->
-        <activity android:name="com.zouhu.speedlimit.ui.MainActivity">
-            <intent-filter tools:node="remove">
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
