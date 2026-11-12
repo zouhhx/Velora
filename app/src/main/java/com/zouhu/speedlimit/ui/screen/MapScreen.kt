@@ -77,12 +77,15 @@ import com.baidu.mapapi.map.MapStatus
 import com.baidu.mapapi.map.MapStatusUpdateFactory
 import com.baidu.mapapi.map.Marker
 import com.baidu.mapapi.map.MarkerOptions
+import com.baidu.mapapi.map.Polyline
+import com.baidu.mapapi.map.PolylineOptions
 import com.baidu.mapapi.map.TextureMapView
 import com.baidu.mapapi.map.UiSettings
 import com.baidu.mapapi.model.LatLng
 import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.data.map.baidu.MapImageCache
+import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.ui.component.MapBackdrop
 import com.zouhu.speedlimit.ui.component.MiniLimitSign
@@ -119,6 +122,7 @@ fun MapLayer(
     loadStatic: Boolean,
     homeScale: Float,
     progress: Animatable<Float, AnimationVector1D>,
+    route: List<NavPoint> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -183,6 +187,7 @@ fun MapLayer(
                 edgeReady = snapshot != null,
                 onSnapshot = { bitmap -> if (mapVisible || hasFix) snapshot = bitmap },
                 onRevealed = { mapVisible = true },
+                route = route,
                 modifier = Modifier.fillMaxSize(),
             )
             // Same edge treatment as before, but cloned from a snapshot of the live
@@ -318,6 +323,7 @@ private fun LiveBaiduMap(
     edgeReady: Boolean,
     onSnapshot: (Bitmap) -> Unit,
     onRevealed: () -> Unit,
+    route: List<NavPoint> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -331,6 +337,8 @@ private fun LiveBaiduMap(
     }
     val mapHolder = remember { arrayOfNulls<TextureMapView>(1) }
     val markerHolder = remember { arrayOfNulls<Marker>(1) }
+    val routeHolder = remember { arrayOfNulls<Polyline>(1) }
+    val routeWidth = remember { (5f * context.resources.displayMetrics.density).coerceAtLeast(4f) }
     val pendingSnapshot = remember { arrayOfNulls<Runnable>(1) }
     val snapshotGeneration = remember { AtomicInteger(0) }
     val firstFrameSeen = remember { AtomicBoolean(false) }
@@ -552,6 +560,24 @@ private fun LiveBaiduMap(
             } else {
                 marker.position = target
             }
+
+            val routePts = route.mapNotNull { mapTarget(it.lat, it.lng) }
+            val poly = routeHolder[0]
+            if (routePts.size >= 2) {
+                if (poly == null) {
+                    routeHolder[0] = view.map.addOverlay(
+                        PolylineOptions()
+                            .points(routePts)
+                            .width(routeWidth)
+                            .color(colors.mint.toArgb()),
+                    ) as? Polyline
+                } else {
+                    poly.points = routePts
+                }
+            } else if (poly != null) {
+                poly.remove()
+                routeHolder[0] = null
+            }
         },
     )
 }
@@ -597,6 +623,7 @@ fun MapChrome(
     trafficLight: TrafficLightInfo?,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenNav: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -613,6 +640,17 @@ fun MapChrome(
         ) {
             CollapseButton(onClose)
             Spacer(Modifier.weight(1f))
+            Text(
+                "导航",
+                color = colors.text,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                    .clickable(onClick = onOpenNav)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+            )
             SettingsButton(onClick = onOpenSettings, size = 42.dp)
         }
 

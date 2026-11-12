@@ -54,6 +54,7 @@ import com.zouhu.speedlimit.ui.component.IntervalAvgCircle
 import com.zouhu.speedlimit.ui.component.LaneGuide
 import com.zouhu.speedlimit.ui.component.LimitSign
 import com.zouhu.speedlimit.ui.component.SpeedGauge
+import com.zouhu.speedlimit.ui.nav.NavScreen
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import kotlinx.coroutines.delay
@@ -66,12 +67,17 @@ private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 @Composable
 fun CruiseScreen(viewModel: CruiseViewModel) {
     var showSettings by remember { mutableStateOf(false) }
+    var showNav by remember { mutableStateOf(false) }
     var mapExpanded by remember { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
     val mapProgress = remember { Animatable(0f) }
 
-    BackHandler(enabled = showSettings || mapExpanded) {
-        if (showSettings) showSettings = false else mapExpanded = false
+    BackHandler(enabled = showSettings || mapExpanded || showNav) {
+        when {
+            showNav -> showNav = false
+            showSettings -> showSettings = false
+            else -> mapExpanded = false
+        }
     }
 
     LaunchedEffect(mapExpanded) {
@@ -128,6 +134,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 live = mapExpanded,
                 onClose = { mapExpanded = false },
                 onOpenSettings = { showSettings = true },
+                onOpenNav = { showNav = true },
             )
         }
 
@@ -140,6 +147,17 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 fadeOut(tween(160, easing = SlmEase)),
         ) {
             SettingsHost(viewModel = viewModel, onClose = { showSettings = false })
+        }
+
+        AnimatedVisibility(
+            visible = showNav,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(320, easing = SlmEase)) +
+                scaleIn(tween(420, easing = SlmEase), initialScale = 0.98f),
+            exit = fadeOut(tween(260, easing = SlmEase)) +
+                scaleOut(tween(360, easing = SlmEase), targetScale = 0.98f),
+        ) {
+            NavScreen(viewModel = viewModel, onExit = { showNav = false })
         }
     }
 }
@@ -307,6 +325,7 @@ private fun MapChromeHost(
     live: Boolean,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenNav: () -> Unit,
 ) {
     val initialStatus = remember(viewModel) {
         val s = viewModel.state.value
@@ -340,6 +359,7 @@ private fun MapChromeHost(
         trafficLight = status.trafficLight,
         onClose = onClose,
         onOpenSettings = onOpenSettings,
+        onOpenNav = onOpenNav,
         modifier = Modifier.fillMaxSize(),
     )
 }

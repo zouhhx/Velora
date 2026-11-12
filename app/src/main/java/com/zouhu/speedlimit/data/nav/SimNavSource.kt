@@ -56,7 +56,7 @@ class SimNavSource : NavSource {
         }
     }
 
-    private fun sample(t: Double): NavUiState {
+    internal fun sample(t: Double): NavUiState {
         val speed = (52 + 14 * sin(t / 3.0)).roundToInt().coerceIn(0, 120)
         val limit = 60
         val remainingSec = (CYCLE - t).roundToInt() * 12
