@@ -8,11 +8,13 @@ plugins {
 // The Android map AK is bound to package name + signing SHA1 at Baidu's console.
 // Keep it out of source control: local.properties is gitignored.
 def baiduMapAk = ''
+def mimoApiKey = ''
 def localProps = rootProject.file('local.properties')
 if (localProps.exists()) {
     def props = new Properties()
     localProps.withInputStream { props.load(it) }
     baiduMapAk = props.getProperty('baidu.map.ak', '')
+    mimoApiKey = props.getProperty('mimo.api.key', '')
 }
 
 android {
@@ -29,6 +31,9 @@ android {
 
         manifestPlaceholders = [baiduMapAk: baiduMapAk]
         buildConfigField "boolean", "BAIDU_MAP_ENABLED", baiduMapAk ? "true" : "false"
+        // MiMo TTS key for direct-to-cloud fallback when no gateway is reachable.
+        // Sourced from gitignored local.properties; user-approved for this personal app.
+        buildConfigField "String", "MIMO_API_KEY", "\"${mimoApiKey}\""
 
         ndk {
             // Baidu ships ~19 MB of native map libs per ABI; ship arm64 only.
