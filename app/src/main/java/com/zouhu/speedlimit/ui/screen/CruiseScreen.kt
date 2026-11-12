@@ -305,7 +305,7 @@ private fun MapLayerHost(
 private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
     val settingsFlow = remember(viewModel) {
         viewModel.state
-            .map { SettingsUi(it.thresholdPct, it.soundEnabled, it.keepScreenOn, it.directAk) }
+            .map { SettingsUi(it.thresholdPct, it.soundEnabled, it.keepScreenOn, it.directAk, it.ttsEnabled) }
             .distinctUntilChanged()
     }
     val state by settingsFlow.collectAsStateWithLifecycle(initialValue = SettingsUi())
@@ -313,6 +313,7 @@ private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
         state = state,
         onThreshold = viewModel::setThreshold,
         onSound = viewModel::setSoundEnabled,
+        onTts = viewModel::setTtsEnabled,
         onKeepScreenOn = viewModel::setKeepScreenOn,
         onDirectAk = viewModel::setDirectAk,
         onClose = onClose,

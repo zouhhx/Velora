@@ -8,6 +8,7 @@ import { CruiseGateway, capabilities } from './cruise.js';
 import { convertCoordinates } from './coordinates.js';
 import { MapGateway } from './maps.js';
 import { RoadStreams } from './stream.js';
+import { synthesizeSpeech } from './tts.js';
 import { sessionId } from './validation.js';
 
 function readConfigInteger(value, fallback, min, max, name) {
@@ -27,6 +28,7 @@ export function loadConfig(env = process.env) {
     port: readConfigInteger(env.PORT, 8787, 1, 65535, 'PORT'),
     quotaPerMinute: readConfigInteger(env.UPSTREAM_REQUESTS_PER_MINUTE, 90, 1, 1000, 'UPSTREAM_REQUESTS_PER_MINUTE'),
     timeoutMs: readConfigInteger(env.UPSTREAM_TIMEOUT_MS, 8000, 100, 30000, 'UPSTREAM_TIMEOUT_MS'),
+    mimoKey: env.MIMO_API_KEY || '',
   };
 }
 
@@ -55,7 +57,7 @@ function json(response, status, body, extraHeaders = {}) {
   response.end(data);
 }
 
-export function createGateway({ token, ak = '', client, now = Date.now, quotaPerMinute = 90, timeoutMs = 8000, minIntervalMs = 3000 }) {
+export function createGateway({ token, ak = '', client, now = Date.now, quotaPerMinute = 90, timeoutMs = 8000, minIntervalMs = 3000, mimoKey = '' }) {
   if (!token || token.length < 32) throw new Error('A private gateway token of at least 32 characters is required');
   const expected = createHash('sha256').update(`Bearer ${token}`).digest();
   const upstream = client ?? new BaiduClient({ ak, timeoutMs });
@@ -97,6 +99,12 @@ export function createGateway({ token, ak = '', client, now = Date.now, quotaPer
         result = await maps.geocode(await readJson(request));
       } else if (request.method === 'POST' && url.pathname === '/coord/convert') {
         result = convertCoordinates(await readJson(request));
+      } else if (request.method === 'POST' && url.pathname === '/tts') {
+        const { text } = await readJson(request);
+        const wav = await synthesizeSpeech(text, { apiKey: mimoKey, timeoutMs });
+        response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
+        response.end(wav);
+        return;
       } else {
         throw new ApiError(404, 'NOT_FOUND', 'Endpoint not found');
       }

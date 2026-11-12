@@ -32,6 +32,7 @@ data class AppSettings(
     val thresholdPct: Int = 10,
     val keepScreenOn: Boolean = true,
     val soundEnabled: Boolean = true,
+    val ttsEnabled: Boolean = true,
     val providerMode: String = "direct",
     val gatewayUrl: String = "",
     val gatewayToken: String = "",
@@ -54,6 +55,7 @@ class SettingsRepository(context: Context) {
         val THRESHOLD = intPreferencesKey("threshold")
         val KEEP_ON = booleanPreferencesKey("keep_on")
         val SOUND = booleanPreferencesKey("sound")
+        val TTS = booleanPreferencesKey("tts")
         val MODE = stringPreferencesKey("mode")
         val URL = stringPreferencesKey("gateway_url")
         val TOKEN = stringPreferencesKey("gateway_token")
@@ -66,6 +68,7 @@ class SettingsRepository(context: Context) {
             thresholdPct = p[Keys.THRESHOLD] ?: 10,
             keepScreenOn = p[Keys.KEEP_ON] ?: true,
             soundEnabled = p[Keys.SOUND] ?: true,
+            ttsEnabled = p[Keys.TTS] ?: true,
             providerMode = if (p[Keys.MODE] == "remote") "remote" else "direct",
             gatewayUrl = p[Keys.URL] ?: "",
             gatewayToken = credentials[Keys.TOKEN] ?: "",
@@ -79,6 +82,7 @@ class SettingsRepository(context: Context) {
     suspend fun setThreshold(v: Int) { ds.edit { it[Keys.THRESHOLD] = v } }
     suspend fun setKeepScreenOn(v: Boolean) { ds.edit { it[Keys.KEEP_ON] = v } }
     suspend fun setSoundEnabled(v: Boolean) { ds.edit { it[Keys.SOUND] = v } }
+    suspend fun setTtsEnabled(v: Boolean) { ds.edit { it[Keys.TTS] = v } }
     suspend fun setProviderMode(v: String) {
         require(v == "remote" || v == "direct")
         ds.edit { it[Keys.MODE] = v }

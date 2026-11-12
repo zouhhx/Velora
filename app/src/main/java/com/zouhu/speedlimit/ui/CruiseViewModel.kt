@@ -43,6 +43,7 @@ data class CruiseUiState(
     val intervalAvg: OverSpeedState = OverSpeedState.NORMAL,
     val thresholdPct: Int = 10,
     val soundEnabled: Boolean = true,
+    val ttsEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
     val gpsHasFix: Boolean = false,
     val latitude: Double = 0.0,
@@ -58,12 +59,16 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<CruiseUiState> = _state
     private val beepPlayer = BeepPlayer()
     private var lastOverSpeed = OverSpeedState.NORMAL
+    private val _navActive = MutableStateFlow(false)
+
+    /** Navigation arbitration: while nav is active, cruise capsules/beep are suppressed. */
+    fun setNavActive(v: Boolean) { _navActive.value = v }
 
     init {
         viewModelScope.launch {
             val roadFlow = AppGraph.providerFlow.flatMapLatest { it.observeRoadData() }
             combine(roadFlow, locationRepo.latest, settingsRepo.settings) { road, gps, settings ->
-                build(road, gps, settings)
+                build(road, gps, settings, _navActive.value)
             }
                 .flowOn(Dispatchers.Default)
                 .distinctUntilChanged()
@@ -72,13 +77,13 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
                         lastOverSpeed != OverSpeedState.SEVERE
                     lastOverSpeed = next.overSpeed
                     _state.value = next
-                    if (enteringSevere && next.soundEnabled) beepPlayer.beep()
+                    if (enteringSevere && next.soundEnabled && !_navActive.value) beepPlayer.beep()
                 }
         }
         AppGraph.attachUi(app)
     }
 
-    private fun build(road: RoadData, gps: GpsSample, settings: AppSettings): CruiseUiState {
+    private fun build(road: RoadData, gps: GpsSample, settings: AppSettings, navActive: Boolean): CruiseUiState {
         val speed = SpeedFilter.filter(gps.speedKmh)
         val th = settings.thresholdPct
         val over = OverspeedDetector.classify(speed, road.speedLimit, road.cameraAhead, road.interval.phase, th)
@@ -96,17 +101,18 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         return CruiseUiState(
             speedKmh = speed.roundToInt(),
             limit = road.speedLimit,
-            lanes = road.lanes,
+            lanes = if (navActive) emptyList() else road.lanes,
             overSpeed = over,
-            cameraAhead = road.cameraAhead,
+            cameraAhead = road.cameraAhead && !navActive,
             cameraType = road.cameraType,
             cameraDistText = distText,
             cameraLabel = label,
-            trafficLight = road.trafficLight,
+            trafficLight = if (navActive) null else road.trafficLight,
             interval = road.interval,
             intervalAvg = avg,
             thresholdPct = th,
             soundEnabled = settings.soundEnabled,
+            ttsEnabled = settings.ttsEnabled,
             keepScreenOn = settings.keepScreenOn,
             gpsHasFix = gps.hasFix,
             latitude = gps.latitude,
@@ -117,6 +123,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setThreshold(v: Int) { viewModelScope.launch { settingsRepo.setThreshold(v) } }
     fun setSoundEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setSoundEnabled(v) } }
+    fun setTtsEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setTtsEnabled(v) } }
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { settingsRepo.setKeepScreenOn(v) } }
     fun setDirectAk(v: String) { viewModelScope.launch { settingsRepo.setDirectAk(v) } }
 

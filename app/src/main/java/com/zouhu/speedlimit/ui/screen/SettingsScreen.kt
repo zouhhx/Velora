@@ -56,6 +56,7 @@ data class SettingsUi(
     val soundEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
     val directAk: String = "",
+    val ttsEnabled: Boolean = true,
 )
 
 @Composable
@@ -63,6 +64,7 @@ fun SettingsScreen(
     state: SettingsUi,
     onThreshold: (Int) -> Unit,
     onSound: (Boolean) -> Unit,
+    onTts: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onDirectAk: (String) -> Unit,
     onClose: () -> Unit,
@@ -159,6 +161,7 @@ fun SettingsScreen(
                     }
                 }
                 ToggleRow("超速提示音", state.soundEnabled, onSound)
+                ToggleRow("导航语音播报", state.ttsEnabled, onTts)
             }
 
             SectionLabel("显示")
