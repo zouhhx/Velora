@@ -72,9 +72,9 @@ class SettingsRepository(context: Context) {
             providerMode = if (p[Keys.MODE] == "remote") "remote" else "direct",
             gatewayUrl = p[Keys.URL] ?: "",
             gatewayToken = credentials[Keys.TOKEN] ?: "",
-            // The direct Baidu AK is user-supplied from the settings screen.
-            // Never commit it or bake it into a distributable APK.
-            directAk = credentials[Keys.DIRECT_AK] ?: "",
+            // Direct Baidu AK: defaults to the local build key (user-approved for this
+            // personal, self-distributed build); overridable in settings. Not for public redistribution.
+            directAk = credentials[Keys.DIRECT_AK] ?: com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK,
             debugLog = p[Keys.LOG] ?: false,
         )
     }

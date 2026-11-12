@@ -34,6 +34,7 @@ android {
         // MiMo TTS key for direct-to-cloud fallback when no gateway is reachable.
         // Sourced from gitignored local.properties; user-approved for this personal app.
         buildConfigField "String", "MIMO_API_KEY", "\"${mimoApiKey}\""
+        buildConfigField "String", "BAIDU_MAP_AK", "\"${baiduMapAk}\""
 
         ndk {
             // Baidu ships ~19 MB of native map libs per ABI; ship arm64 only.
