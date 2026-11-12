@@ -1,0 +1,90 @@
+package com.zouhu.speedlimit.data.settings
+
+import android.content.Context
+import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import java.io.File
+
+// Remove the old vendor credential before exposing any settings to consumers.
+internal class GatewaySettingsMigration : DataMigration<Preferences> {
+    private val legacyKey = stringPreferencesKey("ak")
+    private val mode = stringPreferencesKey("mode")
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        currentData.contains(legacyKey) || currentData[mode] == "baidu" || currentData[mode] == "simulation"
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        remove(legacyKey)
+        if (this[mode] == "baidu") this[mode] = "remote"
+        if (this[mode] == "simulation") this[mode] = "direct"
+    }
+    override suspend fun cleanUp() = Unit
+}
+
+data class AppSettings(
+    val thresholdPct: Int = 10,
+    val keepScreenOn: Boolean = true,
+    val soundEnabled: Boolean = true,
+    val providerMode: String = "direct",
+    val gatewayUrl: String = "",
+    val gatewayToken: String = "",
+    val directAk: String = "",
+    val debugLog: Boolean = false,
+) {
+    override fun toString(): String = "AppSettings(providerMode=$providerMode, credentials=redacted)"
+}
+
+class SettingsRepository(context: Context) {
+    private val ds = PreferenceDataStoreFactory.create(migrations = listOf(GatewaySettingsMigration())) {
+        context.preferencesDataStoreFile("slm_settings")
+    }
+    // noBackupFilesDir is excluded from both cloud backup and device-to-device transfer.
+    private val auth = PreferenceDataStoreFactory.create {
+        File(context.noBackupFilesDir, "gateway_auth.preferences_pb")
+    }
+
+    private object Keys {
+        val THRESHOLD = intPreferencesKey("threshold")
+        val KEEP_ON = booleanPreferencesKey("keep_on")
+        val SOUND = booleanPreferencesKey("sound")
+        val MODE = stringPreferencesKey("mode")
+        val URL = stringPreferencesKey("gateway_url")
+        val TOKEN = stringPreferencesKey("gateway_token")
+        val DIRECT_AK = stringPreferencesKey("direct_ak")
+        val LOG = booleanPreferencesKey("log")
+    }
+
+    val settings: Flow<AppSettings> = combine(ds.data, auth.data) { p, credentials ->
+        AppSettings(
+            thresholdPct = p[Keys.THRESHOLD] ?: 10,
+            keepScreenOn = p[Keys.KEEP_ON] ?: true,
+            soundEnabled = p[Keys.SOUND] ?: true,
+            providerMode = if (p[Keys.MODE] == "remote") "remote" else "direct",
+            gatewayUrl = p[Keys.URL] ?: "",
+            gatewayToken = credentials[Keys.TOKEN] ?: "",
+            // The direct Baidu AK is user-supplied from the settings screen.
+            // Never commit it or bake it into a distributable APK.
+            directAk = credentials[Keys.DIRECT_AK] ?: "",
+            debugLog = p[Keys.LOG] ?: false,
+        )
+    }
+
+    suspend fun setThreshold(v: Int) { ds.edit { it[Keys.THRESHOLD] = v } }
+    suspend fun setKeepScreenOn(v: Boolean) { ds.edit { it[Keys.KEEP_ON] = v } }
+    suspend fun setSoundEnabled(v: Boolean) { ds.edit { it[Keys.SOUND] = v } }
+    suspend fun setProviderMode(v: String) {
+        require(v == "remote" || v == "direct")
+        ds.edit { it[Keys.MODE] = v }
+    }
+    suspend fun setGatewayUrl(v: String) { ds.edit { it[Keys.URL] = v } }
+    suspend fun setGatewayToken(v: String) { auth.edit { it[Keys.TOKEN] = v } }
+    suspend fun setDirectAk(v: String) { auth.edit { it[Keys.DIRECT_AK] = v } }
+    suspend fun setDebugLog(v: Boolean) { ds.edit { it[Keys.LOG] = v } }
+}

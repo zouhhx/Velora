@@ -1,0 +1,730 @@
+package com.zouhu.speedlimit.ui.screen
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.baidu.mapapi.map.BaiduMap
+import com.baidu.mapapi.map.BitmapDescriptorFactory
+import com.baidu.mapapi.map.LogoPosition
+import com.baidu.mapapi.map.MapStatus
+import com.baidu.mapapi.map.MapStatusUpdateFactory
+import com.baidu.mapapi.map.Marker
+import com.baidu.mapapi.map.MarkerOptions
+import com.baidu.mapapi.map.TextureMapView
+import com.baidu.mapapi.map.UiSettings
+import com.baidu.mapapi.model.LatLng
+import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
+import com.zouhu.speedlimit.data.map.baidu.CoordUtil
+import com.zouhu.speedlimit.data.map.baidu.MapImageCache
+import com.zouhu.speedlimit.domain.model.TrafficLightInfo
+import com.zouhu.speedlimit.ui.component.MapBackdrop
+import com.zouhu.speedlimit.ui.component.MiniLimitSign
+import com.zouhu.speedlimit.ui.component.SettingsButton
+import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
+import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.log2
+import kotlin.math.roundToInt
+
+// Keep the on-screen content scale identical in home and detail. In portrait the
+// home map is rendered at zoom 18 and downscaled by 0.38, so the detail render
+// zoom must be 18 + log2(0.38) = 16.604. Landscape home is translation-only
+// (scale 1), so its detail zoom is 18.
+private const val HOME_MAP_ZOOM = 18f
+private const val MAP_ZOOM_ANIM_MS = 620
+private const val MAP_RECENTER_ANIM_MS = 450
+
+private fun detailMapZoom(homeScale: Float): Float = HOME_MAP_ZOOM + log2(homeScale)
+
+@Composable
+fun MapLayer(
+    ak: String,
+    latitude: Double,
+    longitude: Double,
+    hasFix: Boolean,
+    showStatic: Boolean,
+    loadStatic: Boolean,
+    homeScale: Float,
+    progress: Animatable<Float, AnimationVector1D>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val liveMap = BaiduMapSdk.available
+    // The static-image fallback only exists for builds without the Android map AK/SDK.
+    val canLoadStatic = !liveMap && ak.isNotBlank() && hasFix
+    val centerLat = remember(loadStatic, canLoadStatic) { latitude }
+    val centerLng = remember(loadStatic, canLoadStatic) { longitude }
+    val cacheKey = remember(ak, centerLat, centerLng) {
+        "$ak:${(centerLat * 200).roundToInt()}:${(centerLng * 200).roundToInt()}"
+    }
+    var image by remember(cacheKey) { mutableStateOf(MapImageCache.get(cacheKey)) }
+
+    LaunchedEffect(cacheKey, canLoadStatic, loadStatic) {
+        if (!canLoadStatic || !loadStatic || image != null) return@LaunchedEffect
+        // Legacy fallback only: prefetch while expanding, display after it settles.
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(centerLat, centerLng)
+                val url = "https://api.map.baidu.com/staticimage/v2?ak=$ak" +
+                    "&center=$bdLng,$bdLat&zoom=16&width=1024&height=1024" +
+                    "&markers=$bdLng,$bdLat&markerStyles=l,A"
+                val connection = URL(url).openConnection().apply {
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                }
+                connection.getInputStream().use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            MapImageCache.put(cacheKey, loaded)
+            image = loaded
+        }
+    }
+
+    val fallbackImage = if (!liveMap && showStatic) image else null
+    var snapshot by remember { mutableStateOf<Bitmap?>(null) }
+    var mapVisible by remember { mutableStateOf(false) }
+    val revealAlpha by animateFloatAsState(
+        targetValue = if (mapVisible) 1f else 0f,
+        animationSpec = tween(280),
+        label = "mapRevealAlpha",
+    )
+    val snapshotImage = remember(snapshot) { snapshot?.asImageBitmap() }
+
+    // A fix can flicker before the first reveal; never let an older location's
+    // snapshot become the edge of a newer location.
+    LaunchedEffect(hasFix, mapVisible) {
+        if (!mapVisible && !hasFix) snapshot = null
+    }
+
+    Box(modifier.fillMaxSize().background(colors.mapBg)) {
+        if (liveMap) {
+            LiveBaiduMap(
+                latitude = latitude,
+                longitude = longitude,
+                hasFix = hasFix,
+                interactive = showStatic,
+                detail = loadStatic,
+                detailZoom = detailMapZoom(homeScale),
+                mapAlpha = if (mapVisible) revealAlpha else 0.001f,
+                edgeReady = snapshot != null,
+                onSnapshot = { bitmap -> if (mapVisible || hasFix) snapshot = bitmap },
+                onRevealed = { mapVisible = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Same edge treatment as before, but cloned from a snapshot of the live
+            // map: 1/4 resolution + mask union keeps the RenderEffect cheap, and a
+            // TextureView itself cannot be captured by Compose's blur layer. The
+            // edge fade shares the map's reveal alpha so neutral -> real is one fade.
+            val edgeImage = snapshotImage
+            if (!showStatic && mapVisible && edgeImage != null) {
+                MapEdgeBlur(progress, revealAlpha) {
+                    SnapshotVisual(edgeImage, Modifier.fillMaxSize())
+                }
+            }
+        } else {
+            Crossfade(
+                targetState = fallbackImage,
+                animationSpec = tween(280),
+                label = "mapImage",
+            ) { bitmap ->
+                MapVisual(bitmap, Modifier.fillMaxSize())
+            }
+            if (!showStatic) {
+                MapEdgeBlur(progress) {
+                    MapVisual(fallbackImage, Modifier.fillMaxSize())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapEdgeBlur(
+    progress: Animatable<Float, AnimationVector1D>,
+    revealFactor: Float = 1f,
+    content: @Composable () -> Unit,
+) {
+    // Blurred clone of the SAME map, masked so blur hugs the left + bottom-left
+    // edges and fades out toward the focal right side. Two stacked masks reproduce
+    // the HTML union (to-top-right ∪ to-right). Rendered at 1/4 resolution then
+    // scaled back up: blur is low-frequency so this looks identical, but the
+    // per-frame RenderEffect is ~16x cheaper (keeps the transition at 120fps).
+    // Skipped entirely once the map is expanded/settled (blur alpha would be 0).
+    Box(
+        Modifier
+            .fillMaxSize(0.25f)
+            .graphicsLayer {
+                alpha = ((1f - progress.value) * revealFactor).coerceIn(0f, 1f)
+                scaleX = 4f
+                scaleY = 4f
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+            .blur(1.75.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Black,
+                            0.14f to Color.Black,
+                            0.60f to Color.Transparent,
+                        ),
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, 0f),
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+    ) {
+        content()
+    }
+    Box(
+        Modifier
+            .fillMaxSize(0.25f)
+            .graphicsLayer {
+                alpha = ((1f - progress.value) * revealFactor).coerceIn(0f, 1f)
+                scaleX = 4f
+                scaleY = 4f
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+            .blur(1.75.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Black,
+                            0.07f to Color.Black,
+                            0.48f to Color.Transparent,
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, 0f),
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun MapVisual(bitmap: Bitmap?, modifier: Modifier = Modifier) {
+    if (bitmap != null) {
+        Image(
+            bitmap.asImageBitmap(),
+            contentDescription = "当前地点地图",
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+        )
+    } else {
+        MapBackdrop(modifier)
+    }
+}
+
+@Composable
+private fun SnapshotVisual(image: ImageBitmap, modifier: Modifier = Modifier) {
+    Image(
+        bitmap = image,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun LiveBaiduMap(
+    latitude: Double,
+    longitude: Double,
+    hasFix: Boolean,
+    interactive: Boolean,
+    detail: Boolean,
+    detailZoom: Float,
+    mapAlpha: Float,
+    edgeReady: Boolean,
+    onSnapshot: (Bitmap) -> Unit,
+    onRevealed: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val colors = LocalSlmColors.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val currentOnSnapshot by rememberUpdatedState(onSnapshot)
+    val currentOnRevealed by rememberUpdatedState(onRevealed)
+    val markerIcon = remember(colors.mint) {
+        BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
+    }
+    val mapHolder = remember { arrayOfNulls<TextureMapView>(1) }
+    val markerHolder = remember { arrayOfNulls<Marker>(1) }
+    val pendingSnapshot = remember { arrayOfNulls<Runnable>(1) }
+    val snapshotGeneration = remember { AtomicInteger(0) }
+    val firstFrameSeen = remember { AtomicBoolean(false) }
+    val firstFrameNow = remember { AtomicBoolean(false) }
+    val hasFixNow = remember { AtomicBoolean(false) }
+    val cameraMoving = remember { AtomicBoolean(false) }
+    val active = remember { booleanArrayOf(true) }
+    var firstFrame by remember { mutableStateOf(false) }
+    var revealStarted by remember { mutableStateOf(false) }
+    var initialCameraSet by remember { mutableStateOf(false) }
+    var zoomTransitionInitialized by remember { mutableStateOf(false) }
+
+    val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
+        scope.launch(Dispatchers.Default) {
+            val source = if (bitmap.config == Bitmap.Config.HARDWARE) {
+                runCatching { bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: bitmap
+            } else {
+                bitmap
+            }
+            val width = (source.width / 4).coerceAtLeast(1)
+            val height = (source.height / 4).coerceAtLeast(1)
+            val scaled = runCatching { source.scale(width, height) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (active[0] && generation == snapshotGeneration.get() && scaled != null) {
+                    currentOnSnapshot(scaled)
+                }
+            }
+        }
+    }
+
+    val scheduleSnapshot: (TextureMapView, Long) -> Unit = { view, delayMs ->
+        pendingSnapshot[0]?.let { view.removeCallbacks(it) }
+        val generation = snapshotGeneration.incrementAndGet()
+        val runnable = Runnable {
+            pendingSnapshot[0] = null
+            // Never capture a mid-animation frame, the SDK default area, or a
+            // previous location: only a settled camera after a fix/reveal.
+            if (active[0] && !cameraMoving.get() && firstFrameNow.get() &&
+                (hasFixNow.get() || revealStarted)
+            ) {
+                runCatching {
+                    view.map.snapshot { bitmap ->
+                        if (bitmap != null) deliverSnapshot(bitmap, generation)
+                    }
+                }
+            }
+        }
+        pendingSnapshot[0] = runnable
+        view.postDelayed(runnable, delayMs)
+    }
+
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            val view = mapHolder[0] ?: return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            active[0] = false
+            pendingSnapshot[0]?.let { runnable -> mapHolder[0]?.removeCallbacks(runnable) }
+            pendingSnapshot[0] = null
+            mapHolder[0]?.let {
+                it.onPause()
+                it.onDestroy()
+            }
+            mapHolder[0] = null
+        }
+    }
+
+    // Neutral loading surface until the map has both a first frame and a GPS fix,
+    // and the snapshot for its edge is ready. Then map + blurred edge fade in over
+    // the neutral surface as one crossfade.
+    LaunchedEffect(firstFrame, hasFix, edgeReady) {
+        if (firstFrame && hasFix && edgeReady && !revealStarted) {
+            revealStarted = true
+            currentOnRevealed()
+            // Re-capture after reveal so the edge matches tiles that finished later.
+            mapHolder[0]?.let { scheduleSnapshot(it, 200) }
+        }
+    }
+
+    // Never hold the home surface hostage if the snapshot never arrives.
+    LaunchedEffect(firstFrame, hasFix) {
+        if (firstFrame && hasFix && !revealStarted) {
+            delay(1_800)
+            if (!revealStarted) {
+                revealStarted = true
+                currentOnRevealed()
+                mapHolder[0]?.let { scheduleSnapshot(it, 250) }
+            }
+        }
+    }
+
+    // Do not keep the map hidden forever if the SDK never reports a first frame.
+    LaunchedEffect(Unit) {
+        delay(3_000)
+        firstFrameNow.set(true)
+        firstFrame = true
+    }
+
+    // First fix: establish the camera at the zoom for the current state. One-time
+    // set while the map is still neutral/hidden; never a lower zoom.
+    LaunchedEffect(hasFix, detail) {
+        if (!hasFix || initialCameraSet) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
+        view.map.setMapStatus(
+            MapStatusUpdateFactory.newLatLngZoom(
+                target,
+                if (detail) detailZoom else HOME_MAP_ZOOM,
+            ),
+        )
+        initialCameraSet = true
+    }
+
+    // Explicit open/close only: animate the render zoom so the on-screen content
+    // scale stays equal to the home equivalent (portrait: 18 * 0.38 = 16.604).
+    // The center is preserved; recenter happens separately after the transform.
+    LaunchedEffect(detail, detailZoom) {
+        if (!zoomTransitionInitialized) {
+            zoomTransitionInitialized = true
+            return@LaunchedEffect
+        }
+        // The camera may exist even if the fix just dropped; still restore the
+        // home/detail baseline on an explicit open/close.
+        if (!initialCameraSet) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        view.map.animateMapStatus(
+            MapStatusUpdateFactory.zoomTo(
+                if (detail) detailZoom else HOME_MAP_ZOOM,
+            ),
+            MAP_ZOOM_ANIM_MS,
+        )
+    }
+
+    // Recenter only after the shared-element transform settles, preserving the
+    // current zoom so a manual zoom in detail is never overwritten by data or
+    // lifecycle state changes.
+    LaunchedEffect(interactive, hasFix) {
+        if (!interactive || !hasFix) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
+        view.map.animateMapStatus(
+            MapStatusUpdateFactory.newLatLng(target),
+            MAP_RECENTER_ANIM_MS,
+        )
+    }
+
+    AndroidView(
+        modifier = modifier.graphicsLayer { alpha = mapAlpha },
+        factory = { ctx ->
+            TextureMapView(ctx).apply {
+                val mapView = this
+                onCreate(ctx, null)
+                showZoomControls(false)
+                showScaleControl(false)
+                setLogoPosition(LogoPosition.logoPostionCenterBottom)
+                map.apply {
+                    setMapType(BaiduMap.MAP_TYPE_NORMAL)
+                    setTrafficEnabled(false)
+                    setBuildingsEnabled(false)
+                    uiSettings.isCompassEnabled = false
+                    uiSettings.isOverlookingGesturesEnabled = false
+                    setInteractive(uiSettings, interactive)
+                    setOnFirstFrameDrawListener {
+                        if (firstFrameSeen.compareAndSet(false, true)) {
+                            post {
+                                firstFrameNow.set(true)
+                                firstFrame = true
+                                scheduleSnapshot(mapView, 250)
+                            }
+                        }
+                    }
+                    setOnMapStatusChangeListener(object : BaiduMap.OnMapStatusChangeListener {
+                        override fun onMapStatusChangeStart(status: MapStatus) {
+                            cameraMoving.set(true)
+                            pendingSnapshot[0]?.let { mapView.removeCallbacks(it) }
+                            pendingSnapshot[0] = null
+                        }
+
+                        override fun onMapStatusChangeStart(status: MapStatus, reason: Int) {
+                            cameraMoving.set(true)
+                            pendingSnapshot[0]?.let { mapView.removeCallbacks(it) }
+                            pendingSnapshot[0] = null
+                        }
+
+                        override fun onMapStatusChange(status: MapStatus) = Unit
+                        override fun onMapStatusChangeFinish(status: MapStatus) {
+                            cameraMoving.set(false)
+                            scheduleSnapshot(mapView, 250)
+                        }
+                    })
+                }
+                mapHolder[0] = this
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onResume()
+            }
+        },
+        update = { view ->
+            setInteractive(view.map.uiSettings, interactive)
+            hasFixNow.set(hasFix)
+
+            if (!hasFix) return@AndroidView
+            val target = mapTarget(latitude, longitude) ?: return@AndroidView
+            val marker = markerHolder[0]
+            if (marker == null) {
+                markerHolder[0] = view.map.addOverlay(
+                    MarkerOptions()
+                        .position(target)
+                        .icon(markerIcon)
+                        .anchor(0.5f, 0.5f)
+                        .zIndex(10)
+                        .flat(true),
+                ) as? Marker
+            } else {
+                marker.position = target
+            }
+        },
+    )
+}
+
+private fun setInteractive(settings: UiSettings, interactive: Boolean) {
+    settings.isScrollGesturesEnabled = interactive
+    settings.isZoomGesturesEnabled = interactive
+    settings.isRotateGesturesEnabled = interactive
+    settings.setDoubleClickZoomEnabled(interactive)
+    settings.setTwoTouchClickZoomEnabled(interactive)
+    settings.isOverlookingGesturesEnabled = false
+}
+
+private fun mapTarget(latitude: Double, longitude: Double): LatLng? {
+    if (latitude == 0.0 && longitude == 0.0) return null
+    val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(latitude, longitude)
+    if (!bdLat.isFinite() || !bdLng.isFinite()) return null
+    return LatLng(bdLat, bdLng)
+}
+
+private fun locationDot(context: Context, color: Int): Bitmap {
+    val size = (36 * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+    val bitmap = createBitmap(size, size)
+    val canvas = AndroidCanvas(bitmap)
+    val center = size / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = ColorUtils.setAlphaComponent(color, 48)
+    canvas.drawCircle(center, center, center, paint)
+    paint.color = color
+    canvas.drawCircle(center, center, center * 0.54f, paint)
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = center * 0.18f
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(center, center, center * 0.54f, paint)
+    return bitmap
+}
+
+@Composable
+fun MapChrome(
+    speedKmh: Int,
+    over: Boolean,
+    limit: Int?,
+    trafficLight: TrafficLightInfo?,
+    onClose: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val floatGap by animateDpAsState(if (limit != null) 14.dp else 0.dp, tween(450))
+    Box(modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CollapseButton(onClose)
+            Spacer(Modifier.weight(1f))
+            SettingsButton(onClick = onOpenSettings, size = 42.dp)
+        }
+
+        TrafficLightCapsule(
+            info = trafficLight,
+            compact = true,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 14.dp),
+        )
+
+        Row(
+            Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 18.dp, bottom = 18.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .clickable(onClick = onClose)
+                .padding(horizontal = 20.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    speedKmh.toString(),
+                    color = if (over) colors.red else colors.text,
+                    fontSize = 36.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.Light,
+                )
+                Text(
+                    "KM/H",
+                    color = colors.dim,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 2.sp,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            Spacer(Modifier.width(floatGap))
+            MiniLimitSign(limit, size = 46.dp)
+        }
+
+        // The legend describes the decorative fallback map; the live SDK map has no
+        // route/camera/sign overlays, so keeping it would be misleading.
+        if (!BaiduMapSdk.available) {
+            MapLegend(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 18.dp, bottom = 18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CollapseButton(onClose: () -> Unit) {
+    val colors = LocalSlmColors.current
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(13.dp))
+            .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val path = Path().apply {
+                moveTo(size.width * 0.62f, size.height * 0.2f)
+                lineTo(size.width * 0.35f, size.height * 0.5f)
+                lineTo(size.width * 0.62f, size.height * 0.8f)
+            }
+            drawPath(
+                path,
+                colors.text,
+                style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MapLegend(modifier: Modifier = Modifier) {
+    val colors = LocalSlmColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(13.dp))
+            .background(colors.surface.copy(alpha = 0.92f))
+            .border(1.dp, colors.text.copy(alpha = 0.08f), RoundedCornerShape(13.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        LegendRow(colors.mint, "当前路线", ring = false)
+        LegendRow(colors.red, "电子眼测速", ring = false)
+        LegendRow(Color.White, "限速牌", ring = true)
+    }
+}
+
+@Composable
+private fun LegendRow(color: Color, label: String, ring: Boolean) {
+    val colors = LocalSlmColors.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier
+                .size(10.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color)
+                .then(if (ring) Modifier.border(2.dp, colors.sign, RoundedCornerShape(3.dp)) else Modifier),
+        )
+        Text(label, color = colors.muted, fontSize = 11.sp)
+    }
+}

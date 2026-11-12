@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+dist/
+.tools/
+*.iml
+.idea/
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/node_modules/
