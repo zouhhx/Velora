@@ -75,6 +75,7 @@ import com.baidu.mapapi.map.BitmapDescriptorFactory
 import com.baidu.mapapi.map.LogoPosition
 import com.baidu.mapapi.map.MapStatus
 import com.baidu.mapapi.map.MapStatusUpdateFactory
+import com.baidu.mapapi.model.LatLngBounds
 import com.baidu.mapapi.map.Marker
 import com.baidu.mapapi.map.MarkerOptions
 import com.baidu.mapapi.map.Polyline
@@ -123,6 +124,7 @@ fun MapLayer(
     homeScale: Float,
     progress: Animatable<Float, AnimationVector1D>,
     route: List<NavPoint> = emptyList(),
+    fitRoute: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -188,6 +190,7 @@ fun MapLayer(
                 onSnapshot = { bitmap -> if (mapVisible || hasFix) snapshot = bitmap },
                 onRevealed = { mapVisible = true },
                 route = route,
+                fitRoute = fitRoute,
                 modifier = Modifier.fillMaxSize(),
             )
             // Same edge treatment as before, but cloned from a snapshot of the live
@@ -324,6 +327,7 @@ private fun LiveBaiduMap(
     onSnapshot: (Bitmap) -> Unit,
     onRevealed: () -> Unit,
     route: List<NavPoint> = emptyList(),
+    fitRoute: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -350,6 +354,7 @@ private fun LiveBaiduMap(
     var revealStarted by remember { mutableStateOf(false) }
     var initialCameraSet by remember { mutableStateOf(false) }
     var zoomTransitionInitialized by remember { mutableStateOf(false) }
+    var fittedRoute by remember { mutableStateOf<List<NavPoint>?>(null) }
 
     val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
         scope.launch(Dispatchers.Default) {
@@ -561,7 +566,18 @@ private fun LiveBaiduMap(
                 marker.position = target
             }
 
-            val routePts = route.mapNotNull { mapTarget(it.lat, it.lng) }
+            // Route plan points are already bd09; do NOT re-convert via mapTarget.
+            val routePts = route.map { LatLng(it.lat, it.lng) }
+            if (fitRoute && routePts.size >= 2 && route != fittedRoute) {
+                val builder = LatLngBounds.Builder()
+                routePts.forEach { builder.include(it) }
+                runCatching {
+                    view.map.animateMapStatus(MapStatusUpdateFactory.newLatLngBounds(builder.build(), 120, 120), 300)
+                }
+                fittedRoute = route
+            } else if (!fitRoute) {
+                fittedRoute = null
+            }
             val poly = routeHolder[0]
             if (routePts.size >= 2) {
                 if (poly == null) {

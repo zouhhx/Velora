@@ -5,13 +5,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.util.Log
 import android.view.View
 import com.baidu.navisdk.adapter.BaiduNaviManagerFactory
 import com.baidu.navisdk.adapter.BNRoutePlanNode
 import com.baidu.navisdk.adapter.BNaviCommonParams
+import com.baidu.navisdk.adapter.struct.BNaviInitConfig
 import com.baidu.navisdk.adapter.IBNRouteGuideManager
 import com.baidu.navisdk.adapter.IBNRoutePlanManager
 import com.baidu.navisdk.adapter.IBNaviListener
+import com.baidu.navisdk.adapter.IBaiduNaviManager
 import com.baidu.navisdk.adapter.struct.BNCameraInfo
 import com.baidu.navisdk.adapter.struct.BNGuideConfig
 import com.baidu.navisdk.adapter.struct.BNTrafficLight
@@ -54,13 +57,51 @@ class BaiduNavSource : NavSource {
 
     private var activity: Activity? = null
     private var guideManager: IBNRouteGuideManager? = null
+    private var naviInited = false
+    private var initStarted = false
+    private var pendingPlan: (() -> Unit)? = null
     var guideView: View? = null
         private set
     private var routePoints: List<NavPoint> = emptyList()
     private var currentRoad: String = ""
     private var remainLights: Int = 0
 
-    fun attach(a: Activity) { activity = a }
+    fun attach(a: Activity) {
+        activity = a
+        ensureInit(a)
+    }
+
+    private fun ensureInit(a: Activity) {
+        if (initStarted) return
+        initStarted = true
+        val naviRoot = java.io.File(a.getExternalFilesDir(null) ?: a.filesDir, "BaiduNaviSDK").apply { mkdirs() }
+        val listener = object : IBaiduNaviManager.INaviInitListener {
+            override fun onAuthResult(status: Int, msg: String?) {
+                Log.i(TAG, "navi auth status=$status")
+            }
+
+            override fun initStart() = Unit
+
+            override fun initSuccess() {
+                naviInited = true
+                runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
+                Log.i(TAG, "navi initSuccess")
+                pendingPlan?.invoke()
+                pendingPlan = null
+            }
+
+            override fun initFailed(errorCode: Int) {
+                Log.w(TAG, "navi initFailed errorCode=$errorCode")
+            }
+        }
+        runCatching {
+            val config = BNaviInitConfig.Builder()
+                .sdcardRootPath(naviRoot.absolutePath)
+                .naviInitListener(listener)
+                .build()
+            BaiduNaviManagerFactory.getBaiduNaviManager().init(a.applicationContext, config)
+        }.onFailure { Log.w(TAG, "navi init throw: ${it.message}") }
+    }
 
     fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
         val s = BNRoutePlanNode.Builder().name("起点").latitude(start.lat).longitude(start.lng).build()
@@ -78,10 +119,15 @@ class BaiduNavSource : NavSource {
                 }
             }
         }
-        runCatching {
-            BaiduNaviManagerFactory.getRoutePlanManager()
-                .routePlan(listOf(s, eb.build()), IBNRoutePlanManager.RoutePlanPreference.ROUTE_PLAN_PREFERENCE_DEFAULT, Bundle(), handler)
-        }.onFailure { onResult(false) }
+        val doPlan = {
+            val ok = runCatching {
+                BaiduNaviManagerFactory.getRoutePlanManager()
+                    .routePlan(listOf(s, eb.build()), IBNRoutePlanManager.RoutePlanPreference.ROUTE_PLAN_PREFERENCE_DEFAULT, Bundle(), handler)
+            }.getOrDefault(false)
+            if (!ok) onResult(false)
+        }
+        // routePlan only works after navi initSuccess; queue until then.
+        if (naviInited) doPlan() else pendingPlan = doPlan
     }
 
     private fun captureRoute() {
@@ -208,5 +254,9 @@ class BaiduNavSource : NavSource {
         2 -> TrafficLightState.GREEN
         3 -> TrafficLightState.YELLOW
         else -> TrafficLightState.UNKNOWN
+    }
+
+    private companion object {
+        const val TAG = "VeloraNav"
     }
 }

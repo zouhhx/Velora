@@ -145,6 +145,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             loadStatic = mapExpanded,
             landscape = landscape,
             route = nav.route,
+            fitRoute = nav.route.isNotEmpty() && !navActive,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -204,6 +205,7 @@ private fun MapTransitionLayer(
     loadStatic: Boolean,
     landscape: Boolean,
     route: List<NavPoint> = emptyList(),
+    fitRoute: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val homeScale = if (landscape) 1f else 0.38f
@@ -253,6 +255,7 @@ private fun MapTransitionLayer(
             homeScale = homeScale,
             progress = progress,
             route = route,
+            fitRoute = fitRoute,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -311,6 +314,7 @@ private fun MapLayerHost(
     homeScale: Float,
     progress: Animatable<Float, AnimationVector1D>,
     route: List<NavPoint> = emptyList(),
+    fitRoute: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val initialTarget = remember(viewModel) {
@@ -335,6 +339,7 @@ private fun MapLayerHost(
         homeScale = homeScale,
         progress = progress,
         route = route,
+        fitRoute = fitRoute,
         modifier = modifier.fillMaxSize(),
     )
 }
