@@ -29,9 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.SimNavSource
-import com.zouhu.speedlimit.data.settings.AppSettings
 import com.zouhu.speedlimit.data.tts.TtsPlayer
-import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.model.NavManeuver
 import com.zouhu.speedlimit.ui.CruiseViewModel
 import com.zouhu.speedlimit.ui.screen.MapLayer
@@ -52,8 +50,6 @@ fun NavScreen(viewModel: CruiseViewModel, onExit: () -> Unit) {
     var useReal by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     val cruise by viewModel.state.collectAsStateWithLifecycle()
-    val settings by remember { AppGraph.settingsRepository(context).settings }
-        .collectAsStateWithLifecycle(initialValue = AppSettings())
     val realActive by real.active.collectAsStateWithLifecycle()
     val nav by (if (useReal) real.state else sim.state).collectAsStateWithLifecycle()
     val tts = remember { TtsPlayer(context) }
@@ -78,7 +74,7 @@ fun NavScreen(viewModel: CruiseViewModel, onExit: () -> Unit) {
             turn != null -> "前方${turn.distanceM}米${maneuverText(turn.maneuver)}进入${turn.roadName}"
             else -> null
         }
-        if (msg != null) tts.speak(msg, settings.gatewayUrl, settings.gatewayToken, cruise.ttsEnabled)
+        if (msg != null) tts.speak(msg, cruise.ttsEnabled)
     }
 
     Box(Modifier.fillMaxSize().background(colors.bg)) {
