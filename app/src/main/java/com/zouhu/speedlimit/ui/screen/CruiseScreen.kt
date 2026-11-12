@@ -1,5 +1,6 @@
 package com.zouhu.speedlimit.ui.screen
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -27,10 +28,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,9 +58,17 @@ import com.zouhu.speedlimit.ui.component.IntervalAvgCircle
 import com.zouhu.speedlimit.ui.component.LaneGuide
 import com.zouhu.speedlimit.ui.component.LimitSign
 import com.zouhu.speedlimit.ui.component.SpeedGauge
-import com.zouhu.speedlimit.ui.nav.NavScreen
+import com.zouhu.speedlimit.data.nav.BaiduNavSource
+import com.zouhu.speedlimit.data.nav.SimNavSource
+import com.zouhu.speedlimit.data.tts.TtsPlayer
+import com.zouhu.speedlimit.domain.model.NavManeuver
+import com.zouhu.speedlimit.domain.model.NavPoint
+import com.zouhu.speedlimit.domain.model.NavUiState
+import com.zouhu.speedlimit.ui.nav.NavHud
+import com.zouhu.speedlimit.ui.nav.NavSearchScreen
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -67,16 +79,43 @@ private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 @Composable
 fun CruiseScreen(viewModel: CruiseViewModel) {
     var showSettings by remember { mutableStateOf(false) }
-    var showNav by remember { mutableStateOf(false) }
     var mapExpanded by remember { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
     val mapProgress = remember { Animatable(0f) }
 
-    BackHandler(enabled = showSettings || mapExpanded || showNav) {
+    // Navigation lives inside the expanded map page (no separate nav screen).
+    val scope = rememberCoroutineScope()
+    val navSource = remember { BaiduNavSource() }
+    val sim = remember { SimNavSource() }
+    var demo by remember { mutableStateOf(false) }
+    var simJob by remember { mutableStateOf<Job?>(null) }
+    val cruise by viewModel.state.collectAsStateWithLifecycle()
+    val navActive by navSource.active.collectAsStateWithLifecycle()
+    val realNav by navSource.state.collectAsStateWithLifecycle()
+    val simNav by sim.state.collectAsStateWithLifecycle()
+    val nav = when {
+        navActive -> realNav
+        demo -> simNav
+        else -> NavUiState(speedKmh = cruise.speedKmh, speedLimit = cruise.limit)
+    }
+
+    BackHandler(enabled = showSettings || mapExpanded || navActive || demo) {
         when {
-            showNav -> showNav = false
             showSettings -> showSettings = false
+            navActive -> navSource.stop()
+            demo -> demo = false
             else -> mapExpanded = false
+        }
+    }
+    LaunchedEffect(demo) {
+        if (demo) simJob = sim.run(scope) else { simJob?.cancel(); simJob = null }
+    }
+    LaunchedEffect(navActive) { viewModel.setNavActive(navActive) }
+    DisposableEffect(Unit) {
+        onDispose {
+            simJob?.cancel()
+            navSource.stop()
+            viewModel.setNavActive(false)
         }
     }
 
@@ -105,6 +144,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             showStatic = mapSettled,
             loadStatic = mapExpanded,
             landscape = landscape,
+            route = nav.route,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -134,7 +174,12 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 live = mapExpanded,
                 onClose = { mapExpanded = false },
                 onOpenSettings = { showSettings = true },
-                onOpenNav = { showNav = true },
+                navSource = navSource,
+                nav = nav,
+                navActive = navActive,
+                demo = demo,
+                onDemoChange = { demo = it },
+                cruise = cruise,
             )
         }
 
@@ -148,17 +193,6 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         ) {
             SettingsHost(viewModel = viewModel, onClose = { showSettings = false })
         }
-
-        AnimatedVisibility(
-            visible = showNav,
-            modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(320, easing = SlmEase)) +
-                scaleIn(tween(420, easing = SlmEase), initialScale = 0.98f),
-            exit = fadeOut(tween(260, easing = SlmEase)) +
-                scaleOut(tween(360, easing = SlmEase), targetScale = 0.98f),
-        ) {
-            NavScreen(viewModel = viewModel, onExit = { showNav = false })
-        }
     }
 }
 
@@ -169,6 +203,7 @@ private fun MapTransitionLayer(
     showStatic: Boolean,
     loadStatic: Boolean,
     landscape: Boolean,
+    route: List<NavPoint> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val homeScale = if (landscape) 1f else 0.38f
@@ -217,6 +252,7 @@ private fun MapTransitionLayer(
             loadStatic = loadStatic,
             homeScale = homeScale,
             progress = progress,
+            route = route,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -274,6 +310,7 @@ private fun MapLayerHost(
     loadStatic: Boolean,
     homeScale: Float,
     progress: Animatable<Float, AnimationVector1D>,
+    route: List<NavPoint> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val initialTarget = remember(viewModel) {
@@ -297,6 +334,7 @@ private fun MapLayerHost(
         loadStatic = loadStatic,
         homeScale = homeScale,
         progress = progress,
+        route = route,
         modifier = modifier.fillMaxSize(),
     )
 }
@@ -326,8 +364,16 @@ private fun MapChromeHost(
     live: Boolean,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenNav: () -> Unit,
+    navSource: BaiduNavSource,
+    nav: NavUiState,
+    navActive: Boolean,
+    demo: Boolean,
+    onDemoChange: (Boolean) -> Unit,
+    cruise: CruiseUiState,
 ) {
+    val context = LocalContext.current
+    val tts = remember { TtsPlayer(context) }
+    var showSearch by remember { mutableStateOf(false) }
     val initialStatus = remember(viewModel) {
         val s = viewModel.state.value
         MapStatus(
@@ -353,16 +399,56 @@ private fun MapChromeHost(
             delay(120)
         }
     }
-    MapChrome(
-        speedKmh = status.speedKmh,
-        over = status.over,
-        limit = status.limit,
-        trafficLight = status.trafficLight,
-        onClose = onClose,
-        onOpenSettings = onOpenSettings,
-        onOpenNav = onOpenNav,
-        modifier = Modifier.fillMaxSize(),
-    )
+    LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
+    DisposableEffect(Unit) { onDispose { tts.release() } }
+    LaunchedEffect(nav.arrived, nav.reroute, nav.turn?.roadName, nav.turn?.distanceM) {
+        val turn = nav.turn
+        val msg = when {
+            nav.arrived -> "已到达目的地"
+            nav.reroute -> "偏航，正在重新规划路线"
+            turn != null -> "前方${turn.distanceM}米${maneuverText(turn.maneuver)}进入${turn.roadName}"
+            else -> null
+        }
+        if (msg != null) tts.speak(msg, cruise.ttsEnabled)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (navActive || demo) {
+            NavHud(nav = nav, onExit = { if (demo) onDemoChange(false) else navSource.stop() })
+        } else {
+            MapChrome(
+                speedKmh = status.speedKmh,
+                over = status.over,
+                limit = status.limit,
+                trafficLight = status.trafficLight,
+                onClose = onClose,
+                onOpenSettings = onOpenSettings,
+                onOpenSearch = { showSearch = true },
+                onToggleDemo = { onDemoChange(!demo) },
+                demo = demo,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (showSearch) {
+            NavSearchScreen(
+                source = navSource,
+                cruise = cruise,
+                onStartNav = { showSearch = false; onDemoChange(false) },
+                onBack = { showSearch = false },
+            )
+        }
+    }
+}
+
+private fun maneuverText(m: NavManeuver): String = when (m) {
+    NavManeuver.LEFT -> "左转"
+    NavManeuver.RIGHT -> "右转"
+    NavManeuver.UTURN -> "掉头"
+    NavManeuver.SLIGHT_LEFT -> "稍向左转"
+    NavManeuver.SLIGHT_RIGHT -> "稍向右转"
+    NavManeuver.ROUNDABOUT -> "进入环岛"
+    NavManeuver.ARRIVE -> "到达"
+    else -> "直行"
 }
 
 @Composable

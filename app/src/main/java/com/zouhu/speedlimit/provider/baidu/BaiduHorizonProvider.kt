@@ -1,5 +1,6 @@
 package com.zouhu.speedlimit.provider.baidu
 
+import android.util.Log
 import com.zouhu.speedlimit.data.map.baidu.BaiduHorizonClient
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
@@ -127,12 +128,15 @@ class BaiduHorizonProvider(
     }
 
     private val listener = object : BaiduHorizonClient.Listener {
-        override fun onAuthenticated() = synchronized(lock) {
-            if (!running) return
-            authenticated = true
-            backoffMs = 2_000L
-            status.value = ConnectionStatus.CONNECTING
-            resetSnapshotLocked()
+        override fun onAuthenticated() {
+            synchronized(lock) {
+                if (!running) return
+                authenticated = true
+                backoffMs = 2_000L
+                status.value = ConnectionStatus.CONNECTING
+                resetSnapshotLocked()
+                Log.i(TAG, "horizon authenticated")
+            }
         }
 
         override fun onEvent(event: HorizonEvent) = synchronized(lock) {
@@ -149,6 +153,7 @@ class BaiduHorizonProvider(
 
         override fun onClosed(code: Int, reason: String) = synchronized(lock) {
             if (!running) return
+            Log.w(TAG, "horizon closed code=$code reason=$reason")
             authenticated = false
             socket = null
             status.value = ConnectionStatus.OFFLINE
@@ -159,6 +164,7 @@ class BaiduHorizonProvider(
 
         override fun onFailure(error: Throwable) = synchronized(lock) {
             if (!running) return
+            Log.w(TAG, "horizon failure: ${error.message}")
             authenticated = false
             socket = null
             status.value = ConnectionStatus.OFFLINE
@@ -196,6 +202,7 @@ class BaiduHorizonProvider(
         if (!ensureVersionLocked(event.version)) return
         for (link in event.links) links[link.linkId] = link
         while (links.size > 512) links.remove(links.keys.first())
+        Log.i(TAG, "links=${event.links.size} withLimit=${event.links.count { (it.speedLimit ?: 0) > 0 }}")
         rebuildLocked()
     }
 
@@ -209,12 +216,14 @@ class BaiduHorizonProvider(
     private fun onLanesLocked(event: HorizonEvent.Lanes) {
         if (!ensureVersionLocked(event.version)) return
         laneArrows = event.arrows
+        Log.i(TAG, "laneArrows=${event.arrows.size}")
         rebuildLocked()
     }
 
     private fun onTrafficLightsLocked(event: HorizonEvent.TrafficLights) {
         if (!ensureVersionLocked(event.version)) return
         trafficLights = event.lights
+        Log.i(TAG, "trafficLights=${event.lights.size}")
         // Map the server clock onto the local clock so a skewed phone clock does
         // not shift the lamp phase/countdown. Keep the last calibration if this
         // particular message carries no ts.
@@ -377,10 +386,12 @@ class BaiduHorizonProvider(
     private fun currentLanesLocked(position: HorizonPosition): List<Lane> {
         if (laneArrows.isEmpty()) return emptyList()
         val samePath = laneArrows.filter { it.pathId == position.pathId }
-        if (samePath.isEmpty()) return emptyList()
-        val ahead = samePath.filter { it.offset >= position.offset - 5.0 }
+        // Fall back to all arrows when path ids disagree, so present lane data is
+        // not silently dropped by a path-id mismatch.
+        val pool = samePath.ifEmpty { laneArrows }
+        val ahead = pool.filter { it.offset >= position.offset - 5.0 }
         val arrow = ahead.minByOrNull { it.offset - position.offset }
-            ?: samePath.minByOrNull { abs(it.offset - position.offset) }
+            ?: pool.minByOrNull { abs(it.offset - position.offset) }
             ?: return emptyList()
         return HorizonProtocol.laneList(arrow)
     }
@@ -391,6 +402,7 @@ class BaiduHorizonProvider(
     }
 
     private companion object {
+        const val TAG = "VeloraHorizon"
         const val LIGHT_ALERT_RANGE_M = 300.0
         const val LIGHT_SAME_INTERSECTION_M = 8.0
     }
@@ -422,6 +434,20 @@ internal fun horizonTrafficLightPhases(statuses: List<HorizonTrafficLightStatus>
             countdownSec = status.countDown.coerceAtLeast(0),
             periodSec = period,
         )
+    }
+    if (phases.isEmpty()) {
+        // Fallback: a single usable current phase when the timeline is truncated
+        // (unknown lamp / missing period) but a color+countdown is present.
+        val first = statuses.orEmpty().firstOrNull {
+            TrafficLightState.fromLampStatus(it.lampStatus) != TrafficLightState.UNKNOWN && it.countDown > 0
+        }
+        if (first != null) {
+            phases += TrafficLightPhase(
+                state = TrafficLightState.fromLampStatus(first.lampStatus),
+                countdownSec = first.countDown,
+                periodSec = first.countDown,
+            )
+        }
     }
     return phases.takeIf { it.isNotEmpty() }
 }
