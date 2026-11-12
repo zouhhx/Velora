@@ -45,9 +45,9 @@ class SimNavSource : NavSource {
         NavPoint(32.1060, 118.9092),
     )
 
-    fun run(scope: CoroutineScope) {
+    fun run(scope: CoroutineScope): kotlinx.coroutines.Job {
         val t0 = System.currentTimeMillis()
-        scope.launch {
+        return scope.launch {
             while (isActive) {
                 val t = ((System.currentTimeMillis() - t0) / 1000.0) % CYCLE
                 _state.value = sample(t)

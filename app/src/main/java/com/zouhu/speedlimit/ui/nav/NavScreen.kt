@@ -5,7 +5,9 @@ import android.widget.FrameLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,14 +33,16 @@ import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.SimNavSource
 import com.zouhu.speedlimit.data.tts.TtsPlayer
 import com.zouhu.speedlimit.domain.model.NavManeuver
+import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.CruiseViewModel
 import com.zouhu.speedlimit.ui.screen.MapLayer
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import kotlinx.coroutines.Job
 
 /**
- * Navigation host (option B): our own map + Velora HUD. Guidance comes from a
- * [com.zouhu.speedlimit.data.nav.NavSource]: simulation for review, or the real
- * Baidu bridge once a route is planned and started from [NavSearchScreen].
+ * Navigation host (option B): our own map + Velora HUD. Entry is IDLE (real GPS speed,
+ * no guidance) until a route is planned and started; a deliberate "演示" toggle runs
+ * the simulation for review. Real guidance comes from [BaiduNavSource].
  */
 @Composable
 fun NavScreen(viewModel: CruiseViewModel, onExit: () -> Unit) {
@@ -48,21 +52,32 @@ fun NavScreen(viewModel: CruiseViewModel, onExit: () -> Unit) {
     val sim = remember { SimNavSource() }
     val real = remember { BaiduNavSource() }
     var useReal by remember { mutableStateOf(false) }
+    var demo by remember { mutableStateOf(false) }
+    var simJob by remember { mutableStateOf<Job?>(null) }
     var showSearch by remember { mutableStateOf(false) }
     val cruise by viewModel.state.collectAsStateWithLifecycle()
     val realActive by real.active.collectAsStateWithLifecycle()
-    val nav by (if (useReal) real.state else sim.state).collectAsStateWithLifecycle()
+    val realState by real.state.collectAsStateWithLifecycle()
+    val simState by sim.state.collectAsStateWithLifecycle()
+    val nav = when {
+        useReal -> realState
+        demo -> simState
+        else -> NavUiState(speedKmh = cruise.speedKmh, speedLimit = cruise.limit)
+    }
     val tts = remember { TtsPlayer(context) }
     val progress = remember { Animatable(1f) }
 
     DisposableEffect(Unit) {
         onDispose {
+            simJob?.cancel()
             tts.release()
             real.stop()
             viewModel.setNavActive(false)
         }
     }
-    LaunchedEffect(useReal) { if (!useReal) sim.run(scope) }
+    LaunchedEffect(demo) {
+        if (demo) simJob = sim.run(scope) else { simJob?.cancel(); simJob = null }
+    }
     LaunchedEffect(Unit) { (context as? Activity)?.let { real.attach(it) } }
     LaunchedEffect(useReal, realActive) { viewModel.setNavActive(useReal && realActive) }
 
@@ -90,7 +105,6 @@ fun NavScreen(viewModel: CruiseViewModel, onExit: () -> Unit) {
             route = nav.route,
             modifier = Modifier.fillMaxSize(),
         )
-        // Baidu guide view (option B has no map); kept GONE so only the Velora HUD shows.
         AndroidView(
             factory = { FrameLayout(it) },
             update = { fl ->
@@ -100,24 +114,50 @@ fun NavScreen(viewModel: CruiseViewModel, onExit: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
         )
         NavHud(nav = nav, onExit = onExit)
-        Text(
-            "搜索",
-            color = colors.text,
-            fontSize = 13.sp,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(14.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(colors.surface)
-                .clickable { showSearch = true }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-        )
+
+        if (!useReal && !demo && nav.route.isEmpty()) {
+            Text(
+                "点击右上「搜索」选择目的地开始导航",
+                color = colors.muted,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.surface)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
+
+        Row(
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                if (demo) "演示中" else "演示",
+                color = if (demo) colors.mint else colors.muted,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.surface)
+                    .clickable { demo = !demo }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+            Text(
+                "搜索",
+                color = colors.text,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.surface)
+                    .clickable { showSearch = true }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
         if (showSearch) {
             NavSearchScreen(
                 source = real,
                 cruise = cruise,
-                onStartNav = { useReal = true; showSearch = false },
+                onStartNav = { useReal = true; demo = false; showSearch = false },
                 onBack = { showSearch = false },
             )
         }

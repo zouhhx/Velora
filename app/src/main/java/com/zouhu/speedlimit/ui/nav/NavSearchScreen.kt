@@ -31,8 +31,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.baidu.mapapi.search.sug.SuggestionSearch
-import com.baidu.mapapi.search.sug.SuggestionSearchOption
+import com.baidu.mapapi.model.LatLng
+import com.baidu.mapapi.search.core.PoiInfo
+import com.baidu.mapapi.search.geocode.GeoCoder
+import com.baidu.mapapi.search.geocode.OnGetGeoCoderResultListener
+import com.baidu.mapapi.search.geocode.ReverseGeoCodeOption
+import com.baidu.mapapi.search.geocode.ReverseGeoCodeResult
+import com.baidu.mapapi.search.poi.OnGetPoiSearchResultListener
+import com.baidu.mapapi.search.poi.PoiCitySearchOption
+import com.baidu.mapapi.search.poi.PoiDetailResult
+import com.baidu.mapapi.search.poi.PoiDetailSearchResult
+import com.baidu.mapapi.search.poi.PoiIndoorResult
+import com.baidu.mapapi.search.poi.PoiResult
+import com.baidu.mapapi.search.poi.PoiSearch
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.ui.CruiseUiState
@@ -52,23 +63,56 @@ fun NavSearchScreen(
 ) {
     val colors = LocalSlmColors.current
     var query by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<PoiItem>>(emptyList()) }
+    var status by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<PoiItem?>(null) }
     var routePts by remember { mutableStateOf<List<NavPoint>>(emptyList()) }
     val tabs by source.routeTabs.collectAsStateWithLifecycle()
     val progress = remember { Animatable(1f) }
-    val sug = remember { SuggestionSearch.newInstance() }
-    DisposableEffect(Unit) { onDispose { sug.destroy() } }
 
-    LaunchedEffect(query) {
-        if (query.isBlank()) { results = emptyList(); return@LaunchedEffect }
-        delay(300)
-        sug.setOnGetSuggestionResultListener { res ->
-            results = res?.allSuggestions.orEmpty().mapNotNull { s ->
-                s.pt?.let { PoiItem(s.key ?: "", s.uid ?: "", it.latitude, it.longitude) }
+    val geo = remember { GeoCoder.newInstance() }
+    val poi = remember { PoiSearch.newInstance() }
+    DisposableEffect(Unit) { onDispose { geo.destroy(); poi.destroy() } }
+
+    // Baidu POI search requires a city; derive it from the current fix.
+    LaunchedEffect(cruise.gpsHasFix, cruise.latitude, cruise.longitude) {
+        if (!cruise.gpsHasFix) { status = "等待定位以确定城市…"; return@LaunchedEffect }
+        geo.setOnGetGeoCodeResultListener(object : OnGetGeoCoderResultListener {
+            override fun onGetGeoCodeResult(result: com.baidu.mapapi.search.geocode.GeoCodeResult?) = Unit
+
+            override fun onGetReverseGeoCodeResult(result: ReverseGeoCodeResult?) {
+                city = result?.addressDetail?.city ?: ""
+                if (city.isBlank()) status = "无法解析当前城市" else status = ""
             }
-        }
-        runCatching { sug.requestSuggestion(SuggestionSearchOption().keyword(query)) }
+        })
+        runCatching { geo.reverseGeoCode(ReverseGeoCodeOption().location(LatLng(cruise.latitude, cruise.longitude))) }
+    }
+
+    LaunchedEffect(query, city) {
+        if (query.isBlank()) { results = emptyList(); status = if (city.isBlank()) "等待定位以确定城市…" else ""; return@LaunchedEffect }
+        if (city.isBlank()) { status = "等待定位以确定城市…"; return@LaunchedEffect }
+        delay(300)
+        poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
+            override fun onGetPoiResult(result: PoiResult?) {
+                val list = result?.allPoi.orEmpty()
+                results = list.mapNotNull { p -> p.location?.let { PoiItem(p.name ?: "", p.uid ?: "", it.latitude, it.longitude) } }
+                status = when {
+                    result == null -> "搜索无响应"
+                    result.error != com.baidu.mapapi.search.core.SearchResult.ERRORNO.NO_ERROR -> "搜索错误:${result.error}"
+                    results.isEmpty() -> "无结果，换个关键词"
+                    else -> ""
+                }
+            }
+
+            override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
+            override fun onGetPoiDetailResult(result: PoiDetailSearchResult?) = Unit
+            override fun onGetPoiIndoorResult(result: PoiIndoorResult?) = Unit
+        })
+        val started = runCatching {
+            poi.searchInCity(PoiCitySearchOption().city(city).keyword(query).pageNum(0).pageCapacity(10))
+        }.getOrDefault(false)
+        if (!started) status = "搜索请求失败"
     }
 
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().padding(14.dp)) {
@@ -82,6 +126,9 @@ fun NavSearchScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (status.isNotBlank()) {
+            Text(status, color = colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+        }
         if (selected == null) {
             LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
                 items(results) { item ->
@@ -93,11 +140,14 @@ fun NavSearchScreen(
                             .fillMaxWidth()
                             .clickable {
                                 selected = item
+                                status = "规划路线中…"
                                 source.plan(
                                     NavPoint(cruise.latitude, cruise.longitude),
                                     NavPoint(item.lat, item.lng),
                                     item.uid,
-                                ) { ok -> if (ok) routePts = source.state.value.route }
+                                ) { ok ->
+                                    if (ok) { routePts = source.state.value.route; status = "" } else status = "算路失败"
+                                }
                             }
                             .padding(vertical = 12.dp),
                     )
