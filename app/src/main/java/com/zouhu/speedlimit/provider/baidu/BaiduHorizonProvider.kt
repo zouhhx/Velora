@@ -66,6 +66,9 @@ class BaiduHorizonProvider(
     private var laneArrows: List<HorizonLaneArrow> = emptyList()
     private var trafficLights: List<HorizonTrafficLight> = emptyList()
     private var lightClockSkewMs = 0L
+    private var lampLight: TrafficLightInfo? = null
+    private var lampJob: kotlinx.coroutines.Job? = null
+    private val lampClient by lazy { com.zouhu.speedlimit.data.map.baidu.LampProbeClient(ak, entityId) }
 
     override fun connect() = synchronized(lock) {
         connected = true
@@ -97,6 +100,41 @@ class BaiduHorizonProvider(
                 }
             }
         }
+        if (lampJob?.isActive != true) {
+            lampJob = scope.launch {
+                while (isActive) {
+                    pollLamp()
+                    delay(1_000)
+                }
+            }
+        }
+    }
+
+    private suspend fun pollLamp() {
+        val gps = latest ?: return
+        if (!gps.hasFix) return
+        val lamps = lampClient.probe(
+            lat = gps.latitude, lng = gps.longitude,
+            speedKmh = gps.speedKmh, dir = gps.bearingDeg.toInt(),
+            timeSec = System.currentTimeMillis() / 1000,
+        )
+        // Prefer the straight-ahead flow for cruise; else the first lamp.
+        val lamp = lamps.firstOrNull { it.flow == "11" } ?: lamps.firstOrNull() ?: return
+        val info = TrafficLightInfo(
+            distanceM = lamp.distanceM.toDouble(),
+            timestampMs = System.currentTimeMillis(),
+            phases = listOf(
+                TrafficLightPhase(
+                    state = lamp.state,
+                    countdownSec = lamp.countdownSec ?: 10_000,
+                    periodSec = lamp.periodSec ?: lamp.countdownSec ?: 60,
+                ),
+            ),
+        )
+        synchronized(lock) {
+            lampLight = info
+            rebuildLocked()
+        }
     }
 
     override fun stopCruise() = synchronized(lock) {
@@ -111,6 +149,9 @@ class BaiduHorizonProvider(
         locJob = null
         watchdogJob?.cancel()
         watchdogJob = null
+        lampJob?.cancel()
+        lampJob = null
+        lampLight = null
         resetSnapshotLocked()
         road.value = RoadData()
         status.value = ConnectionStatus.OFFLINE
@@ -303,7 +344,7 @@ class BaiduHorizonProvider(
             speedLimitType = currentLink?.speedLimitType,
             cameras = cameraInfos,
             lanes = currentLanesLocked(pos),
-            trafficLight = trafficLightInfo(pos),
+            trafficLight = trafficLightInfo(pos) ?: lampLight,
             cameraAhead = nearest != null,
             cameraType = nearest?.type ?: CameraType.OTHER,
             distanceToCameraM = nearest?.distanceM ?: 0.0,
