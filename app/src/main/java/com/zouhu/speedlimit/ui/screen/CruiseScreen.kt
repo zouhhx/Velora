@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.ui.screen
 
 import android.app.Activity
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -61,6 +62,7 @@ import com.zouhu.speedlimit.ui.component.LaneGuide
 import com.zouhu.speedlimit.ui.component.LimitSign
 import com.zouhu.speedlimit.ui.component.SpeedGauge
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
+import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.nav.SimNavSource
 import com.zouhu.speedlimit.data.tts.TtsPlayer
 import com.zouhu.speedlimit.domain.model.NavManeuver
@@ -98,7 +100,11 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     val nav = when {
         navActive -> realNav
         demo -> simNav
-        else -> NavUiState(speedKmh = cruise.speedKmh, speedLimit = cruise.limit)
+        else -> NavUiState(
+            speedKmh = cruise.speedKmh,
+            speedLimit = cruise.limit,
+            route = realNav.route,
+        )
     }
 
     BackHandler(enabled = showSettings || mapExpanded || navActive || demo) {
@@ -139,6 +145,11 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalSlmColors.current.bg)) {
         val landscape = maxWidth > maxHeight
 
+        // Host the Baidu guide view behind the persistent map. ADD_MAP=false means
+        // it only owns invisible HUD callbacks; keeping it behind our map preserves
+        // map gestures and prevents the SDK view from being detached on recompose.
+        NaviGuideHost(navSource = navSource, modifier = Modifier.fillMaxSize())
+
         // One continuous map layer: the same decorative map lives in the corner and expands.
         MapTransitionLayer(
             viewModel = viewModel,
@@ -147,7 +158,9 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             loadStatic = mapExpanded,
             landscape = landscape,
             route = nav.route,
-            fitRoute = nav.route.isNotEmpty() && !navActive,
+            // Route fit belongs to the search preview map. Keeping the persistent
+            // map camera untouched avoids changing home/detail zoom continuity.
+            fitRoute = false,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -197,6 +210,30 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             SettingsHost(viewModel = viewModel, onClose = { showSettings = false })
         }
     }
+}
+
+@Composable
+private fun NaviGuideHost(navSource: BaiduNavSource, modifier: Modifier = Modifier) {
+    val guideView by navSource.guideView.collectAsStateWithLifecycle()
+    AndroidView(
+        factory = { FrameLayout(it) },
+        update = { host ->
+            val view = guideView
+            if (view == null) {
+                if (host.childCount > 0) host.removeAllViews()
+            } else if (view.parent !== host) {
+                (view.parent as? ViewGroup)?.removeView(view)
+                host.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -381,6 +418,22 @@ private fun MapChromeHost(
     val context = LocalContext.current
     val tts = remember { TtsPlayer(context) }
     var showSearch by remember { mutableStateOf(false) }
+    var pendingStart by remember { mutableStateOf(false) }
+    LaunchedEffect(pendingStart, showSearch, live) {
+        if (!live) {
+            pendingStart = false
+            return@LaunchedEffect
+        }
+        if (!pendingStart || showSearch) return@LaunchedEffect
+        // Let the preview screen's TextureMapView finish onPause/onDestroy before
+        // creating and starting the guide view. G0 only tested one map + guideView.
+        delay(320)
+        pendingStart = false
+        NavTrace.log("NAV", "search closed; starting guide after preview map disposal")
+        if (!navSource.startGuide(simulate = false)) {
+            showSearch = true
+        }
+    }
     val initialStatus = remember(viewModel) {
         val s = viewModel.state.value
         MapStatus(
@@ -420,17 +473,6 @@ private fun MapChromeHost(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // Host the Baidu guide view (option B: no map of its own). Kept GONE inside
-        // BaiduNavSource so only the Velora HUD is visible, but it must be attached
-        // for guidance callbacks to run.
-        AndroidView(
-            factory = { FrameLayout(it) },
-            update = { fl ->
-                fl.removeAllViews()
-                navSource.guideView?.let { fl.addView(it) }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
         if (navActive || demo) {
             NavHud(nav = nav, onExit = { if (demo) onDemoChange(false) else navSource.stop() })
         } else {
@@ -451,7 +493,11 @@ private fun MapChromeHost(
             NavSearchScreen(
                 source = navSource,
                 cruise = cruise,
-                onStartNav = { showSearch = false; onDemoChange(false) },
+                onStartNav = {
+                    pendingStart = true
+                    showSearch = false
+                    onDemoChange(false)
+                },
                 onBack = { showSearch = false },
             )
         }

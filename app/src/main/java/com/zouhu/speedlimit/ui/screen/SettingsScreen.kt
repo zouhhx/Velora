@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,7 +124,7 @@ fun SettingsScreen(
         ) {
             SectionLabel("数据")
             SettingsCard {
-                Text("百度 AK", color = colors.muted, fontSize = 12.5.sp)
+                Text("巡航 AK（超视距/车信）", color = colors.muted, fontSize = 12.5.sp)
                 BasicTextField(
                     value = ak,
                     onValueChange = { ak = it.trim() },
@@ -146,6 +148,13 @@ fun SettingsScreen(
                         }
                     },
                 )
+                if (ak.isEmpty()) {
+                    Text(
+                        "未配置时巡航限速/车道/红绿灯不可用；地图 AK 不能用于巡航。",
+                        color = colors.dim,
+                        fontSize = 10.5.sp,
+                    )
+                }
             }
 
             SectionLabel("提醒")
@@ -167,6 +176,28 @@ fun SettingsScreen(
             SectionLabel("显示")
             SettingsCard {
                 ToggleRow("保持屏幕常亮", state.keepScreenOn, onKeepScreenOn)
+            }
+
+            if (BuildConfig.DEBUG) {
+                SectionLabel("诊断（debug）")
+                SettingsCard {
+                    val ctx = LocalContext.current
+                    Text(
+                        "超视距路测诊断",
+                        color = colors.mint,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent().setClassName(ctx.packageName, "com.zouhu.speedlimit.diag.HorizonDiagActivity")
+                                    )
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                    )
+                }
             }
 
             SectionLabel("关于")

@@ -41,18 +41,11 @@ object AppGraph {
         if (initialized) return
         initialized = true
         scope.launch {
+            // Direct-only by product decision: no gateway/remote provider path.
             settingsRepository(context).settings
-                .map { Triple(it.providerMode, it.gatewayUrl + "\u0000" + it.gatewayToken, it.directAk) }
+                .map { it.directAk }
                 .distinctUntilChanged()
-                .collect { (mode, gateway, ak) ->
-                    when (mode) {
-                        "direct", "simulation" -> useDirect(ak)
-                        else -> {
-                            val parts = gateway.split("\u0000", limit = 2)
-                            useRemote(parts[0], parts.getOrElse(1) { "" })
-                        }
-                    }
-                }
+                .collect { ak -> useDirect(ak) }
         }
     }
 
@@ -104,9 +97,11 @@ object AppGraph {
 
     fun useDirect(ak: String) {
         if (ak.isBlank()) {
+            android.util.Log.w("VeloraProvider", "cruise AK is empty; limits/lanes/lights disabled")
             switchProvider(RemoteProvider(null))
             return
         }
+        android.util.Log.i("VeloraProvider", "direct cruise AK configured")
         val http = BaiduCruiseProvider(BaiduCruiseApi(ak))
         val horizon = BaiduHorizonProvider(ak)
         switchProvider(MergedBaiduProvider(http, horizon))

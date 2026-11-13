@@ -7,18 +7,22 @@ import android.os.Looper
 import android.os.Message
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.baidu.navisdk.adapter.BaiduNaviManagerFactory
 import com.baidu.navisdk.adapter.BNRoutePlanNode
 import com.baidu.navisdk.adapter.BNaviCommonParams
-import com.baidu.navisdk.adapter.struct.BNaviInitConfig
+import com.baidu.navisdk.adapter.IBaiduNaviManager
 import com.baidu.navisdk.adapter.IBNRouteGuideManager
 import com.baidu.navisdk.adapter.IBNRoutePlanManager
 import com.baidu.navisdk.adapter.IBNaviListener
-import com.baidu.navisdk.adapter.IBaiduNaviManager
 import com.baidu.navisdk.adapter.struct.BNCameraInfo
 import com.baidu.navisdk.adapter.struct.BNGuideConfig
 import com.baidu.navisdk.adapter.struct.BNTrafficLight
 import com.baidu.navisdk.adapter.struct.BNaviInfo
+import com.baidu.navisdk.adapter.struct.BNaviInitConfig
 import com.baidu.navisdk.adapter.struct.BNavLineItem
 import com.baidu.navisdk.adapter.struct.GuidePanelMessage
 import com.zouhu.speedlimit.domain.model.CameraType
@@ -56,22 +60,73 @@ class BaiduNavSource : NavSource {
     private val _routeTabs = MutableStateFlow<List<RouteTab>>(emptyList())
     val routeTabs: StateFlow<List<RouteTab>> = _routeTabs.asStateFlow()
 
+    private val _selectedRouteIndex = MutableStateFlow(0)
+    val selectedRouteIndex: StateFlow<Int> = _selectedRouteIndex.asStateFlow()
+
+    /** Guide view is hosted behind our map so its hidden HUD never steals map gestures. */
+    private val _guideView = MutableStateFlow<View?>(null)
+    val guideView: StateFlow<View?> = _guideView.asStateFlow()
+
     data class RouteTab(val label: String, val lengthM: Int, val timeSec: Int, val lights: Int)
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private var activity: Activity? = null
+    private var lifecycleOwner: LifecycleOwner? = null
+    private var lifecycleObserver: LifecycleEventObserver? = null
+
     private var guideManager: IBNRouteGuideManager? = null
     private var naviInited = false
     private var initStarted = false
     private var pendingPlan: (() -> Unit)? = null
-    var guideView: View? = null
-        private set
-    private var routePoints: List<NavPoint> = emptyList()
+    private var routePaths: List<List<NavPoint>> = emptyList()
+    private var routeReady = false
+    private var guideActive = false
+    private var guideStarted = false
+    private var guideResumed = false
     private var currentRoad: String = ""
     private var remainLights: Int = 0
+    private var lastSpeed = Int.MIN_VALUE
+    private var lastLimit = Int.MIN_VALUE
 
     fun attach(a: Activity) {
-        activity = a
+        NavTrace.init(a.applicationContext)
+        NavTrace.log("ATTACH", "activity=${a.javaClass.simpleName}")
+        if (activity !== a) {
+            activity = a
+            (a as? LifecycleOwner)?.let { observeLifecycle(it) }
+        }
         ensureInit(a)
+    }
+
+    private fun observeLifecycle(owner: LifecycleOwner) {
+        if (lifecycleOwner === owner) return
+        lifecycleObserver?.let { lifecycleOwner?.lifecycle?.removeObserver(it) }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    NavTrace.log("LIFE", "ON_PAUSE")
+                    if (guideStarted && guideResumed) {
+                        runCatching { guideManager?.onPause() }
+                            .onFailure { Log.w(TAG, "guide onPause failed: ${it.message}") }
+                        guideResumed = false
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    NavTrace.log("LIFE", "ON_RESUME")
+                    if (guideStarted && !guideResumed) {
+                        runCatching { guideManager?.onResume() }
+                            .onFailure { Log.w(TAG, "guide onResume failed: ${it.message}") }
+                        guideResumed = true
+                    }
+                }
+                Lifecycle.Event.ON_DESTROY -> stop()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        lifecycleOwner = owner
+        lifecycleObserver = observer
     }
 
     private fun ensureInit(a: Activity) {
@@ -80,7 +135,8 @@ class BaiduNavSource : NavSource {
         val naviRoot = java.io.File(a.getExternalFilesDir(null) ?: a.filesDir, "BaiduNaviSDK").apply { mkdirs() }
         val listener = object : IBaiduNaviManager.INaviInitListener {
             override fun onAuthResult(status: Int, msg: String?) {
-                Log.i(TAG, "navi auth status=$status")
+                Log.i(TAG, "navi auth status=$status msg=$msg")
+                NavTrace.log("AUTH", "status=$status msg=$msg")
                 _status.value = if (status == 0) "导航授权OK" else "导航授权失败 status=$status"
             }
 
@@ -90,13 +146,17 @@ class BaiduNavSource : NavSource {
                 naviInited = true
                 runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
                 Log.i(TAG, "navi initSuccess")
+                NavTrace.log("INIT", "success")
                 _status.value = "导航就绪"
                 pendingPlan?.invoke()
                 pendingPlan = null
             }
 
             override fun initFailed(errorCode: Int) {
+                naviInited = false
+                pendingPlan = null
                 Log.w(TAG, "navi initFailed errorCode=$errorCode")
+                NavTrace.log("INIT", "failed code=$errorCode")
                 _status.value = "导航初始化失败 code=$errorCode"
             }
         }
@@ -105,8 +165,12 @@ class BaiduNavSource : NavSource {
                 .sdcardRootPath(naviRoot.absolutePath)
                 .naviInitListener(listener)
                 .build()
+            BaiduNaviManagerFactory.getBaiduNaviManager().enableOutLog(true)
             BaiduNaviManagerFactory.getBaiduNaviManager().init(a.applicationContext, config)
-        }.onFailure { Log.w(TAG, "navi init throw: ${it.message}") }
+        }.onFailure {
+            _status.value = "导航初始化异常: ${it.javaClass.simpleName}"
+            Log.w(TAG, "navi init throw: ${it.message}")
+        }
     }
 
     fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
@@ -115,68 +179,249 @@ class BaiduNavSource : NavSource {
         val s = BNRoutePlanNode.Builder().name("起点").latitude(sLat).longitude(sLng).build()
         val eb = BNRoutePlanNode.Builder().name("终点").latitude(end.lat).longitude(end.lng)
         if (!endUid.isNullOrBlank()) eb.id(endUid)
+        routeReady = false
+        _routeTabs.value = emptyList()
+        routePaths = emptyList()
+        _selectedRouteIndex.value = 0
+        _state.value = _state.value.copy(route = emptyList())
         _status.value = "算路中…"
         val handler = object : Handler(Looper.getMainLooper()) {
             override fun handleMessage(msg: Message) {
                 when (msg.what) {
-                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_SUCCESS,
-                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_TO_NAVI,
-                    -> { captureRoute(); _status.value = "算路成功 ${routePoints.size}点"; onResult(true) }
+                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_SUCCESS -> {
+                        NavTrace.log("ROUTE", "SUCCESS")
+                        if (captureRoute()) {
+                            _status.value =
+                                "算路成功 ${routePaths.firstOrNull()?.size ?: 0}点 · ${_routeTabs.value.size}条"
+                        } else {
+                            _status.value = "算路成功，等待路线数据…"
+                            mainHandler.postDelayed({ captureRoute() }, 700)
+                        }
+                        routeReady = true
+                        onResult(true)
+                    }
+
+                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_TO_NAVI -> {
+                        NavTrace.log("ROUTE", "TO_NAVI (observed, not a hard gate)")
+                        // Route geometry sometimes becomes complete only at TO_NAVI.
+                        captureRoute()
+                        routeReady = true
+                    }
+
                     IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_FAILED,
                     IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_CANCELED,
-                    -> { _status.value = "算路失败 msg=${msg.what}"; onResult(false) }
+                    -> {
+                        NavTrace.log("ROUTE", "FAILED/CANCELED what=${msg.what}")
+                        _status.value = "算路失败 msg=${msg.what}"
+                        routeReady = false
+                        onResult(false)
+                    }
                 }
             }
         }
         val doPlan = {
             val ok = runCatching {
                 BaiduNaviManagerFactory.getRoutePlanManager()
-                    .routePlan(listOf(s, eb.build()), IBNRoutePlanManager.RoutePlanPreference.ROUTE_PLAN_PREFERENCE_DEFAULT, Bundle(), handler)
-            }.getOrDefault(false)
-            if (!ok) onResult(false)
+                    .routePlan(
+                        listOf(s, eb.build()),
+                        IBNRoutePlanManager.RoutePlanPreference.ROUTE_PLAN_PREFERENCE_DEFAULT,
+                        Bundle(),
+                        handler,
+                    )
+            }.onFailure { Log.w(TAG, "routePlan throw: ${it.message}") }.getOrDefault(false)
+            if (!ok) {
+                _status.value = "算路请求失败"
+                onResult(false)
+            }
         }
         // routePlan only works after navi initSuccess; queue until then.
         if (naviInited) doPlan() else pendingPlan = doPlan
     }
 
-    private fun captureRoute() {
-        val info = runCatching { BaiduNaviManagerFactory.getRoutePlanManager().getRoutePlanInfo() }.getOrNull() ?: return
-        routePoints = info.routeInfoLatLngLists.orEmpty().firstOrNull()?.flatten().orEmpty()
-            .map { NavPoint(it.latitude, it.longitude) }
-        _routeTabs.value = info.routeTabInfos.orEmpty().map {
-            RouteTab(it.pusLabelName ?: "", it.length.toInt(), it.passTime.toInt(), it.lights)
+    /**
+     * Route tabs are real choices, not decoration. Selection updates the preview
+     * immediately and asks the navi engine to switch its active route.
+     */
+    fun selectRoute(index: Int) {
+        if (index !in _routeTabs.value.indices) return
+        _selectedRouteIndex.value = index
+        routePaths.getOrNull(index)?.let { points ->
+            _state.value = _state.value.copy(route = points)
         }
-        _state.value = _state.value.copy(route = routePoints)
+        _status.value = "已选择路线 ${index + 1}"
+        if (guideActive) {
+            runCatching { guideManager?.selectRoute(index) }
+                .onFailure { Log.w(TAG, "guide selectRoute failed: ${it.message}") }
+            return
+        }
+        val listener = object : IBNRoutePlanManager.SelectRouteListener {
+            override fun onSelectComplete() {
+                mainHandler.post {
+                    routePaths.getOrNull(index)?.let { points ->
+                        _state.value = _state.value.copy(route = points)
+                    }
+                    _status.value = "已选择路线 ${index + 1}"
+                }
+            }
+        }
+        runCatching {
+            BaiduNaviManagerFactory.getRoutePlanManager().selectRoute(index, listener)
+        }.onFailure {
+            Log.w(TAG, "routePlan selectRoute failed: ${it.message}")
+            _status.value = "切换路线失败"
+        }
     }
 
-    fun startGuide(simulate: Boolean = false) {
-        val a = activity ?: return
-        val manager = runCatching { BaiduNaviManagerFactory.getRouteGuideManager() }.getOrNull() ?: return
-        guideManager = manager
+    private fun captureRoute(): Boolean {
+        val info = runCatching { BaiduNaviManagerFactory.getRoutePlanManager().getRoutePlanInfo() }
+            .getOrNull() ?: return false
+        val paths = info.routeInfoLatLngLists.orEmpty()
+            .map { path -> path.orEmpty().flatten().map { NavPoint(it.latitude, it.longitude) } }
+            .filter { it.size >= 2 }
+        if (paths.isNotEmpty()) routePaths = paths
+        val tabs = info.routeTabInfos.orEmpty().mapIndexed { index, tab ->
+            RouteTab(
+                label = tab.pusLabelName?.takeIf { it.isNotBlank() } ?: "路线 ${index + 1}",
+                lengthM = tab.length.toInt(),
+                timeSec = tab.passTime.toInt(),
+                lights = tab.lights,
+            )
+        }
+        if (tabs.isNotEmpty()) _routeTabs.value = tabs
+        val index = _selectedRouteIndex.value.coerceIn(0, (routePaths.size - 1).coerceAtLeast(0))
+        val points = routePaths.getOrNull(index).orEmpty()
+        if (points.isNotEmpty()) {
+            _state.value = _state.value.copy(route = points)
+            return true
+        }
+        return false
+    }
+
+    fun startGuide(simulate: Boolean = false): Boolean {
+        val a = activity
+        NavTrace.log("GUIDE", "start request simulate=$simulate naviInited=$naviInited routeReady=$routeReady route=${_state.value.route.size}")
+        if (a == null) {
+            _status.value = "导航宿主未就绪"
+            return false
+        }
+        if (!naviInited) {
+            _status.value = "导航 SDK 未就绪"
+            return false
+        }
+        if (!routeReady || _state.value.route.size < 2) {
+            _status.value = "请先完成算路"
+            return false
+        }
+        if (guideActive) stop()
+        val manager = runCatching { BaiduNaviManagerFactory.getRouteGuideManager() }.getOrElse {
+            _status.value = "导航组件不可用"
+            Log.w(TAG, "guide manager unavailable: ${it.message}")
+            return false
+        }
         val bundle = Bundle().apply {
             putBoolean(BNaviCommonParams.ProGuideKey.ADD_MAP, false) // option B: our map
             putBoolean(BNaviCommonParams.ProGuideKey.IS_REALNAVI, !simulate)
             putBoolean(BNaviCommonParams.ProGuideKey.IS_SUPPORT_FULL_SCREEN, false)
         }
-        val view = runCatching { manager.onCreate(a, BNGuideConfig.Builder().params(bundle).build()) }.getOrNull()
-        guideView = view
-        view?.visibility = View.GONE // hide Baidu HUD; Velora HUD renders instead
-        manager.setNaviListener(naviListener)
-        manager.setTrafficLightListener(trafficLightListener)
-        manager.onStart()
-        manager.onResume()
+        val view = runCatching {
+            NavTrace.log("GUIDE", "onCreate begin")
+            manager.onCreate(a, BNGuideConfig.Builder().params(bundle).build())
+        }.onFailure {
+            Log.e(TAG, "guide onCreate failed", it)
+            NavTrace.log("GUIDE", "onCreate failed ${it.javaClass.simpleName}: ${it.message}")
+            _status.value = "导航启动失败: ${it.javaClass.simpleName}"
+        }.getOrNull()
+        if (view == null) {
+            NavTrace.log("GUIDE", "onCreate returned null")
+            _status.value = "导航启动失败：无法创建导航视图"
+            return false
+        }
+        NavTrace.log("GUIDE", "onCreate returned ${view.javaClass.simpleName}")
+
+        guideManager = manager
+        guideActive = true
+        guideStarted = false
+        guideResumed = false
+        _guideView.value = view
         _active.value = true
-        _state.value = _state.value.copy(navState = NavState.CRUISE, route = routePoints, arrived = false, reroute = false)
+        _status.value = "导航启动中…"
+        // Keep the guide view VISIBLE and laid out for the native engine. It is
+        // hosted behind the persistent TextureMapView, so its own HUD is covered
+        // while callbacks/lifecycle still run.
+        view.alpha = 1f
+        view.visibility = View.VISIBLE
+        view.isClickable = false
+        view.isFocusable = false
+        Log.i(TAG, "guide view created, attaching visible behind map")
+        runCatching {
+            manager.setNaviListener(naviListener)
+            manager.setTrafficLightListener(trafficLightListener)
+        }.onFailure { Log.w(TAG, "guide listener attach failed: ${it.message}") }
+        _state.value = _state.value.copy(
+            navState = NavState.CRUISE,
+            route = routePaths.getOrNull(_selectedRouteIndex.value).orEmpty(),
+            arrived = false,
+            reroute = false,
+        )
+        startWhenLaidOut(view, manager, 0)
+        return true
+    }
+
+    private fun startWhenLaidOut(view: View, manager: IBNRouteGuideManager, attempt: Int) {
+        mainHandler.postDelayed({
+            if (!guideActive || _guideView.value !== view) return@postDelayed
+            if (!view.isAttachedToWindow || view.width == 0 || view.height == 0) {
+                if (attempt < 40) {
+                    startWhenLaidOut(view, manager, attempt + 1)
+                } else {
+                    _status.value = "导航启动失败：视图未布局"
+                    stop()
+                }
+                return@postDelayed
+            }
+            runCatching {
+                NavTrace.log("GUIDE", "onStart begin")
+                manager.onStart()
+                NavTrace.log("GUIDE", "onResume begin")
+                manager.onResume()
+            }.onSuccess {
+                guideStarted = true
+                guideResumed = true
+                _status.value = "导航中"
+                NavTrace.log("GUIDE", "started addMap=false")
+                Log.i(TAG, "guide started, addMap=false")
+                if (_selectedRouteIndex.value > 0) {
+                    runCatching { manager.selectRoute(_selectedRouteIndex.value) }
+                        .onFailure { Log.w(TAG, "guide selectRoute failed: ${it.message}") }
+                }
+            }.onFailure {
+                Log.e(TAG, "guide start lifecycle failed", it)
+                NavTrace.log("GUIDE", "start failed ${it.javaClass.simpleName}: ${it.message}")
+                _status.value = "导航启动失败: ${it.javaClass.simpleName}"
+                stop()
+            }
+        }, if (attempt == 0) 30L else 60L)
     }
 
     fun stop() {
-        runCatching { guideManager?.onPause() }
-        runCatching { guideManager?.onStop() }
-        runCatching { guideManager?.onDestroy(false) }
+        NavTrace.log("GUIDE", "stop requested active=$guideActive")
+        val manager = guideManager
+        val view = _guideView.value
         guideManager = null
-        guideView = null
+        guideActive = false
+        guideStarted = false
+        guideResumed = false
+        _guideView.value = null
+        runCatching {
+            manager?.onPause()
+            manager?.onStop()
+            manager?.onDestroy(false)
+        }.onFailure { Log.w(TAG, "guide stop failed: ${it.message}") }
+        (view?.parent as? ViewGroup)?.removeView(view)
         _active.value = false
+        routeReady = false
         _state.value = NavUiState()
+        _status.value = "导航已结束"
     }
 
     private fun update(f: (NavUiState) -> NavUiState) { _state.value = f(_state.value) }
@@ -199,13 +444,16 @@ class BaiduNavSource : NavSource {
         }
 
         override fun onLaneInfoUpdate(action: IBNaviListener.Action?, items: MutableList<BNavLineItem>?) {
-            val lanes = if (action == IBNaviListener.Action.SHOW) {
+            val lanes = if (action != IBNaviListener.Action.HIDE) {
                 LaneDrawableMapper.fromResourceNames(items.orEmpty().map { it.resName })
             } else emptyList()
             update { it.copy(lanes = lanes, navState = if (lanes.isNotEmpty()) NavState.INTERSECTION else it.navState) }
         }
 
         override fun onSpeedUpdate(speed: Int, speedLimit: Int) {
+            if (speed == lastSpeed && speedLimit == lastLimit) return
+            lastSpeed = speed
+            lastLimit = speedLimit
             update { it.copy(speedKmh = NavSentinels.speed(speed) ?: 0, speedLimit = NavSentinels.limit(speedLimit)) }
         }
 
@@ -213,32 +461,50 @@ class BaiduNavSource : NavSource {
             val c = list.orEmpty().firstOrNull()
             update {
                 it.copy(
-                    camera = c?.let { cam -> NavCamera(CameraType.fromBaiduCode(cam.type), cam.dist, NavSentinels.limit(cam.speedLimit)) },
+                    camera = c?.let { cam ->
+                        NavCamera(CameraType.fromBaiduCode(cam.type), cam.dist, NavSentinels.limit(cam.speedLimit))
+                    },
                     navState = if (c != null) NavState.CAMERA else it.navState,
                 )
             }
         }
 
-        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) { this@BaiduNavSource.remainLights = remainLights }
+        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) {
+            this@BaiduNavSource.remainLights = remainLights
+        }
 
-        override fun onArriveDestination() { update { it.copy(arrived = true, navState = NavState.ARRIVED, turn = null, lanes = emptyList()) } }
+        override fun onArriveDestination() {
+            update { it.copy(arrived = true, navState = NavState.ARRIVED, turn = null, lanes = emptyList()) }
+        }
 
-        override fun onStartYawing(reason: String?) { update { it.copy(reroute = true, navState = NavState.REROUTE) } }
+        override fun onStartYawing(reason: String?) {
+            update { it.copy(reroute = true, navState = NavState.REROUTE) }
+        }
 
-        override fun onYawingSuccess() { update { it.copy(reroute = false) } }
+        override fun onYawingSuccess() {
+            update { it.copy(reroute = false) }
+        }
 
-        override fun onNaviGuideEnd() { _active.value = false }
+        override fun onNaviGuideEnd() {
+            _active.value = false
+        }
     }
 
     private val trafficLightListener = object : IBNRouteGuideManager.TrafficLightListener {
         override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) {
             val detail = lights.orEmpty().firstOrNull()?.detailList?.firstOrNull { it.isMainFlow }
                 ?: lights.orEmpty().firstOrNull()?.detailList?.firstOrNull()
-            if (detail == null) { update { it.copy(trafficLight = null) }; return }
+            if (detail == null) {
+                update { it.copy(trafficLight = null) }
+                return
+            }
             update {
                 it.copy(
-                    trafficLight = NavTrafficLight(color(detail.color), detail.countdownTime.takeIf { c -> c > 0 }),
-                    navState = NavState.LIGHT,
+                    trafficLight = NavTrafficLight(
+                        color(detail.color),
+                        detail.countdownTime.takeIf { c -> c > 0 },
+                    ),
+                    navState = if (it.arrived || it.reroute) it.navState else NavState.LIGHT,
                 )
             }
         }

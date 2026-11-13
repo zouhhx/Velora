@@ -325,7 +325,8 @@ class BaiduHorizonProvider(
             loc != null && loc.size >= 2 -> {
                 val gps = latest
                 if (gps == null || !gps.hasFix) return null
-                val (gLat, gLng) = CoordUtil.wgs84ToGcj02(gps.latitude, gps.longitude)
+                // camera.loc is bd09; compare in bd09 (not gcj02).
+                val (gLat, gLng) = CoordUtil.wgs84ToBd09(gps.latitude, gps.longitude)
                 BaiduMappers.haversine(gLat, gLng, loc[1], loc[0])
             }
             else -> camera.distanceToPos.takeIf { it >= 0.0 } ?: return null
@@ -349,7 +350,8 @@ class BaiduHorizonProvider(
                 light.loc != null && light.loc.size >= 2 -> {
                     val gps = latest
                     if (gps == null || !gps.hasFix) return@mapNotNull null
-                    val (gLat, gLng) = CoordUtil.wgs84ToGcj02(gps.latitude, gps.longitude)
+                    // light.loc is bd09; compare in bd09 (not gcj02) or distance is wrong.
+                    val (gLat, gLng) = CoordUtil.wgs84ToBd09(gps.latitude, gps.longitude)
                     BaiduMappers.haversine(gLat, gLng, light.loc[1], light.loc[0])
                 }
                 else -> light.distanceToPos.takeIf { it > 0.0 } ?: return@mapNotNull null

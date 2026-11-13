@@ -1,5 +1,6 @@
 package com.zouhu.speedlimit.provider.baidu
 
+import android.util.Log
 import com.zouhu.speedlimit.data.log.JsonlDebugLogger
 import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
@@ -73,6 +74,7 @@ class BaiduCruiseProvider(
                             logger?.log(road, gps)
                         } catch (e: Exception) {
                             _status.value = ConnectionStatus.OFFLINE
+                            Log.w(TAG, "cruise request failed: ${e.javaClass.simpleName}: ${e.message}")
                         }
                     }
                 }
@@ -117,5 +119,9 @@ class BaiduCruiseProvider(
             distanceToCameraM = nearest?.distanceM ?: 0.0,
         )
         if (updated != current) _roadData.value = updated
+    }
+
+    private companion object {
+        const val TAG = "VeloraCruise"
     }
 }

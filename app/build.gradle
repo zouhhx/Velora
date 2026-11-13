@@ -9,12 +9,14 @@ plugins {
 // Keep it out of source control: local.properties is gitignored.
 def baiduMapAk = ''
 def mimoApiKey = ''
+def horizonAk = ''
 def localProps = rootProject.file('local.properties')
 if (localProps.exists()) {
     def props = new Properties()
     localProps.withInputStream { props.load(it) }
     baiduMapAk = props.getProperty('baidu.map.ak', '')
     mimoApiKey = props.getProperty('mimo.api.key', '')
+    horizonAk = props.getProperty('horizon.ak', '')
 }
 
 android {
@@ -25,16 +27,18 @@ android {
         applicationId "com.zouhu.speedlimit"
         minSdk 26
         targetSdk 34
-        versionCode 17
-        versionName "2.3.4"
+        versionCode 20
+        versionName "2.3.7"
         multiDexEnabled true
 
         manifestPlaceholders = [baiduMapAk: baiduMapAk]
         buildConfigField "boolean", "BAIDU_MAP_ENABLED", baiduMapAk ? "true" : "false"
-        // MiMo TTS key for direct-to-cloud fallback when no gateway is reachable.
-        // Sourced from gitignored local.properties; user-approved for this personal app.
+        // Direct MiMo TTS: user has no gateway; key is injected from gitignored
+        // local.properties for this personal build. Never distribute this APK.
         buildConfigField "String", "MIMO_API_KEY", "\"${mimoApiKey}\""
-        buildConfigField "String", "BAIDU_MAP_AK", "\"${baiduMapAk}\""
+        // 超视距/巡航/红绿灯 AK (distinct from the map/navi AK). Injected from
+        // gitignored local.properties for this personal build; never distribute.
+        buildConfigField "String", "HORIZON_AK", "\"${horizonAk}\""
 
         ndk {
             // Baidu ships ~19 MB of native map libs per ABI; ship arm64 only.
@@ -75,6 +79,11 @@ android {
         // Compose runtime lint is incompatible with Kotlin 2.2 metadata in this toolchain.
         disable "StateFlowValueCalledInComposition"
         disable "CoroutineCreationDuringComposition"
+    }
+
+    testOptions {
+        // android.util.Log calls in providers must be harmless in JVM live tests.
+        unitTests.returnDefaultValues = true
     }
 }
 

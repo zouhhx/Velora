@@ -72,9 +72,12 @@ class SettingsRepository(context: Context) {
             providerMode = if (p[Keys.MODE] == "remote") "remote" else "direct",
             gatewayUrl = p[Keys.URL] ?: "",
             gatewayToken = credentials[Keys.TOKEN] ?: "",
-            // Direct Baidu AK: defaults to the local build key (user-approved for this
-            // personal, self-distributed build); overridable in settings. Not for public redistribution.
-            directAk = credentials[Keys.DIRECT_AK] ?: com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK,
+            // Cruise/horizon AK is user-supplied and stored in no-backup storage.
+            // Never substitute the map-only AK here: Baidu grants horizon/cruise
+            // services to a separate AK, so doing that silently disables limits.
+            // 超视距/巡航/红绿灯 AK (horizon), distinct from map/navi AK. Defaults to
+            // the local build horizon key; overridable in settings. Not for redistribution.
+            directAk = credentials[Keys.DIRECT_AK] ?: com.zouhu.speedlimit.BuildConfig.HORIZON_AK,
             debugLog = p[Keys.LOG] ?: false,
         )
     }

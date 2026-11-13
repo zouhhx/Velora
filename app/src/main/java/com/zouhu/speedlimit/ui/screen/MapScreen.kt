@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import android.util.Log
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -86,6 +87,7 @@ import com.baidu.mapapi.model.LatLng
 import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.data.map.baidu.MapImageCache
+import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.ui.component.MapBackdrop
@@ -125,6 +127,7 @@ fun MapLayer(
     progress: Animatable<Float, AnimationVector1D>,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
+    preview: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -191,6 +194,7 @@ fun MapLayer(
                 onRevealed = { mapVisible = true },
                 route = route,
                 fitRoute = fitRoute,
+                preview = preview,
                 modifier = Modifier.fillMaxSize(),
             )
             // Same edge treatment as before, but cloned from a snapshot of the live
@@ -328,6 +332,7 @@ private fun LiveBaiduMap(
     onRevealed: () -> Unit,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
+    preview: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -355,7 +360,6 @@ private fun LiveBaiduMap(
     var initialCameraSet by remember { mutableStateOf(false) }
     var zoomTransitionInitialized by remember { mutableStateOf(false) }
     var fittedRoute by remember { mutableStateOf<List<NavPoint>?>(null) }
-
     val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
         scope.launch(Dispatchers.Default) {
             val source = if (bitmap.config == Bitmap.Config.HARDWARE) {
@@ -452,7 +456,7 @@ private fun LiveBaiduMap(
     // First fix: establish the camera at the zoom for the current state. One-time
     // set while the map is still neutral/hidden; never a lower zoom.
     LaunchedEffect(hasFix, detail) {
-        if (!hasFix || initialCameraSet) return@LaunchedEffect
+        if (!hasFix || initialCameraSet || fitRoute || preview) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
         view.map.setMapStatus(
@@ -472,23 +476,26 @@ private fun LiveBaiduMap(
             zoomTransitionInitialized = true
             return@LaunchedEffect
         }
-        // The camera may exist even if the fix just dropped; still restore the
-        // home/detail baseline on an explicit open/close.
-        if (!initialCameraSet) return@LaunchedEffect
-        val view = mapHolder[0] ?: return@LaunchedEffect
-        view.map.animateMapStatus(
-            MapStatusUpdateFactory.zoomTo(
-                if (detail) detailZoom else HOME_MAP_ZOOM,
-            ),
-            MAP_ZOOM_ANIM_MS,
-        )
+        if (!fitRoute && !preview) {
+            if (!initialCameraSet) return@LaunchedEffect
+            val view = mapHolder[0] ?: return@LaunchedEffect
+            view.map.animateMapStatus(
+                MapStatusUpdateFactory.zoomTo(
+                    if (detail) detailZoom else HOME_MAP_ZOOM,
+                ),
+                MAP_ZOOM_ANIM_MS,
+            )
+        }
     }
 
     // Recenter only after the shared-element transform settles, preserving the
     // current zoom so a manual zoom in detail is never overwritten by data or
-    // lifecycle state changes.
-    LaunchedEffect(interactive, hasFix) {
-        if (!interactive || !hasFix) return@LaunchedEffect
+    // lifecycle state changes. Route preview owns the camera instead; a GPS
+    // recenter during preview would otherwise invalidate the fit.
+    // Continuous position follow for home + detail (center only, zoom preserved).
+    // Keyed on position so the mini-map tracks the car without opening the full map.
+    LaunchedEffect(hasFix, latitude, longitude, fitRoute, preview) {
+        if (!hasFix || fitRoute || preview) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
         view.map.animateMapStatus(
@@ -567,16 +574,43 @@ private fun LiveBaiduMap(
             }
 
             // Route plan points are already bd09; do NOT re-convert via mapTarget.
-            val routePts = route.map { LatLng(it.lat, it.lng) }
-            if (fitRoute && routePts.size >= 2 && route != fittedRoute) {
+            val rawRoutePts = route.map { LatLng(it.lat, it.lng) }
+            val routePts = rawRoutePts.filter {
+                it.latitude.isFinite() && it.longitude.isFinite() &&
+                    it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+            }
+            if (fitRoute && routePts.size >= 2 && route != fittedRoute &&
+                firstFrame && view.width > 0 && view.height > 0
+            ) {
                 val builder = LatLngBounds.Builder()
                 routePts.forEach { builder.include(it) }
                 runCatching {
-                    view.map.animateMapStatus(MapStatusUpdateFactory.newLatLngBounds(builder.build(), 120, 120), 300)
+                    val minLat = routePts.minOf { it.latitude }
+                    val maxLat = routePts.maxOf { it.latitude }
+                    val minLng = routePts.minOf { it.longitude }
+                    val maxLng = routePts.maxOf { it.longitude }
+                    val detail =
+                        "points=${routePts.size}/${rawRoutePts.size} " +
+                            "lat=[$minLat,$maxLat] lng=[$minLng,$maxLng] " +
+                            "first=${routePts.first()} last=${routePts.last()}"
+                    Log.i("VeloraRouteFit", "fit $detail")
+                    NavTrace.log("FIT", detail)
+                    // setMapStatus is deterministic once the map is laid out; unlike
+                    // a fire-and-forget animation it cannot be silently swallowed.
+                    view.map.setMapStatus(
+                        MapStatusUpdateFactory.newLatLngBounds(builder.build(), 120, 120),
+                    )
+                    fittedRoute = route
+                }.onFailure {
+                    Log.w("VeloraRouteFit", "fit failed: ${it.javaClass.simpleName}")
+                    NavTrace.log("FIT", "failed ${it.javaClass.simpleName}: ${it.message}")
+                    fittedRoute = null
                 }
-                fittedRoute = route
             } else if (!fitRoute) {
                 fittedRoute = null
+            } else if (fitRoute && routePts.size < 2) {
+                Log.w("VeloraRouteFit", "skip fit: valid points=${routePts.size}/${rawRoutePts.size}")
+                NavTrace.log("FIT", "skip invalid points=${routePts.size}/${rawRoutePts.size}")
             }
             val poly = routeHolder[0]
             if (routePts.size >= 2) {
