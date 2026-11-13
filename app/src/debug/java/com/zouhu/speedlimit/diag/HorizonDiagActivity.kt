@@ -23,6 +23,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * Debug-only road-test diagnostic for the 超视距 (horizon) link. Connects with the
@@ -40,6 +44,7 @@ class HorizonDiagActivity : AppCompatActivity() {
     private val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val lines = ArrayDeque<String>()
     private var lastGps: GpsSample? = null
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
     private val listener = object : BaiduHorizonClient.Listener {
         override fun onAuthenticated() {
@@ -57,7 +62,10 @@ class HorizonDiagActivity : AppCompatActivity() {
                 is HorizonEvent.Lanes -> log("LANES", "arrows=${event.arrows.size}")
                 is HorizonEvent.TrafficLights -> log("LIGHTS", "count=${event.lights.size}")
                 is HorizonEvent.Cameras -> log("CAMERAS", "count=${event.cameras.size}")
-                else -> log("EVT", event.javaClass.simpleName)
+                else -> {
+                    val raw = com.zouhu.speedlimit.data.map.baidu.HorizonProtocol.lastUnknownRaw
+                    log("EVT", event.javaClass.simpleName + (raw?.let { " raw=" + it.take(300) } ?: ""))
+                }
             }
         }
 
@@ -122,6 +130,17 @@ class HorizonDiagActivity : AppCompatActivity() {
         runCatching {
             lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, mainLooper)
         }.onFailure { log("GPS", "gps provider unavailable: ${it.message}") }
+        val lamp = com.zouhu.speedlimit.data.map.baidu.LampProbeClient(BuildConfig.HORIZON_AK, "diag-" + UUID.randomUUID())
+        scope.launch {
+            while (isActive) {
+                val gps = lastGps
+                if (gps != null) {
+                    val lamps = lamp.probe(gps.latitude, gps.longitude, gps.speedKmh, gps.bearingDeg.toInt(), System.currentTimeMillis() / 1000)
+                    log("LAMP", "count=${lamps.size} " + lamps.joinToString { "${it.state}/cd=${it.countdownSec}/${it.distanceM}m/flow=${it.flow}" })
+                }
+                delay(2000)
+            }
+        }
     }
 
     private fun shareLog() {
@@ -147,6 +166,7 @@ class HorizonDiagActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         runCatching { lm?.removeUpdates(locListener) }
         client?.close()
         super.onDestroy()

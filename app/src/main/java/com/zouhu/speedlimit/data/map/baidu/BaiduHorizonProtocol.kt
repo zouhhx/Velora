@@ -116,6 +116,11 @@ object HorizonProtocol {
         coerceInputValues = true
     }
 
+    /** Raw text of the last message that parsed to Unknown (for diagnostics). */
+    @Volatile
+    var lastUnknownRaw: String? = null
+        private set
+
     fun parse(raw: String): HorizonEvent? {
         val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
         val qt = root["qt"]?.jsonPrimitive?.contentOrNull ?: return null
@@ -126,7 +131,10 @@ object HorizonProtocol {
                 message = data["message"]?.jsonPrimitive?.contentOrNull,
             )
         }
-        if (qt != "horizon") return HorizonEvent.Unknown
+        if (qt != "horizon") {
+            lastUnknownRaw = raw
+            return HorizonEvent.Unknown
+        }
         val payload = runCatching {
             json.decodeFromJsonElement(HorizonPayload.serializer(), data)
         }.getOrNull() ?: return null
@@ -145,7 +153,10 @@ object HorizonProtocol {
             payload.trafficLight != null ->
                 HorizonEvent.TrafficLights(payload.trafficLight, version, serverTsMs)
             payload.ack != null -> HorizonEvent.Ack(payload.ack)
-            else -> HorizonEvent.Unknown
+            else -> {
+                lastUnknownRaw = raw
+                HorizonEvent.Unknown
+            }
         }
     }
 

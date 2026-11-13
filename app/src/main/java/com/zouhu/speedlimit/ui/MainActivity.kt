@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         BaiduMapSdk.initialize(this)
+        installCrashLog()
 
         if (hasLocationPermission()) {
             pendingStart = true
@@ -86,6 +87,19 @@ class MainActivity : AppCompatActivity() {
         val maxHz = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate } ?: return
         if (maxHz > 60f) {
             window.attributes = window.attributes.apply { preferredRefreshRate = maxHz }
+        }
+    }
+
+    private fun installCrashLog() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val dir = getExternalFilesDir("diag") ?: java.io.File(filesDir, "diag").apply { mkdirs() }
+                java.io.File(dir, "crash.log").appendText(
+                    "${System.currentTimeMillis()} thread=${thread.name}\n${throwable.stackTraceToString()}\n"
+                )
+            }
+            prev?.uncaughtException(thread, throwable)
         }
     }
 
