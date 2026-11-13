@@ -69,6 +69,7 @@ fun NavSearchScreen(
     var selected by remember { mutableStateOf<PoiItem?>(null) }
     var routePts by remember { mutableStateOf<List<NavPoint>>(emptyList()) }
     val tabs by source.routeTabs.collectAsStateWithLifecycle()
+    val navStatus by source.status.collectAsStateWithLifecycle()
     val progress = remember { Animatable(1f) }
 
     val geo = remember { GeoCoder.newInstance() }
@@ -129,6 +130,7 @@ fun NavSearchScreen(
         if (status.isNotBlank()) {
             Text(status, color = colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
+        Text(navStatus, color = colors.dim, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
         if (selected == null) {
             LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
                 items(results) { item ->

@@ -50,6 +50,9 @@ class BaiduNavSource : NavSource {
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
 
+    private val _status = MutableStateFlow("导航未初始化")
+    val status: StateFlow<String> = _status.asStateFlow()
+
     private val _routeTabs = MutableStateFlow<List<RouteTab>>(emptyList())
     val routeTabs: StateFlow<List<RouteTab>> = _routeTabs.asStateFlow()
 
@@ -78,6 +81,7 @@ class BaiduNavSource : NavSource {
         val listener = object : IBaiduNaviManager.INaviInitListener {
             override fun onAuthResult(status: Int, msg: String?) {
                 Log.i(TAG, "navi auth status=$status")
+                _status.value = if (status == 0) "导航授权OK" else "导航授权失败 status=$status"
             }
 
             override fun initStart() = Unit
@@ -86,12 +90,14 @@ class BaiduNavSource : NavSource {
                 naviInited = true
                 runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
                 Log.i(TAG, "navi initSuccess")
+                _status.value = "导航就绪"
                 pendingPlan?.invoke()
                 pendingPlan = null
             }
 
             override fun initFailed(errorCode: Int) {
                 Log.w(TAG, "navi initFailed errorCode=$errorCode")
+                _status.value = "导航初始化失败 code=$errorCode"
             }
         }
         runCatching {
@@ -104,18 +110,21 @@ class BaiduNavSource : NavSource {
     }
 
     fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
-        val s = BNRoutePlanNode.Builder().name("起点").latitude(start.lat).longitude(start.lng).build()
+        // GPS start is WGS84; Baidu route plan expects bd09. End (POI) is already bd09.
+        val (sLat, sLng) = com.zouhu.speedlimit.data.map.baidu.CoordUtil.wgs84ToBd09(start.lat, start.lng)
+        val s = BNRoutePlanNode.Builder().name("起点").latitude(sLat).longitude(sLng).build()
         val eb = BNRoutePlanNode.Builder().name("终点").latitude(end.lat).longitude(end.lng)
         if (!endUid.isNullOrBlank()) eb.id(endUid)
+        _status.value = "算路中…"
         val handler = object : Handler(Looper.getMainLooper()) {
             override fun handleMessage(msg: Message) {
                 when (msg.what) {
                     IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_SUCCESS,
                     IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_TO_NAVI,
-                    -> { captureRoute(); onResult(true) }
+                    -> { captureRoute(); _status.value = "算路成功 ${routePoints.size}点"; onResult(true) }
                     IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_FAILED,
                     IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_CANCELED,
-                    -> onResult(false)
+                    -> { _status.value = "算路失败 msg=${msg.what}"; onResult(false) }
                 }
             }
         }

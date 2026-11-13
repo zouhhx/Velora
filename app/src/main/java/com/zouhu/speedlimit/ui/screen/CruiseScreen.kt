@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.ui.screen
 
 import android.app.Activity
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -418,6 +420,17 @@ private fun MapChromeHost(
     }
 
     Box(Modifier.fillMaxSize()) {
+        // Host the Baidu guide view (option B: no map of its own). Kept GONE inside
+        // BaiduNavSource so only the Velora HUD is visible, but it must be attached
+        // for guidance callbacks to run.
+        AndroidView(
+            factory = { FrameLayout(it) },
+            update = { fl ->
+                fl.removeAllViews()
+                navSource.guideView?.let { fl.addView(it) }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
         if (navActive || demo) {
             NavHud(nav = nav, onExit = { if (demo) onDemoChange(false) else navSource.stop() })
         } else {
