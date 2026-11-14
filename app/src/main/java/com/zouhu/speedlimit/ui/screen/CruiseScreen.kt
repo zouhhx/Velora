@@ -397,7 +397,6 @@ private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
         onSound = viewModel::setSoundEnabled,
         onTts = viewModel::setTtsEnabled,
         onKeepScreenOn = viewModel::setKeepScreenOn,
-        onDirectAk = viewModel::setDirectAk,
         onClose = onClose,
     )
 }

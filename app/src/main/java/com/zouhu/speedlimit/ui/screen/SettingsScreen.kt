@@ -21,37 +21,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
-import kotlinx.coroutines.delay
 
 data class SettingsUi(
     val thresholdPct: Int = 10,
@@ -68,18 +55,9 @@ fun SettingsScreen(
     onSound: (Boolean) -> Unit,
     onTts: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
-    onDirectAk: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
-    var ak by remember(state.directAk) { mutableStateOf(state.directAk) }
-    LaunchedEffect(ak) {
-        delay(600)
-        if (ak != state.directAk) onDirectAk(ak)
-    }
-    DisposableEffect(Unit) {
-        onDispose { if (ak != state.directAk) onDirectAk(ak) }
-    }
 
     Column(
         modifier = Modifier
@@ -122,41 +100,6 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            SectionLabel("数据")
-            SettingsCard {
-                Text("巡航 AK（超视距/车信）", color = colors.muted, fontSize = 12.5.sp)
-                BasicTextField(
-                    value = ak,
-                    onValueChange = { ak = it.trim() },
-                    singleLine = true,
-                    textStyle = TextStyle(color = colors.text, fontSize = 14.sp),
-                    cursorBrush = SolidColor(colors.mint),
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                    decorationBox = { inner ->
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.surface2)
-                                .border(1.dp, colors.text.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                        ) {
-                            if (ak.isEmpty()) Text("必填", color = colors.dim, fontSize = 14.sp)
-                            inner()
-                        }
-                    },
-                )
-                if (ak.isEmpty()) {
-                    Text(
-                        "未配置时巡航限速/车道/红绿灯不可用；地图 AK 不能用于巡航。",
-                        color = colors.dim,
-                        fontSize = 10.5.sp,
-                    )
-                }
-            }
-
             SectionLabel("提醒")
             SettingsCard {
                 Text("超速阈值", color = colors.muted, fontSize = 12.5.sp)

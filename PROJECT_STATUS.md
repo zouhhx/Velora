@@ -165,7 +165,7 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 
 ### 6.3 工程风险
 
-1. 6 份交接文档 + NAV_ISSUES 未提交；无 remote；只有本机副本。
+1. 交接/审计文档已于 2026-11-14 提交（commit `a8cef2c`），但仓库仍无 remote；只有本机副本。
 2. 多个过期文档（`PROJECT_STATUS` 旧版、`HANDOVER`、`docs/ANDROID_ARCHITECTURE`、根 `HANDOFF` v3）会误导后来者。
 3. APK 内含 HORIZON_AK / MiMo key（BuildConfig），**不能外发**。
 4. backend 与 App 脱节，继续维护会产生无效成本。
