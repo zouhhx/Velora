@@ -125,12 +125,15 @@ class HorizonDiagActivity : AppCompatActivity() {
     }
 
     private fun start() {
-        client = BaiduHorizonClient(BuildConfig.HORIZON_AK, UUID.randomUUID().toString(), listener).also { it.open() }
+        // probe_lamp resolves the service session by entity_name; it MUST match the
+        // entity used by the 超视距 WS connection, else "not found service_id".
+        val entity = "diag-" + UUID.randomUUID()
+        client = BaiduHorizonClient(BuildConfig.HORIZON_AK, entity, listener).also { it.open() }
         lm = getSystemService(LocationManager::class.java)
         runCatching {
             lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, mainLooper)
         }.onFailure { log("GPS", "gps provider unavailable: ${it.message}") }
-        val lamp = com.zouhu.speedlimit.data.map.baidu.LampProbeClient(BuildConfig.HORIZON_AK, "diag-" + UUID.randomUUID())
+        val lamp = com.zouhu.speedlimit.data.map.baidu.LampProbeClient(BuildConfig.HORIZON_AK, entity)
         scope.launch {
             while (isActive) {
                 val gps = lastGps

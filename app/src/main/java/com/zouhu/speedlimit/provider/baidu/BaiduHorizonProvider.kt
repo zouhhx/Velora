@@ -118,6 +118,9 @@ class BaiduHorizonProvider(
             speedKmh = gps.speedKmh, dir = gps.bearingDeg.toInt(),
             timeSec = System.currentTimeMillis() / 1000,
         )
+        if (lampClient.lastStatus != 0 || lamps.isNotEmpty()) {
+            android.util.Log.i(TAG, "lamp status=${lampClient.lastStatus} msg=${lampClient.lastMessage} count=${lamps.size}")
+        }
         // Prefer the straight-ahead flow for cruise; else the first lamp.
         val lamp = lamps.firstOrNull { it.flow == "11" } ?: lamps.firstOrNull() ?: return
         val info = TrafficLightInfo(
