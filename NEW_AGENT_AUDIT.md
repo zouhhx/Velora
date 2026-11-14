@@ -529,3 +529,35 @@
 - 直连 API 测试：只读 GET/POST，未写入任何用户数据；`entity_name` 用临时测试名。
 - 用户最新日志：`D:/下载/最版路测仍无红绿灯信息.log`（195 GPS / 92 lamp / 0 lane / 0 light）。
 - 本报告已更新 `BUG_TRACKER.md` §G、`PRODUCT_REQUIREMENTS.md` §8、`OPEN_QUESTIONS.md` §G、`PROJECT_STATUS.md`。
+
+---
+
+## 14. 2026-11-14 21:10 实施记录（用户选 B / 800m / 区间）
+
+> 本节记录实际代码改动；不是审计结论，供后续接手者核对。
+
+### 14.1 红绿灯 B 方案
+
+- 新增 `LampDynamicClient`：`static_lamp_search`（当前 GPS 找灯）→ `dynamic_lamp_search`（linkid 取多方向/多相位）。
+- 不再使用 `probe_lamp`，因此不再依赖鹰眼 `service_id`；`entity_name` 问题一并规避。
+- `TrafficLightInfo` 增加 `directions`；`TrafficLightCapsule` 两行显示直行/左转，方向箭头 + 三色点 + 倒计时。
+- `BaiduHorizonProvider.pollLamp()` 改用新客户端；空结果清灯态（修 N5）。
+- 诊断工具 `HorizonDiagActivity` 同步改用新客户端。
+
+### 14.2 电子眼 800m
+
+- `CruiseViewModel` 加 `CAMERA_ALERT_RANGE_M = 800.0`；只有 800m 内才显示胶囊/参与超速判定；区间 INSIDE 强制显示。
+- 未做“身后相机”过滤；HTTP camera_list 通常前方增量，需真机确认掉头场景。
+
+### 14.3 区间测速
+
+- 新增 `IntervalTracker`：起点 rawType=5 / 终点 rawType=9；APPROACH → INSIDE → NONE；平均速度、剩余距离、60s cooldown。
+- `CameraInfo.rawType` 由 `BaiduMappers` / `BaiduHorizonProvider` 写入。
+- `BaiduCruiseProvider.recomputeCameraDistances()` 每帧更新 `RoadData.interval`。
+- 新增 `IntervalTrackerTest` 6 项。
+
+### 14.4 验证状态
+
+- 89 tests / 0 failures / 2 live skipped；`assembleDebug` 成功；APK 2.3.8/21，120.27 MB。
+- **没有真机**：所有新行为均未真机验证；不能称为已修复。
+- 红绿灯 UI 是“第一版”，最终视觉待用户讨论；多方向排序/折叠/宽度需真机看。

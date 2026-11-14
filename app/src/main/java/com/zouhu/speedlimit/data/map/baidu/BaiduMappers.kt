@@ -28,6 +28,7 @@ object BaiduMappers {
                 linkId = c.linkid.toString(),
                 offsetM = c.offset.toDouble(),
                 distanceM = haversine(gLat, gLng, lat, lng),
+                rawType = c.type,
             )
         }
         val speedCams = cameras.filter { it.type.isSpeedEnforcement }

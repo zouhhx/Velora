@@ -125,21 +125,39 @@ class HorizonDiagActivity : AppCompatActivity() {
     }
 
     private fun start() {
-        // probe_lamp resolves the service session by entity_name; it MUST match the
-        // entity used by the 超视距 WS connection, else "not found service_id".
         val entity = "diag-" + UUID.randomUUID()
         client = BaiduHorizonClient(BuildConfig.HORIZON_AK, entity, listener).also { it.open() }
         lm = getSystemService(LocationManager::class.java)
         runCatching {
             lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, mainLooper)
         }.onFailure { log("GPS", "gps provider unavailable: ${it.message}") }
-        val lamp = com.zouhu.speedlimit.data.map.baidu.LampProbeClient(BuildConfig.HORIZON_AK, entity)
+        // static + dynamic lamp API (no 鹰眼 service_id needed); probe_lamp is
+        // intentionally not used because this account has no 鹰眼 track service.
+        val lamp = com.zouhu.speedlimit.data.map.baidu.LampDynamicClient(BuildConfig.HORIZON_AK)
         scope.launch {
             while (isActive) {
                 val gps = lastGps
                 if (gps != null) {
-                    val lamps = lamp.probe(gps.latitude, gps.longitude, gps.speedKmh, gps.bearingDeg.toInt(), System.currentTimeMillis() / 1000)
-                    log("LAMP", "status=${lamp.lastStatus} msg=${lamp.lastMessage} count=${lamps.size} " + lamps.joinToString { "${it.state}/cd=${it.countdownSec}/${it.distanceM}m/flow=${it.flow}" })
+                    val result = lamp.query(
+                        gps.latitude,
+                        gps.longitude,
+                        gps.bearingDeg,
+                        gps.speedKmh,
+                        System.currentTimeMillis(),
+                    )
+                    log(
+                        "LAMP",
+                        "static=${lamp.lastStaticStatus} dynamic=${lamp.lastDynamicStatus} " +
+                            "msg=${lamp.lastMessage} " +
+                            (result?.let { r ->
+                                "dist=${r.distanceM.toInt()}m links=${r.linkId} " +
+                                    r.directions.joinToString { d ->
+                                        "${d.flow}:" + d.phases.joinToString("/") { p ->
+                                            "${p.state}@${p.countdownSec}s(${p.periodSec}s)"
+                                        }
+                                    }
+                            } ?: "no-lamp"),
+                    )
                 }
                 delay(2000)
             }

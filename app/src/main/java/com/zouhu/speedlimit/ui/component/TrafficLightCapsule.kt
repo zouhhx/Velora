@@ -13,10 +13,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -34,17 +36,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.domain.engine.TrafficLightResolver
+import com.zouhu.speedlimit.domain.model.TrafficLightFlow
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.domain.model.TrafficLightState
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import kotlinx.coroutines.delay
 
 private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+private data class LightRow(
+    val flow: TrafficLightFlow?,
+    val state: TrafficLightState,
+    val seconds: Int?,
+)
 
 @Composable
 fun TrafficLightCapsule(
@@ -62,14 +74,45 @@ fun TrafficLightCapsule(
         }
     }
 
-    val reading = TrafficLightResolver.resolve(info, nowMs)
-    val state = reading?.state
-    val seconds = reading?.seconds
-    val visible = reading != null &&
-        info != null && info.distanceM <= 300.0 &&
-        state != TrafficLightState.OFF && state != TrafficLightState.UNKNOWN
-
-    val alpha = if (state == TrafficLightState.FLASHING_YELLOW) flashingAlpha() else 1f
+    val current = info
+    val rows = if (current == null) {
+        emptyList()
+    } else {
+        val directions = current.directions
+        if (directions.isNotEmpty()) {
+            directions
+                .sortedBy { it.flow.ordinal }
+                .mapNotNull { direction ->
+                    val reading = TrafficLightResolver.resolve(
+                        TrafficLightInfo(
+                            distanceM = current.distanceM,
+                            timestampMs = current.timestampMs,
+                            phases = direction.phases,
+                        ),
+                        nowMs,
+                    ) ?: return@mapNotNull null
+                    if (reading.state == TrafficLightState.OFF ||
+                        reading.state == TrafficLightState.UNKNOWN
+                    ) {
+                        null
+                    } else {
+                        LightRow(direction.flow, reading.state, reading.seconds)
+                    }
+                }
+        } else {
+            val reading = TrafficLightResolver.resolve(current, nowMs)
+            if (reading == null ||
+                reading.state == TrafficLightState.OFF ||
+                reading.state == TrafficLightState.UNKNOWN
+            ) {
+                emptyList()
+            } else {
+                listOf(LightRow(null, reading.state, reading.seconds))
+            }
+        }
+    }
+    val visible = current != null && current.distanceM <= 300.0 && rows.isNotEmpty()
+    val flash = flashingAlpha()
 
     AnimatedVisibility(
         visible = visible,
@@ -81,7 +124,7 @@ fun TrafficLightCapsule(
             slideOutVertically(tween(450, easing = SlmEase)) { it } +
             shrinkVertically(tween(450, easing = SlmEase)),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .padding(top = if (compact) 8.dp else 12.dp)
                 .clip(RoundedCornerShape(999.dp))
@@ -91,24 +134,111 @@ fun TrafficLightCapsule(
                     horizontal = if (compact) 13.dp else 16.dp,
                     vertical = if (compact) 8.dp else 10.dp,
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (rows.size > 1) 5.dp else 0.dp),
         ) {
-            LightDot(lit = state == TrafficLightState.RED, color = colors.red, alpha = alpha)
-            LightDot(
-                lit = state == TrafficLightState.YELLOW || state == TrafficLightState.FLASHING_YELLOW,
-                color = colors.amber,
-                alpha = alpha,
-            )
-            LightDot(lit = state == TrafficLightState.GREEN, color = colors.green, alpha = alpha)
-            if (state != TrafficLightState.FLASHING_YELLOW && seconds != null && seconds > 0) {
-                Spacer(Modifier.width(if (compact) 3.dp else 4.dp))
-                Text(
-                    seconds.toString(),
-                    color = colors.text,
-                    fontSize = if (compact) 12.5.sp else 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+            rows.forEach { row ->
+                val alpha = if (row.state == TrafficLightState.FLASHING_YELLOW) flash else 1f
+                LightLine(
+                    row = row,
+                    alpha = alpha,
+                    compact = compact,
+                    showFlow = row.flow != null,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightLine(
+    row: LightRow,
+    alpha: Float,
+    compact: Boolean,
+    showFlow: Boolean,
+) {
+    val colors = LocalSlmColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
+    ) {
+        if (showFlow && row.flow != null) {
+            FlowGlyph(
+                flow = row.flow,
+                color = colors.text.copy(alpha = 0.66f),
+                size = if (compact) 10.dp else 12.dp,
+            )
+            Spacer(Modifier.width(if (compact) 1.dp else 2.dp))
+        }
+        LightDot(
+            lit = row.state == TrafficLightState.RED,
+            color = colors.red,
+            alpha = alpha,
+        )
+        LightDot(
+            lit = row.state == TrafficLightState.YELLOW ||
+                row.state == TrafficLightState.FLASHING_YELLOW,
+            color = colors.amber,
+            alpha = alpha,
+        )
+        LightDot(
+            lit = row.state == TrafficLightState.GREEN,
+            color = colors.green,
+            alpha = alpha,
+        )
+        if (row.state != TrafficLightState.FLASHING_YELLOW &&
+            row.seconds != null && row.seconds > 0
+        ) {
+            Spacer(Modifier.width(if (compact) 3.dp else 4.dp))
+            Text(
+                row.seconds.toString(),
+                color = colors.text,
+                fontSize = if (compact) 12.5.sp else 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlowGlyph(
+    flow: TrafficLightFlow,
+    color: Color,
+    size: Dp,
+) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val c = w / 2f
+        val stroke = 1.5.dp.toPx()
+        val cap = StrokeCap.Round
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(color, Offset(x1, y1), Offset(x2, y2), strokeWidth = stroke, cap = cap)
+        }
+        when (flow) {
+            TrafficLightFlow.STRAIGHT -> {
+                line(c, h * 0.86f, c, h * 0.18f)
+                line(c, h * 0.18f, c - w * 0.20f, h * 0.40f)
+                line(c, h * 0.18f, c + w * 0.20f, h * 0.40f)
+            }
+            TrafficLightFlow.LEFT -> {
+                line(w * 0.88f, c, w * 0.16f, c)
+                line(w * 0.16f, c, w * 0.38f, c - h * 0.22f)
+                line(w * 0.16f, c, w * 0.38f, c + h * 0.22f)
+            }
+            TrafficLightFlow.RIGHT -> {
+                line(w * 0.12f, c, w * 0.84f, c)
+                line(w * 0.84f, c, w * 0.62f, c - h * 0.22f)
+                line(w * 0.84f, c, w * 0.62f, c + h * 0.22f)
+            }
+            TrafficLightFlow.UTURN -> {
+                line(w * 0.72f, h * 0.86f, w * 0.72f, h * 0.42f)
+                line(w * 0.72f, h * 0.42f, w * 0.34f, h * 0.42f)
+                line(w * 0.34f, h * 0.42f, w * 0.34f, h * 0.70f)
+                line(w * 0.34f, h * 0.70f, w * 0.18f, h * 0.54f)
+                line(w * 0.34f, h * 0.70f, w * 0.50f, h * 0.54f)
+            }
+            TrafficLightFlow.OTHER -> {
+                drawCircle(color, radius = w * 0.12f, center = Offset(c, c))
             }
         }
     }

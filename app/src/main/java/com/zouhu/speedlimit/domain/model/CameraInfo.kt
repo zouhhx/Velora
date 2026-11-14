@@ -9,4 +9,6 @@ data class CameraInfo(
     val linkId: String? = null,
     val offsetM: Double = 0.0,
     val distanceM: Double = 0.0,
+    /** Baidu raw type; needed to distinguish interval start (5) / end (9). */
+    val rawType: Int = 0,
 )

@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** Show the camera capsule / enable over-speed enforcement this far ahead. */
+private const val CAMERA_ALERT_RANGE_M = 800.0
+
 data class CruiseUiState(
     val speedKmh: Int = 0,
     val limit: Int? = null,
@@ -86,14 +89,18 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     private fun build(road: RoadData, gps: GpsSample, settings: AppSettings, navActive: Boolean): CruiseUiState {
         val speed = SpeedFilter.filter(gps.speedKmh)
         val th = settings.thresholdPct
-        val over = OverspeedDetector.classify(speed, road.speedLimit, road.cameraAhead, road.interval.phase, th)
         val isInterval = road.cameraType == CameraType.INTERVAL
         val inside = isInterval && road.interval.phase == IntervalPhase.INSIDE
+        // Only surface a camera when it is actually close. Inside an interval section
+        // the section UI stays visible even if the next camera is farther away.
+        val cameraNear = road.cameraAhead && road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
+        val cameraAhead = cameraNear || inside
+        val over = OverspeedDetector.classify(speed, road.speedLimit, cameraAhead, road.interval.phase, th)
         val label: String
         val distText: String
         when {
-            !road.cameraAhead -> { label = ""; distText = "" }
             inside -> { label = "区间测速结束"; distText = DistanceFormat.format(road.interval.remainingM) }
+            !cameraAhead -> { label = ""; distText = "" }
             isInterval -> { label = "进入区间测速"; distText = DistanceFormat.format(road.interval.distanceToStartM) }
             else -> { label = "测速拍照"; distText = DistanceFormat.format(road.distanceToCameraM) }
         }
@@ -103,7 +110,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             limit = road.speedLimit,
             lanes = if (navActive) emptyList() else road.lanes,
             overSpeed = over,
-            cameraAhead = road.cameraAhead && !navActive,
+            cameraAhead = cameraAhead && !navActive,
             cameraType = road.cameraType,
             cameraDistText = distText,
             cameraLabel = label,

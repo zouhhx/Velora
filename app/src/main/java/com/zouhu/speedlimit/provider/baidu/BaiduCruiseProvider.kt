@@ -5,9 +5,11 @@ import com.zouhu.speedlimit.data.log.JsonlDebugLogger
 import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
+import com.zouhu.speedlimit.domain.engine.IntervalTracker
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
 import com.zouhu.speedlimit.domain.model.GpsSample
+import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.RoadData
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +38,8 @@ class BaiduCruiseProvider(
     private val track = ArrayList<GpsSample>()
     @Volatile
     private var latestGps: GpsSample? = null
+    private var lastGpsAt = 0L
+    private var intervalCooldownUntil = 0L
 
     override fun connect() {
         _status.value = ConnectionStatus.CONNECTING
@@ -49,6 +53,8 @@ class BaiduCruiseProvider(
 
     override fun startCruise() {
         if (job?.isActive == true) return
+        lastGpsAt = 0L
+        intervalCooldownUntil = 0L
         job = scope.launch {
             var first = true
             var lastAttemptAt = 0L
@@ -101,6 +107,12 @@ class BaiduCruiseProvider(
         if (!gps.hasFix) return
         val current = _roadData.value
         if (!current.isValid || current.cameras.isEmpty()) return
+        val dtS = if (lastGpsAt > 0L) {
+            ((gps.timestampMs - lastGpsAt) / 1000.0).coerceIn(0.0, 5.0)
+        } else {
+            0.0
+        }
+        lastGpsAt = gps.timestampMs
         val (lat, lng) = CoordUtil.wgs84ToGcj02(gps.latitude, gps.longitude)
         val cameras = current.cameras.map { camera ->
             if (camera.latitude == 0.0 && camera.longitude == 0.0) {
@@ -112,8 +124,27 @@ class BaiduCruiseProvider(
         val nearest = cameras
             .filter { it.type.isSpeedEnforcement }
             .minByOrNull { it.distanceM }
+        val interval = if (current.interval.phase == IntervalPhase.NONE &&
+            gps.timestampMs < intervalCooldownUntil
+        ) {
+            current.interval
+        } else {
+            val next = IntervalTracker.update(
+                current = current.interval,
+                cameras = cameras,
+                speedMps = gps.speedMps,
+                dtS = dtS,
+            )
+            if (current.interval.phase == IntervalPhase.INSIDE && next.phase == IntervalPhase.NONE) {
+                // The end camera may stay in the list for a while; do not immediately
+                // restart the same section from its start camera.
+                intervalCooldownUntil = gps.timestampMs + INTERVAL_COOLDOWN_MS
+            }
+            next
+        }
         val updated = current.copy(
             cameras = cameras,
+            interval = interval,
             cameraAhead = nearest != null,
             cameraType = nearest?.type ?: CameraType.OTHER,
             distanceToCameraM = nearest?.distanceM ?: 0.0,
@@ -123,5 +154,6 @@ class BaiduCruiseProvider(
 
     private companion object {
         const val TAG = "VeloraCruise"
+        const val INTERVAL_COOLDOWN_MS = 60_000L
     }
 }

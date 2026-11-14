@@ -12,12 +12,15 @@ import com.zouhu.speedlimit.data.map.baidu.HorizonPosition
 import com.zouhu.speedlimit.data.map.baidu.HorizonProtocol
 import com.zouhu.speedlimit.data.map.baidu.HorizonTrafficLight
 import com.zouhu.speedlimit.data.map.baidu.HorizonTrafficLightStatus
+import com.zouhu.speedlimit.data.map.baidu.LampDynamicClient
 import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
+import com.zouhu.speedlimit.domain.model.DirectionalTrafficLight
 import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.Lane
 import com.zouhu.speedlimit.domain.model.RoadData
+import com.zouhu.speedlimit.domain.model.TrafficLightFlow
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.domain.model.TrafficLightPhase
 import com.zouhu.speedlimit.domain.model.TrafficLightState
@@ -68,7 +71,7 @@ class BaiduHorizonProvider(
     private var lightClockSkewMs = 0L
     private var lampLight: TrafficLightInfo? = null
     private var lampJob: kotlinx.coroutines.Job? = null
-    private val lampClient by lazy { com.zouhu.speedlimit.data.map.baidu.LampProbeClient(ak, entityId) }
+    private val lampClient by lazy { LampDynamicClient(ak) }
 
     override fun connect() = synchronized(lock) {
         connected = true
@@ -111,31 +114,39 @@ class BaiduHorizonProvider(
     }
 
     private suspend fun pollLamp() {
-        val gps = latest ?: return
-        if (!gps.hasFix) return
-        val lamps = lampClient.probe(
-            lat = gps.latitude, lng = gps.longitude,
-            speedKmh = gps.speedKmh, dir = gps.bearingDeg.toInt(),
-            timeSec = System.currentTimeMillis() / 1000,
-        )
-        if (lampClient.lastStatus != 0 || lamps.isNotEmpty()) {
-            android.util.Log.i(TAG, "lamp status=${lampClient.lastStatus} msg=${lampClient.lastMessage} count=${lamps.size}")
+        val gps = latest
+        if (gps == null || !gps.hasFix) {
+            synchronized(lock) {
+                lampLight = null
+                rebuildLocked()
+            }
+            return
         }
-        // Prefer the straight-ahead flow for cruise; else the first lamp.
-        val lamp = lamps.firstOrNull { it.flow == "11" } ?: lamps.firstOrNull() ?: return
-        val info = TrafficLightInfo(
-            distanceM = lamp.distanceM.toDouble(),
-            timestampMs = System.currentTimeMillis(),
-            phases = listOf(
-                TrafficLightPhase(
-                    state = lamp.state,
-                    countdownSec = lamp.countdownSec ?: 10_000,
-                    periodSec = lamp.periodSec ?: lamp.countdownSec ?: 60,
-                ),
-            ),
+        val result = lampClient.query(
+            lat = gps.latitude,
+            lng = gps.longitude,
+            bearingDeg = gps.bearingDeg,
+            speedKmh = gps.speedKmh,
+            nowMs = System.currentTimeMillis(),
         )
+        if (lampClient.lastStaticStatus != 0 || lampClient.lastDynamicStatus != 0) {
+            android.util.Log.i(
+                TAG,
+                "lamp static=${lampClient.lastStaticStatus} dynamic=${lampClient.lastDynamicStatus} " +
+                    "msg=${lampClient.lastMessage}",
+            )
+        }
         synchronized(lock) {
-            lampLight = info
+            lampLight = result?.let {
+                TrafficLightInfo(
+                    distanceM = it.distanceM,
+                    timestampMs = it.timestampMs,
+                    phases = it.primaryPhases,
+                    directions = it.directions.map { d ->
+                        DirectionalTrafficLight(d.flow, d.phases)
+                    },
+                )
+            }
             rebuildLocked()
         }
     }
@@ -319,6 +330,7 @@ class BaiduHorizonProvider(
         laneArrows = emptyList()
         trafficLights = emptyList()
         lightClockSkewMs = 0L
+        lampLight = null
         road.value = RoadData()
     }
 
@@ -384,6 +396,7 @@ class BaiduHorizonProvider(
             linkId = camera.linkid?.toString(),
             offsetM = offset ?: 0.0,
             distanceM = distance,
+            rawType = camera.type,
         )
     }
 
@@ -426,6 +439,14 @@ class BaiduHorizonProvider(
             distanceM = chosen.distanceM,
             timestampMs = timestampMs,
             phases = chosen.phases,
+            directions = listOf(
+                DirectionalTrafficLight(
+                    flow = TrafficLightFlow.fromRoadFlow(
+                        chosen.light.roadFlowDirection ?: chosen.light.simpleEightDirection,
+                    ),
+                    phases = chosen.phases,
+                ),
+            ),
         )
     }
 

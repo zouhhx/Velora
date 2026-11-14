@@ -2,7 +2,7 @@
 
 - 更新日期：2026-11-14
 - 更新者：新接手 Agent（独立审计后）
-- 基线：`D:\1\SpeedLimitMeter`，分支 `main`，HEAD `6c9b02b`，versionName 2.3.7 / versionCode 20
+- 基线：`D:\1\SpeedLimitMeter`，分支 `main`，HEAD `6c9b02b` + 2026-11-14 本轮改动（红绿灯 B 方案 / 800m / 区间），versionName 2.3.8 / versionCode 21
 - 说明：本文件**取代** 2026-11-10 的旧 `PROJECT_STATUS.md`（旧文已归档到 `docs/handoff-original-2026-11-14/PROJECT_STATUS.md`）。旧文仍写「无地图」「未知限速必须显式呈现」，与当前产品相反，**不要再作为依据**。
 
 ---
@@ -39,7 +39,7 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 | 语言/UI | Kotlin 2.2.20 + Jetpack Compose（BOM 2024.06.00） |
 | SDK | compileSdk 34 / minSdk 26 / targetSdk 34 |
 | 地图/导航 | 百度 Map-Navi 9.0.2 + Search 9.0.0；arm64-v8a 单 ABI |
-| 构建 | `build.ps1` → `dist/Velora-preview-debug.apk`（2.3.7/20，126,235,720 B） |
+| 构建 | `build.ps1` → `dist/Velora-preview-debug.apk`（2.3.8/21，本轮新构建） |
 | Android 单测 | 83 tests / 0 failures / 0 errors / 2 skipped（联网 live） |
 | 后端测试 | 166 pass / 0 fail |
 | APK 一致性 | `dist/` 与 `app/build/outputs/apk/debug/app-debug.apk` MD5 相同 |
@@ -129,7 +129,7 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 ## 5. 真实开发进度（按可验证口径）
 
 - **代码量/结构**：80 个 Kotlin 文件（main + debug），16 个测试类（14 个文件），83 个 Android 测试；147 个 tracked 文件。
-- **可构建**：是；APK 2.3.7 与 HEAD 一致。
+- **可构建**：是；APK 2.3.8（versionCode 21）包含本轮红绿灯/800m/区间改动，待真机验证。
 - **可测试**：是；Android 83 / backend 166 全绿（2 个 live skipped）。
 - **可真机验证**：**否**（本轮无设备；最近路测只覆盖诊断工具，不覆盖主 App 全链路）。
 - **可发布**：否（debug、含密钥、未签名 release、无隐私/合规结论）。
@@ -221,3 +221,47 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 - 2026-11-14：新 Agent 建立本文件；旧 2026-11-10 版本归档到 `docs/handoff-original-2026-11-14/PROJECT_STATUS.md`。
 - 2026-11-14 20:39：二次核查更新——红绿灯根因定位（缺鹰眼 service_id；static+dynamic 已验证）；车道确认无车信；无电子眼口径用户确认；区间测速解释；backend 废弃；设置页 AK 输入移除。
 
+
+---
+
+## 10. 2026-11-14 21:10 本轮代码改动（B 方案 / 800m / 区间）
+
+> 版本：2.3.8 / versionCode 21；单测 89 项（2 live skipped，0 失败）；**未真机验证**。
+
+### 10.1 红绿灯 B 方案（static + dynamic）
+
+- 新增 `data/map/baidu/LampDynamicClient.kt`：
+  - `static_lamp_search` 用当前 GPS 找前方静态灯（linkid/location）；
+  - `dynamic_lamp_search` 按 linkid 取多方向、多相位、倒计时；
+  - 不依赖 `probe_lamp`，不依赖鹰眼 service_id；
+  - 静态灯缓存 5s，动态每秒刷新；空结果清缓存。
+- `BaiduHorizonProvider.pollLamp()` 改用 `LampDynamicClient`；`lampLight` 在无数据时清空（修 N5）。
+- `TrafficLightInfo` 增加 `directions: List<DirectionalTrafficLight>`；`TrafficLightFlow` 支持直行/左转/右转/掉头/其他。
+- `TrafficLightCapsule` 支持多方向两行显示：直行/左转各一行，方向箭头 + 红黄绿点 + 剩余秒数；单方向来源保持原样。
+- `HorizonDiagActivity` 诊断工具改用 dynamic 客户端，日志会打印 static/dynamic status + 每个方向的相位。
+
+### 10.2 电子眼 800m
+
+- `CruiseViewModel` 增加 `CAMERA_ALERT_RANGE_M = 800.0`；只有 `distanceToCameraM <= 800m` 才显示胶囊/参与超速判定；区间 INSIDE 时强制保持显示。
+- 这同时修复了“任意前方电子眼常显”和“远处电子眼触发闪红”的问题。
+- 仍未过滤“身后的相机”；HTTP camera_list 通常是前方增量，但长期停车/掉头场景需真机确认。
+
+### 10.3 区间测速状态机
+
+- 新增 `domain/engine/IntervalTracker.kt`：
+  - 识别 Baidu 区间起点（rawType=5）/终点（rawType=9）；
+  - 起点前：APPROACH，给 `distanceToStartM`；
+  - 起点后：INSIDE，给 `traveledM/elapsedS/avgKmh/remainingM`；
+  - 终点：结束，回到 NONE；
+  - 起点/终点同 link 时用 offset 差算区间长度，否则用两段距离之和；
+  - 无终点时继续累计，避免立即结束。
+- `CameraInfo` 增加 `rawType`；`BaiduMappers` / `BaiduHorizonProvider` 写入。
+- `BaiduCruiseProvider.recomputeCameraDistances()` 每帧调用 tracker；结束后的 60s 内不重启同一区间，避免起点相机残留导致重复进入。
+- 新增 `IntervalTrackerTest`（6 项）：approach/inside/end/avg/no-camera 等。
+
+### 10.4 未做/待确认
+
+- 未在真机验证：红绿灯两行 UI、dynamic API 延迟、800m 观感、区间状态机。
+- 未做红绿灯 UI 的最终视觉定稿（用户说后续讨论）。
+- 未做“身后相机”过滤；未做区间起终点缺失时的保守策略。
+- 未做红绿灯多方向优先级（如直行/左转同时亮时的排序/折叠）。

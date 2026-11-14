@@ -221,3 +221,37 @@
 4. **设置页 AK 输入移除**：已完成代码改动，待编译/真机确认。
 5. **区间测速状态机**：待用户排期。
 6. **车道工单**：外部；代码侧无解。
+
+---
+
+## H. 2026-11-14 21:10 本轮代码改动（B 方案 / 800m / 区间）
+
+> 版本 2.3.8 / versionCode 21；89 单测 0 失败；**未真机验证**。
+
+### H.1 已实现
+
+| 项 | 实现 | 状态 |
+|---|---|---|
+| B17 红绿灯 | 新增 `LampDynamicClient`（static + dynamic），替换 `probe_lamp`；多方向 `TrafficLightInfo.directions`；`TrafficLightCapsule` 两行显示直行/左转 + 箭头 + 剩余秒数 | 代码完成/待真机 |
+| N3 红绿灯多方向 | 数据层已支持；UI 第一版（两行）已实现；最终视觉待用户讨论 | 代码完成/待真机 |
+| N4 电子眼 800m | `CruiseViewModel` 加 800m 门控；区间 INSIDE 强制显示 | 代码完成/待真机 |
+| N1 区间测速 | 新增 `IntervalTracker`；Provider 每帧更新 `RoadData.interval`；起点/终点/平均速/结束状态机 | 代码完成/待真机 |
+| N5 lamp 残留 | `pollLamp` 空结果清 `lampLight`；`resetSnapshotLocked` 也清 | 已修/待真机 |
+| N6 entity_name | 不再使用 `probe_lamp`/entity_name；B 方案不依赖 | 已规避 |
+| N12 fit 返回值 | 未改（本轮不涉及导航） | 未修 |
+
+### H.2 新增风险/限制
+
+- `LampDynamicClient` 每秒 1 次 dynamic + 每 5 秒 1 次 static；比原 probe 多一个请求。若配额敏感，可把 dynamic 降到 2s 或按距离触发。
+- 静态灯 `location` 是 gcj02，已转当前 GPS 到 gcj02 计算距离；已用实测 API 校验。
+- 仍未过滤“身后的相机”；HTTP camera_list 通常是前方增量，掉头/长时间停车需真机确认。
+- 区间长度依赖起点/终点同 link 的 offset 差；不同 link 时用两段距离之和，可能有误差。
+- 区间结束后的 60s cooldown 防止起点相机残留导致重复进入；这是经验值，需真机调。
+- 红绿灯两行 UI 的宽度/高度/字号未真机看；可能需要按用户反馈调整。
+- 所有改动只通过编译/单测；没有设备，不能称为已修复。
+
+### H.3 版本/构建
+
+- `app/build.gradle` versionCode 21 / versionName 2.3.8。
+- `dist/Velora-preview-debug.apk` 120.27 MB，签名 SHA1 不变。
+- 89 tests / 0 failures / 2 skipped（live）。
