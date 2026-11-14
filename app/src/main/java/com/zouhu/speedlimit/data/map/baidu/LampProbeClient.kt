@@ -35,6 +35,14 @@ class LampProbeClient(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
+    @Volatile
+    var lastStatus: Int? = null
+        private set
+
+    @Volatile
+    var lastMessage: String? = null
+        private set
+
     suspend fun probe(lat: Double, lng: Double, speedKmh: Double, dir: Int, timeSec: Long): List<Lamp> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -56,7 +64,9 @@ class LampProbeClient(
                 client.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) return@use emptyList()
                     val root = json.parseToJsonElement(resp.body?.string() ?: return@use emptyList()).jsonObject
-                    if (root["status"]?.jsonPrimitive?.intOrNull != 0) return@use emptyList()
+                    lastStatus = root["status"]?.jsonPrimitive?.intOrNull
+                    lastMessage = root["message"]?.jsonPrimitive?.contentOrNull
+                    if (lastStatus != 0) return@use emptyList()
                     val results = root["result"]?.jsonArray ?: return@use emptyList()
                     results.flatMap { entry ->
                         val obj = entry.jsonObject

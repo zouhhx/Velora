@@ -136,7 +136,7 @@ class HorizonDiagActivity : AppCompatActivity() {
                 val gps = lastGps
                 if (gps != null) {
                     val lamps = lamp.probe(gps.latitude, gps.longitude, gps.speedKmh, gps.bearingDeg.toInt(), System.currentTimeMillis() / 1000)
-                    log("LAMP", "count=${lamps.size} " + lamps.joinToString { "${it.state}/cd=${it.countdownSec}/${it.distanceM}m/flow=${it.flow}" })
+                    log("LAMP", "status=${lamp.lastStatus} msg=${lamp.lastMessage} count=${lamps.size} " + lamps.joinToString { "${it.state}/cd=${it.countdownSec}/${it.distanceM}m/flow=${it.flow}" })
                 }
                 delay(2000)
             }
