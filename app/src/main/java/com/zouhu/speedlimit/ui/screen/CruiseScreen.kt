@@ -220,9 +220,17 @@ private fun NaviGuideHost(navSource: BaiduNavSource, modifier: Modifier = Modifi
         update = { host ->
             val view = guideView
             if (view == null) {
-                if (host.childCount > 0) host.removeAllViews()
+                if (host.childCount > 0) {
+                    NavTrace.log("HOST", "guideView removed children=${host.childCount}")
+                    host.removeAllViews()
+                }
             } else if (view.parent !== host) {
                 (view.parent as? ViewGroup)?.removeView(view)
+                NavTrace.log(
+                    "HOST",
+                    "attach guideView=${view.javaClass.simpleName} attached=${view.isAttachedToWindow} " +
+                        "size=${view.width}x${view.height}",
+                )
                 host.addView(
                     view,
                     FrameLayout.LayoutParams(

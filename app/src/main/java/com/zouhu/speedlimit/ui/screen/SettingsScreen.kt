@@ -140,6 +140,21 @@ fun SettingsScreen(
                             }
                             .padding(vertical = 8.dp),
                     )
+                    Text(
+                        "导航诊断 / 导出日志",
+                        color = colors.mint,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent().setClassName(ctx.packageName, "com.zouhu.speedlimit.diag.NavDiagActivity")
+                                    )
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                    )
                 }
             }
 

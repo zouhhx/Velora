@@ -150,7 +150,10 @@ class HorizonDiagActivity : AppCompatActivity() {
                         "static=${lamp.lastStaticStatus} dynamic=${lamp.lastDynamicStatus} " +
                             "msg=${lamp.lastMessage} " +
                             (result?.let { r ->
+                                val age = ((System.currentTimeMillis() - r.timestampMs) / 1000L)
+                                    .coerceAtLeast(0L)
                                 "dist=${r.distanceM.toInt()}m links=${r.linkId} " +
+                                    "serverAge=${age}s " +
                                     r.directions.joinToString { d ->
                                         "${d.flow}:" + d.phases.joinToString("/") { p ->
                                             "${p.state}@${p.countdownSec}s(${p.periodSec}s)"

@@ -224,6 +224,7 @@ fun NavSearchScreen(
                                 }
                                 selected = item
                                 status = "规划路线中…"
+                                NavTrace.log("MAP", "search preview open uid=${item.uid}")
                                 source.plan(
                                     NavPoint(cruise.latitude, cruise.longitude),
                                     NavPoint(item.lat, item.lng),

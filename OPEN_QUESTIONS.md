@@ -95,8 +95,8 @@
 **Q7. 导航闪退的 crash 栈/tombstone 在哪里？**
 - Owner：用户（设备）
 - 现状：项目内无导航崩溃日志；`build/crash.log` 是 11-10 的 QQ logcat，与本 App 无关。
-- 需要：下次闪退后立刻 `adb pull /sdcard/Android/data/com.zouhu.speedlimit/files/diag/`（`crash.log` 与 `nav-trace.log`），或 `adb logcat -b crash`。
-- 关闭条件：拿到 Java stack 或 native tombstone，能判断是 Java/native/时序/双地图/主题。
+- 已提供单手机方案（2.3.9）：设置 → 诊断（debug）→「导航诊断 / 导出日志」，会生成 `nav-diag-*.txt`（含 `nav-trace.log`、`crash.log`、`ApplicationExitInfo` native/ANR/内存原因），可直接分享，不需要 ADB。
+- 关闭条件：拿到 `nav-diag-*.txt`，能判断 Java/native/时序/双地图/内存/主题。
 
 **Q8. 真实导航 `ADD_MAP=false` 是否可用？**
 - Owner：真机/百度
@@ -223,3 +223,19 @@
 - `probe_lamp` 的 status=5 与 App 代码无关；电脑直连同样复现。
 - HTTP 巡航 `ext_info=20` 返回 `camera_list` 但不返回 `lane_info`；车道必须靠车信。
 - 本次路线 HTTP 返回 3 个 `type=4` 电子眼（非测速），所以胶囊没弹出很可能是路线没有测速相机。
+
+### G.4 地图重绘前的新问题（2026-11-15 调研）
+
+**Q24. 个性化地图与主页静态图如何保持一致？**
+- Owner：用户/前端
+- 现状：Android SDK 9.0.2 的 `.sty`/style ID 只影响 TextureMapView；主页静态图 API 没有个性化样式参数。
+- 选项：
+  - A. 放弃静态图，主页直接用实时地图；
+  - B. 保留静态图，但对其做本地同风格处理；
+  - C. 接受实时图与静态图略有差异（不推荐）。
+- 关闭条件：地图重绘进入排期时用户选 A/B/C。
+
+**Q25. 个性化地图对外发布前是否走样式审核/商用授权？**
+- Owner：百度/用户
+- 现状：官方协议要求修改样式后不得使用标准审图号，未审批通过前不得公开使用；商用需授权。
+- 关闭条件：发布前确认审核/授权路径，或明确仅个人自用不发布。

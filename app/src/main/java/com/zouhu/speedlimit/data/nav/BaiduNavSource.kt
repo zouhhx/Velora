@@ -88,6 +88,7 @@ class BaiduNavSource : NavSource {
     private var remainLights: Int = 0
     private var lastSpeed = Int.MIN_VALUE
     private var lastLimit = Int.MIN_VALUE
+    private var heartbeat: Runnable? = null
 
     fun attach(a: Activity) {
         NavTrace.init(a.applicationContext)
@@ -103,9 +104,9 @@ class BaiduNavSource : NavSource {
         if (lifecycleOwner === owner) return
         lifecycleObserver?.let { lifecycleOwner?.lifecycle?.removeObserver(it) }
         val observer = LifecycleEventObserver { _, event ->
+            NavTrace.log("LIFE", event.name)
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    NavTrace.log("LIFE", "ON_PAUSE")
                     if (guideStarted && guideResumed) {
                         runCatching { guideManager?.onPause() }
                             .onFailure { Log.w(TAG, "guide onPause failed: ${it.message}") }
@@ -113,7 +114,6 @@ class BaiduNavSource : NavSource {
                     }
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    NavTrace.log("LIFE", "ON_RESUME")
                     if (guideStarted && !guideResumed) {
                         runCatching { guideManager?.onResume() }
                             .onFailure { Log.w(TAG, "guide onResume failed: ${it.message}") }
@@ -174,6 +174,7 @@ class BaiduNavSource : NavSource {
     }
 
     fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
+        NavTrace.log("ROUTE", "plan request naviInited=$naviInited uid=${!endUid.isNullOrBlank()}")
         // GPS start is WGS84; Baidu route plan expects bd09. End (POI) is already bd09.
         val (sLat, sLng) = com.zouhu.speedlimit.data.map.baidu.CoordUtil.wgs84ToBd09(start.lat, start.lng)
         val s = BNRoutePlanNode.Builder().name("起点").latitude(sLat).longitude(sLng).build()
@@ -244,6 +245,7 @@ class BaiduNavSource : NavSource {
      */
     fun selectRoute(index: Int) {
         if (index !in _routeTabs.value.indices) return
+        NavTrace.log("ROUTE", "selectRoute index=$index tabs=${_routeTabs.value.size} guideActive=$guideActive")
         _selectedRouteIndex.value = index
         routePaths.getOrNull(index)?.let { points ->
             _state.value = _state.value.copy(route = points)
@@ -288,6 +290,10 @@ class BaiduNavSource : NavSource {
             )
         }
         if (tabs.isNotEmpty()) _routeTabs.value = tabs
+        NavTrace.log(
+            "ROUTE",
+            "capture paths=${routePaths.map { it.size }} tabs=${tabs.map { "${it.label}:${it.lengthM}m/${it.lights}灯" }}",
+        )
         val index = _selectedRouteIndex.value.coerceIn(0, (routePaths.size - 1).coerceAtLeast(0))
         val points = routePaths.getOrNull(index).orEmpty()
         if (points.isNotEmpty()) {
@@ -299,7 +305,12 @@ class BaiduNavSource : NavSource {
 
     fun startGuide(simulate: Boolean = false): Boolean {
         val a = activity
-        NavTrace.log("GUIDE", "start request simulate=$simulate naviInited=$naviInited routeReady=$routeReady route=${_state.value.route.size}")
+        NavTrace.log(
+            "GUIDE",
+            "start request simulate=$simulate naviInited=$naviInited routeReady=$routeReady " +
+                "route=${_state.value.route.size} paths=${routePaths.size} tabs=${_routeTabs.value.size} " +
+                "selected=${_selectedRouteIndex.value} activity=${a?.javaClass?.simpleName}",
+        )
         if (a == null) {
             _status.value = "导航宿主未就绪"
             return false
@@ -345,6 +356,7 @@ class BaiduNavSource : NavSource {
         _guideView.value = view
         _active.value = true
         _status.value = "导航启动中…"
+        startHeartbeat()
         // Keep the guide view VISIBLE and laid out for the native engine. It is
         // hosted behind the persistent TextureMapView, so its own HUD is covered
         // while callbacks/lifecycle still run.
@@ -367,9 +379,44 @@ class BaiduNavSource : NavSource {
         return true
     }
 
+    /**
+     * A 2s heartbeat is the only reliable trace for a native crash: the Java
+     * uncaught handler never runs, but the last line in nav-trace.log tells us
+     * whether the process died before onCreate, after layout, or during onStart.
+     */
+    private fun startHeartbeat() {
+        stopHeartbeat()
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!guideActive) return
+                val v = _guideView.value
+                NavTrace.log(
+                    "HEARTBEAT",
+                    "started=$guideStarted resumed=$guideResumed " +
+                        "attached=${v?.isAttachedToWindow} size=${v?.width}x${v?.height} " +
+                        "route=${_state.value.route.size} idx=${_selectedRouteIndex.value} " +
+                        "state=${_state.value.navState} speed=${_state.value.speedKmh} " +
+                        "limit=${_state.value.speedLimit}",
+                )
+                mainHandler.postDelayed(this, 2_000L)
+            }
+        }
+        heartbeat = runnable
+        mainHandler.postDelayed(runnable, 2_000L)
+    }
+
+    private fun stopHeartbeat() {
+        heartbeat?.let { mainHandler.removeCallbacks(it) }
+        heartbeat = null
+    }
+
     private fun startWhenLaidOut(view: View, manager: IBNRouteGuideManager, attempt: Int) {
         mainHandler.postDelayed({
             if (!guideActive || _guideView.value !== view) return@postDelayed
+            NavTrace.log(
+                "GUIDE",
+                "layout attempt=$attempt attached=${view.isAttachedToWindow} size=${view.width}x${view.height}",
+            )
             if (!view.isAttachedToWindow || view.width == 0 || view.height == 0) {
                 if (attempt < 40) {
                     startWhenLaidOut(view, manager, attempt + 1)
@@ -405,6 +452,7 @@ class BaiduNavSource : NavSource {
 
     fun stop() {
         NavTrace.log("GUIDE", "stop requested active=$guideActive")
+        stopHeartbeat()
         val manager = guideManager
         val view = _guideView.value
         guideManager = null
@@ -474,18 +522,22 @@ class BaiduNavSource : NavSource {
         }
 
         override fun onArriveDestination() {
+            NavTrace.log("NAVI", "onArriveDestination")
             update { it.copy(arrived = true, navState = NavState.ARRIVED, turn = null, lanes = emptyList()) }
         }
 
         override fun onStartYawing(reason: String?) {
+            NavTrace.log("NAVI", "onStartYawing reason=$reason")
             update { it.copy(reroute = true, navState = NavState.REROUTE) }
         }
 
         override fun onYawingSuccess() {
+            NavTrace.log("NAVI", "onYawingSuccess")
             update { it.copy(reroute = false) }
         }
 
         override fun onNaviGuideEnd() {
+            NavTrace.log("NAVI", "onNaviGuideEnd")
             _active.value = false
         }
     }

@@ -46,6 +46,7 @@ class LampDynamicClient(
     data class Result(
         val distanceM: Double,
         val directions: List<Direction>,
+        /** Baidu data generation time (ms), not the local request time. */
         val timestampMs: Long,
         val linkId: Long,
     ) {
@@ -54,6 +55,11 @@ class LampDynamicClient(
                 ?: directions.firstOrNull()?.phases
                 ?: emptyList()
     }
+
+    private data class DynamicResponse(
+        val timestampMs: Long,
+        val directions: List<Direction>,
+    )
 
     private data class StaticLamp(
         val linkId: Long,
@@ -90,7 +96,13 @@ class LampDynamicClient(
             val fresh = cached == null || nowMs - cachedAt > STATIC_CACHE_MS
             val (gLat, gLng) = CoordUtil.wgs84ToGcj02(lat, lng)
             val lamp = if (fresh) {
-                chooseAhead(staticLamps(lat, lng), lat, lng, bearingDeg, speedKmh)?.also {
+                val forward = staticLamps(lat, lng, bearingDeg, speedKmh, withForward = true)
+                val lamps = forward.ifEmpty {
+                    // A straight forward projection can leave a curved road; fall back
+                    // to the single current point so binding still works.
+                    staticLamps(lat, lng, bearingDeg, speedKmh, withForward = false)
+                }
+                chooseAhead(lamps, lat, lng, bearingDeg, speedKmh)?.also {
                     cached = it
                     cachedAt = nowMs
                 }
@@ -100,25 +112,41 @@ class LampDynamicClient(
                 }
             } ?: return@runCatching null
 
-            val directions = dynamicLamps(lamp.linkId)
-            if (directions.isEmpty()) {
+            val dynamic = dynamicLamps(lamp.linkId)
+            if (dynamic.directions.isEmpty()) {
                 // Let the next tick re-bind; the intersection may have been passed.
                 cached = null
                 return@runCatching null
             }
             Result(
                 distanceM = lamp.distanceM,
-                directions = directions,
-                timestampMs = nowMs,
+                directions = dynamic.directions,
+                timestampMs = dynamic.timestampMs,
                 linkId = lamp.linkId,
             )
         }.onFailure { Log.w(TAG, "lamp query failed: ${it.javaClass.simpleName}: ${it.message}") }
             .getOrNull()
     }
 
-    private fun staticLamps(lat: Double, lng: Double): List<StaticLamp> {
+    private fun staticLamps(
+        lat: Double,
+        lng: Double,
+        bearingDeg: Double,
+        speedKmh: Double,
+        withForward: Boolean,
+    ): List<StaticLamp> {
+        // A single point only binds the current link; a short forward trajectory lets
+        // the service bind the approach and return the next intersection earlier.
+        val points = ArrayList<String>(6)
+        points += "$lng,$lat"
+        if (withForward && speedKmh >= 3.0 && bearingDeg.isFinite()) {
+            for (meters in FORWARD_POINTS_M) {
+                val (pLat, pLng) = offset(lat, lng, bearingDeg, meters)
+                points += "$pLng,$pLat"
+            }
+        }
         val body = FormBody.Builder()
-            .add("point_list", """[{"pt":"$lng,$lat"}]""")
+            .add("point_list", points.joinToString(prefix = "[", postfix = "]") { """{"pt":"$it"}""" })
             .add("coord_type", "wgs84")
             .add("ak", ak)
             .build()
@@ -176,6 +204,18 @@ class LampDynamicClient(
         return (ahead.ifEmpty { lamps }).minByOrNull { it.distanceM }
     }
 
+    private fun offset(
+        lat: Double,
+        lng: Double,
+        bearingDeg: Double,
+        meters: Double,
+    ): Pair<Double, Double> {
+        val rad = Math.toRadians(bearingDeg)
+        val dLat = cos(rad) * meters / 111_320.0
+        val dLng = sin(rad) * meters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(0.01))
+        return (lat + dLat) to (lng + dLng)
+    }
+
     private fun bearingTo(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
         val p1 = Math.toRadians(lat1)
         val p2 = Math.toRadians(lat2)
@@ -190,19 +230,19 @@ class LampDynamicClient(
         return if (d > 180.0) 360.0 - d else d
     }
 
-    private fun dynamicLamps(linkId: Long): List<Direction> {
+    private fun dynamicLamps(linkId: Long): DynamicResponse {
         val url = DYNAMIC_URL.toHttpUrl().newBuilder()
             .addQueryParameter("links", linkId.toString())
             .addQueryParameter("ak", ak)
             .build()
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
-            val root = json.parseToJsonElement(resp.body?.string() ?: return emptyList()).jsonObject
+            if (!resp.isSuccessful) return DynamicResponse(System.currentTimeMillis(), emptyList())
+            val root = json.parseToJsonElement(resp.body?.string() ?: return DynamicResponse(System.currentTimeMillis(), emptyList())).jsonObject
             lastDynamicStatus = root["status"]?.jsonPrimitive?.intOrNull
             lastMessage = root["message"]?.jsonPrimitive?.contentOrNull
-            if (lastDynamicStatus != 0) return emptyList()
-            val arr = root["result"]?.jsonArray ?: return emptyList()
+            if (lastDynamicStatus != 0) return DynamicResponse(System.currentTimeMillis(), emptyList())
+            val arr = root["result"]?.jsonArray ?: return DynamicResponse(System.currentTimeMillis(), emptyList())
             val parsed = arr.mapNotNull { el ->
                 val obj = el.jsonObject
                 val flow = TrafficLightFlow.fromRoadFlow(
@@ -225,7 +265,18 @@ class LampDynamicClient(
                 if (phases.isEmpty()) null else Direction(flow, phases)
             }.distinctBy { it.flow }
             val useful = parsed.filter { it.flow != TrafficLightFlow.OTHER }
-            return if (useful.isNotEmpty()) useful else parsed
+            val directions = if (useful.isNotEmpty()) useful else parsed
+            // Baidu's timestamp is the data generation time. The countdown is relative
+            // to it, so the UI must resolve against this stamp, not "now".
+            val tsSec = arr.firstOrNull()?.jsonObject
+                ?.get("timestamp")?.jsonPrimitive?.longOrNull
+                ?: 0L
+            val tsMs = when {
+                tsSec > 10_000_000_000L -> tsSec          // already milliseconds
+                tsSec > 0L -> tsSec * 1000L               // Baidu docs: seconds
+                else -> System.currentTimeMillis()
+            }
+            return DynamicResponse(tsMs, directions)
         }
     }
 
@@ -233,7 +284,8 @@ class LampDynamicClient(
         const val TAG = "VeloraLamp"
         const val STATIC_URL = "https://api.map.baidu.com/api_lamp_service/v1/static_lamp_search"
         const val DYNAMIC_URL = "https://api.map.baidu.com/api_lamp_service/v1/dynamic_lamp_search"
-        const val STATIC_CACHE_MS = 5_000L
+        const val STATIC_CACHE_MS = 3_000L
         const val MAX_STATIC_DISTANCE_M = 2_000.0
+        val FORWARD_POINTS_M = doubleArrayOf(50.0, 100.0, 150.0, 200.0)
     }
 }

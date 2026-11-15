@@ -1,7 +1,9 @@
 package com.zouhu.speedlimit.data.nav
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import com.zouhu.speedlimit.BuildConfig
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -10,7 +12,7 @@ import java.util.Locale
 /** Debug-only file trace for navigation lifecycle transitions. */
 internal object NavTrace {
     private val lock = Any()
-    private val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val clock = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
     @Volatile
     private var file: File? = null
 
@@ -21,6 +23,12 @@ internal object NavTrace {
             val dir = context.getExternalFilesDir("diag") ?: File(context.filesDir, "diag")
             dir.mkdirs()
             file = File(dir, "nav-trace.log")
+            log(
+                "APP",
+                "version=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
+                    "device=${Build.MANUFACTURER} ${Build.MODEL} android=${Build.VERSION.RELEASE} " +
+                    "sdk=${Build.VERSION.SDK_INT}",
+            )
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 log("CRASH", "thread=${thread.name} ${throwable.stackTraceToString()}")

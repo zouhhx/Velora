@@ -255,3 +255,35 @@
 - `app/build.gradle` versionCode 21 / versionName 2.3.8。
 - `dist/Velora-preview-debug.apk` 120.27 MB，签名 SHA1 不变。
 - 89 tests / 0 failures / 2 skipped（live）。
+
+---
+
+## I. 2026-11-15 红绿灯稳定性 + 导航取证（2.3.9）
+
+### I.1 倒计时跳动
+
+- 现象：60/59 反复，8–12 秒后跳到 50 左右；实际灯约 50。
+- 证据：2.3.8 日志中同一路口 19 次返回，服务端 countdown 长时间不变（如 33 持续约 10 秒），约 12 秒更新一次；连续请求 API 确认 `timestamp` 约 6–10 秒才变。
+- 根因：客户端每次请求都把 `TrafficLightInfo.timestampMs` 设为本地 `now`，丢掉了服务端数据年龄；`TrafficLightResolver` 每次从满倒计时重新开始，服务端更新时跳变。
+- 修复：`LampDynamicClient` 解析服务端 `timestamp`，作为 `timestampMs`；由 `TrafficLightResolver` 从生成时间扣减；数据过期则隐藏。
+- 状态：代码完成/待真机。
+
+### I.2 胶囊出现时机
+
+- 现象：有时很近才出现，有时约 200m。
+- 证据：`static_lamp_search` 单点查询在 158m 返回目标灯，在 200m 返回 0；同一位置发送「当前 + 前向 200m」轨迹后返回目标灯；300m 仍只返回另一个灯。
+- 根因：百度静态查询依赖轨迹绑路，单点看不到更远路口；程序只传单点是直接原因。
+- 修复：发送当前 + 50/100/150/200m 前向点；前向失败回退单点；缓存 3s。
+- 限制：`static_lamp_search` 不是 2km 前向探路，实际最早距离不保证 300m；300m 只是上限。
+- 状态：代码完成/待真机。
+
+### I.3 导航闪退
+
+- 状态：**未修**，只增加取证。
+- 新增：2s 心跳、GUIDE/LIFE/HOST/ROUTE/NAVI 日志、APP 版本/设备；debug-only `NavDiagActivity` 导出 `nav-trace.log`/`crash.log`/`horizon-diag.log`/`ApplicationExitInfo`，无需 ADB。
+- 调查假设：真实导航 + ADD_MAP=false 的 native 崩溃、搜索第二个 TextureMapView 销毁时序、guideView 宿主 attach/detach、真实导航参数、双地图内存、Activity/主题。
+- 未把任何假设写成根因；等 `nav-diag-*.txt`。
+
+### I.4 车道
+
+- 工单未回复；本轮没有改解析，也没有标记已修复。

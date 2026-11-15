@@ -2,7 +2,7 @@
 
 - 更新日期：2026-11-14
 - 更新者：新接手 Agent（独立审计后）
-- 基线：`D:\1\SpeedLimitMeter`，分支 `main`，HEAD `6c9b02b` + 2026-11-14 本轮改动（红绿灯 B 方案 / 800m / 区间），versionName 2.3.8 / versionCode 21
+- 基线：`D:\1\SpeedLimitMeter`，分支 `main`，HEAD `6c9b02b` + 2026-11-14/15 改动（红绿灯 B 方案 / 800m / 区间 / 稳定性 / 导航取证），versionName 2.3.9 / versionCode 22
 - 说明：本文件**取代** 2026-11-10 的旧 `PROJECT_STATUS.md`（旧文已归档到 `docs/handoff-original-2026-11-14/PROJECT_STATUS.md`）。旧文仍写「无地图」「未知限速必须显式呈现」，与当前产品相反，**不要再作为依据**。
 
 ---
@@ -39,7 +39,7 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 | 语言/UI | Kotlin 2.2.20 + Jetpack Compose（BOM 2024.06.00） |
 | SDK | compileSdk 34 / minSdk 26 / targetSdk 34 |
 | 地图/导航 | 百度 Map-Navi 9.0.2 + Search 9.0.0；arm64-v8a 单 ABI |
-| 构建 | `build.ps1` → `dist/Velora-preview-debug.apk`（2.3.8/21，本轮新构建） |
+| 构建 | `build.ps1` → `dist/Velora-preview-debug.apk`（2.3.9/22，本轮新构建） |
 | Android 单测 | 83 tests / 0 failures / 0 errors / 2 skipped（联网 live） |
 | 后端测试 | 166 pass / 0 fail |
 | APK 一致性 | `dist/` 与 `app/build/outputs/apk/debug/app-debug.apk` MD5 相同 |
@@ -129,7 +129,7 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 ## 5. 真实开发进度（按可验证口径）
 
 - **代码量/结构**：80 个 Kotlin 文件（main + debug），16 个测试类（14 个文件），83 个 Android 测试；147 个 tracked 文件。
-- **可构建**：是；APK 2.3.8（versionCode 21）包含本轮红绿灯/800m/区间改动，待真机验证。
+- **可构建**：是；APK 2.3.9（versionCode 22）包含红绿灯稳定性/800m/区间/导航取证改动，待真机验证。
 - **可测试**：是；Android 83 / backend 166 全绿（2 个 live skipped）。
 - **可真机验证**：**否**（本轮无设备；最近路测只覆盖诊断工具，不覆盖主 App 全链路）。
 - **可发布**：否（debug、含密钥、未签名 release、无隐私/合规结论）。
@@ -226,7 +226,7 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 
 ## 10. 2026-11-14 21:10 本轮代码改动（B 方案 / 800m / 区间）
 
-> 版本：2.3.8 / versionCode 21；单测 89 项（2 live skipped，0 失败）；**未真机验证**。
+> 版本：2.3.9 / versionCode 22；单测 89 项（2 live skipped，0 失败）；**未真机验证**。
 
 ### 10.1 红绿灯 B 方案（static + dynamic）
 
@@ -265,3 +265,40 @@ Velora 的**巡航主页视觉与交互**已经用户真机认可并冻结；**�
 - 未做红绿灯 UI 的最终视觉定稿（用户说后续讨论）。
 - 未做“身后相机”过滤；未做区间起终点缺失时的保守策略。
 - 未做红绿灯多方向优先级（如直行/左转同时亮时的排序/折叠）。
+
+---
+
+## 11. 2026-11-15 红绿灯稳定性 + 导航取证（2.3.9）
+
+### 11.1 倒计时跳动（已改代码，待真机）
+
+- 根因：`LampDynamicClient` 把每次请求的本地时间写进 `TrafficLightInfo.timestampMs`，而百度 `dynamic_lamp_search` 的 `timestamp` 是数据生成时间，数据约 6–10 秒才更新一次；每次轮询重置时间基准 → 60/59 抖动，服务端更新时跳到 50。
+- 修复：解析服务端 `timestamp`，用生成时间做 `TrafficLightInfo.timestampMs`；`TrafficLightResolver` 从生成时间扣减，数据太旧（超过所有 period）则隐藏。
+- 仍未真机复验。
+
+### 11.2 胶囊出现时机（已改代码，待真机）
+
+- 根因：`static_lamp_search` 只传单点，绑路只能看到当前 link，目标灯常在约 150–200m 才返回；不同路段表现不同。
+- 修复：发送「当前点 + 50/100/150/200m 前向点」，前向失败回退单点；静态缓存 5s→3s。
+- 限制：百度 `static_lamp_search` 不是 2km 前向探路，实际最早距离不保证固定 300m；300m 只是上限。真正稳定更远需要 `probe_lamp` + 鹰眼 service_id（当前选择 B，不做）。
+
+### 11.3 导航闪退取证（只加日志，未修导航）
+
+- `BaiduNavSource` 增加 2s 心跳：guide 状态、attached/size、route 点数、选中路线、navState、speed/limit。
+- 补充 GUIDE start/layout/onCreate/onStart、LIFE、HOST attach/remove、ROUTE plan/capture/select、NAVI 到达/偏航/结束日志。
+- `NavTrace` 增加 APP 版本/设备/Android 版本，日志时间带日期。
+- 新增 debug-only `NavDiagActivity`：设置 → 诊断（debug）→「导航诊断 / 导出日志」；收集 `nav-trace.log`、`crash.log`、`horizon-diag.log`、`ApplicationExitInfo`（含 native/ANR/LOW_MEMORY 与 trace），可系统分享，不需要 ADB。
+- **没有修改导航启动逻辑**，2.3.9 的导航行为与 2.3.8 相同（除日志）。
+
+### 11.4 百度个性化地图调研
+
+- 见 `docs/BAIDU_PERSONALIZED_MAP_RESEARCH.md`。
+- 结论：Android SDK 9.0.2 / TextureMapView 支持 `.sty` + 在线 style ID；适合后续底图重绘。
+- 关键限制：主页静态图 API 没有个性化样式参数，`.sty` 不会影响静态图；地图重绘前必须先解决静态图一致性。
+- 合规：修改样式后不能使用标准审图号，公开使用前需审核；商用需授权。
+- 本轮未改任何地图样式。
+
+### 11.5 车道
+
+- 百度工单已提交，未回复；HTTP `lane_info=0`、WS 无 `lane_arrow`。
+- 本轮没有改车道解析，也没有标记已修复。
