@@ -90,6 +90,7 @@ import com.baidu.mapapi.map.TextureMapView
 import com.baidu.mapapi.map.UiSettings
 import com.baidu.mapapi.model.LatLng
 import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
+import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.data.map.baidu.MapImageCache
 import com.zouhu.speedlimit.data.nav.NavTrace
@@ -127,11 +128,18 @@ fun MapLayer(
     ak: String,
     latitude: Double,
     longitude: Double,
-    hasFix: Boolean,
+    hasPosition: Boolean,
     showStatic: Boolean,
     loadStatic: Boolean,
     homeScale: Float,
     progress: Animatable<Float, AnimationVector1D>,
+    /**
+     * Continuous camera follow. False for a coarse (network) fix: a Wi-Fi position can
+     * jump by hundreds of metres between updates, and chasing it looks like a broken map.
+     */
+    follow: Boolean = false,
+    /** Horizontal accuracy, used to size the follow deadband. */
+    accuracyM: Float = 0f,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
     preview: Boolean = false,
@@ -142,7 +150,7 @@ fun MapLayer(
     val colors = LocalSlmColors.current
     val liveMap = BaiduMapSdk.available
     // The static-image fallback only exists for builds without the Android map AK/SDK.
-    val canLoadStatic = !liveMap && ak.isNotBlank() && hasFix
+    val canLoadStatic = !liveMap && ak.isNotBlank() && hasPosition
     val centerLat = remember(loadStatic, canLoadStatic) { latitude }
     val centerLng = remember(loadStatic, canLoadStatic) { longitude }
     val cacheKey = remember(ak, centerLat, centerLng) {
@@ -184,8 +192,8 @@ fun MapLayer(
 
     // A fix can flicker before the first reveal; never let an older location's
     // snapshot become the edge of a newer location.
-    LaunchedEffect(hasFix, mapVisible) {
-        if (!mapVisible && !hasFix) snapshot = null
+    LaunchedEffect(hasPosition, mapVisible) {
+        if (!mapVisible && !hasPosition) snapshot = null
     }
 
     Box(modifier.fillMaxSize().background(colors.mapBg)) {
@@ -193,13 +201,15 @@ fun MapLayer(
             LiveBaiduMap(
                 latitude = latitude,
                 longitude = longitude,
-                hasFix = hasFix,
+                hasPosition = hasPosition,
+                follow = follow,
+                accuracyM = accuracyM,
                 interactive = showStatic,
                 detail = loadStatic,
                 detailZoom = detailMapZoom(homeScale),
                 mapAlpha = if (mapVisible) revealAlpha else 0.001f,
                 edgeReady = snapshot != null,
-                onSnapshot = { bitmap -> if (mapVisible || hasFix) snapshot = bitmap },
+                onSnapshot = { bitmap -> if (mapVisible || hasPosition) snapshot = bitmap },
                 onRevealed = { mapVisible = true },
                 route = route,
                 fitRoute = fitRoute,
@@ -333,7 +343,9 @@ private fun SnapshotVisual(image: ImageBitmap, modifier: Modifier = Modifier) {
 private fun LiveBaiduMap(
     latitude: Double,
     longitude: Double,
-    hasFix: Boolean,
+    hasPosition: Boolean,
+    follow: Boolean,
+    accuracyM: Float,
     interactive: Boolean,
     detail: Boolean,
     detailZoom: Float,
@@ -360,12 +372,14 @@ private fun LiveBaiduMap(
     val mapHolder = remember { arrayOfNulls<TextureMapView>(1) }
     val markerHolder = remember { arrayOfNulls<Marker>(1) }
     val routeHolder = remember { arrayOfNulls<Polyline>(1) }
+    /** Last point the camera was moved to, for the follow deadband. */
+    val lastFollowed = remember { arrayOfNulls<LatLng>(1) }
     val routeWidth = remember { (5f * context.resources.displayMetrics.density).coerceAtLeast(4f) }
     val pendingSnapshot = remember { arrayOfNulls<Runnable>(1) }
     val snapshotGeneration = remember { AtomicInteger(0) }
     val firstFrameSeen = remember { AtomicBoolean(false) }
     val firstFrameNow = remember { AtomicBoolean(false) }
-    val hasFixNow = remember { AtomicBoolean(false) }
+    val hasPositionNow = remember { AtomicBoolean(false) }
     val cameraMoving = remember { AtomicBoolean(false) }
     val gesturesOn = remember { booleanArrayOf(true) }
     val active = remember { booleanArrayOf(true) }
@@ -400,7 +414,7 @@ private fun LiveBaiduMap(
             // Never capture a mid-animation frame, the SDK default area, or a
             // previous location: only a settled camera after a fix/reveal.
             if (active[0] && !cameraMoving.get() && firstFrameNow.get() &&
-                (hasFixNow.get() || revealStarted)
+                (hasPositionNow.get() || revealStarted)
             ) {
                 runCatching {
                     view.map.snapshot { bitmap ->
@@ -439,8 +453,8 @@ private fun LiveBaiduMap(
     // Neutral loading surface until the map has both a first frame and a GPS fix,
     // and the snapshot for its edge is ready. Then map + blurred edge fade in over
     // the neutral surface as one crossfade.
-    LaunchedEffect(firstFrame, hasFix, edgeReady) {
-        if (firstFrame && hasFix && edgeReady && !revealStarted) {
+    LaunchedEffect(firstFrame, hasPosition, edgeReady) {
+        if (firstFrame && hasPosition && edgeReady && !revealStarted) {
             revealStarted = true
             currentOnRevealed()
             // Re-capture after reveal so the edge matches tiles that finished later.
@@ -449,8 +463,8 @@ private fun LiveBaiduMap(
     }
 
     // Never hold the home surface hostage if the snapshot never arrives.
-    LaunchedEffect(firstFrame, hasFix) {
-        if (firstFrame && hasFix && !revealStarted) {
+    LaunchedEffect(firstFrame, hasPosition) {
+        if (firstFrame && hasPosition && !revealStarted) {
             delay(1_800)
             if (!revealStarted) {
                 revealStarted = true
@@ -469,8 +483,8 @@ private fun LiveBaiduMap(
 
     // First fix: establish the camera at the zoom for the current state. One-time
     // set while the map is still neutral/hidden; never a lower zoom.
-    LaunchedEffect(hasFix, detail, navActive) {
-        if (!hasFix || initialCameraSet || fitRoute || preview || navActive) return@LaunchedEffect
+    LaunchedEffect(hasPosition, detail, navActive) {
+        if (!hasPosition || initialCameraSet || fitRoute || preview || navActive) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
         view.map.setMapStatus(
@@ -508,14 +522,26 @@ private fun LiveBaiduMap(
     // recenter during preview would otherwise invalidate the fit.
     // Continuous position follow for home + detail (center only, zoom preserved).
     // Keyed on position so the mini-map tracks the car without opening the full map.
-    LaunchedEffect(hasFix, latitude, longitude, fitRoute, preview, navActive) {
+    //
+    // Two guards keep a poor fix from dragging the camera around:
+    //  - `follow` is false for coarse (network) fixes, which can jump hundreds of metres;
+    //  - the camera only moves once the fix has moved further than its own error, so a
+    //    stationary car with 40 m accuracy does not get a jittering map.
+    LaunchedEffect(hasPosition, follow, latitude, longitude, fitRoute, preview, navActive) {
         // P5: during navigation the navi engine owns the camera (car lock + auto scale).
         // Our own per-sample recenter used to fight it every second — the map drifted
         // back and forth and manual pans were overridden. Hand ownership over instead
         // of trying to debounce.
-        if (!hasFix || fitRoute || preview || navActive) return@LaunchedEffect
+        if (!hasPosition || !follow || fitRoute || preview || navActive) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
+        val last = lastFollowed[0]
+        if (last != null) {
+            val moved = BaiduMappers.haversine(last.latitude, last.longitude, target.latitude, target.longitude)
+            val deadband = maxOf(20.0, accuracyM.toDouble() * 0.8)
+            if (moved < deadband) return@LaunchedEffect
+        }
+        lastFollowed[0] = target
         view.map.animateMapStatus(
             MapStatusUpdateFactory.newLatLng(target),
             MAP_RECENTER_ANIM_MS,
@@ -597,6 +623,7 @@ private fun LiveBaiduMap(
         if (resetKey == 0) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
+        lastFollowed[0] = null
         runCatching {
             view.onResume()
             view.map.setMapType(BaiduMap.MAP_TYPE_NORMAL)
@@ -718,9 +745,9 @@ private fun LiveBaiduMap(
             val view = mapHolder[0] ?: return@AndroidView
             gesturesOn[0] = interactive
             setInteractive(view.map.uiSettings, interactive)
-            hasFixNow.set(hasFix)
+            hasPositionNow.set(hasPosition)
 
-            if (!hasFix) return@AndroidView
+            if (!hasPosition) return@AndroidView
             val target = mapTarget(latitude, longitude) ?: return@AndroidView
             val marker = markerHolder[0]
             if (marker == null) {
@@ -803,6 +830,7 @@ fun MapChrome(
     over: Boolean,
     limit: Int?,
     trafficLight: TrafficLightInfo?,
+    showSpeed: Boolean,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -858,36 +886,43 @@ fun MapChrome(
                 .padding(top = 14.dp),
         )
 
-        Row(
-            Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 18.dp, bottom = 18.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-                .clickable(onClick = onClose)
-                .padding(horizontal = 20.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(
-                    speedKmh.toString(),
-                    color = if (over) colors.red else colors.text,
-                    fontSize = 36.sp,
-                    lineHeight = 36.sp,
-                    fontWeight = FontWeight.Light,
-                )
-                Text(
-                    "KM/H",
-                    color = colors.dim,
-                    fontSize = 9.5.sp,
-                    letterSpacing = 2.sp,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
+        // Bottom-left readout. It doubles as "close the map", so it must never render an
+        // empty shell: with no live speed and no known limit the whole card is omitted
+        // and the top-left collapse button remains the way back.
+        if (showSpeed || limit != null) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 18.dp, bottom = 18.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                    .clickable(onClick = onClose)
+                    .padding(horizontal = 20.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showSpeed) {
+                    Column {
+                        Text(
+                            speedKmh.toString(),
+                            color = if (over) colors.red else colors.text,
+                            fontSize = 36.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = FontWeight.Light,
+                        )
+                        Text(
+                            "KM/H",
+                            color = colors.dim,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 2.sp,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(floatGap))
+                }
+                MiniLimitSign(limit, size = 46.dp)
             }
-            Spacer(Modifier.width(floatGap))
-            MiniLimitSign(limit, size = 46.dp)
         }
 
         // The legend describes the decorative fallback map; the live SDK map has no

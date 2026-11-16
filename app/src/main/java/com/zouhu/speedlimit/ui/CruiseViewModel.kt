@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zouhu.speedlimit.data.audio.BeepPlayer
+import com.zouhu.speedlimit.data.location.LocationStatus
+import com.zouhu.speedlimit.data.location.LocationTier
 import com.zouhu.speedlimit.data.settings.AppSettings
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.engine.DistanceFormat
@@ -49,7 +51,15 @@ data class CruiseUiState(
     val ttsEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
     val dayNightMode: String = "day",
-    val gpsHasFix: Boolean = false,
+    /** Any usable position: the map may show. */
+    val hasPosition: Boolean = false,
+    /** Current link-accurate position: limit / lanes / camera / light may show. */
+    val showCruiseData: Boolean = false,
+    /** Live satellite speed: the gauge may render. */
+    val showSpeed: Boolean = false,
+    val locationTier: LocationTier = LocationTier.NONE,
+    /** Horizontal accuracy in metres, 0 when unknown. Sizes the map follow deadband. */
+    val locationAccuracyM: Float = 0f,
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
     val directAk: String = "",
@@ -71,8 +81,13 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val roadFlow = AppGraph.providerFlow.flatMapLatest { it.observeRoadData() }
-            combine(roadFlow, locationRepo.latest, settingsRepo.settings) { road, gps, settings ->
-                build(road, gps, settings, _navActive.value)
+            combine(
+                roadFlow,
+                locationRepo.latest,
+                locationRepo.status,
+                settingsRepo.settings,
+            ) { road, gps, status, settings ->
+                build(road, gps, status, settings, _navActive.value)
             }
                 .flowOn(Dispatchers.Default)
                 .distinctUntilChanged()
@@ -87,16 +102,27 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         AppGraph.attachUi(app)
     }
 
-    private fun build(road: RoadData, gps: GpsSample, settings: AppSettings, navActive: Boolean): CruiseUiState {
-        val speed = SpeedFilter.filter(gps.speedKmh)
+    private fun build(
+        road: RoadData,
+        gps: GpsSample,
+        status: LocationStatus,
+        settings: AppSettings,
+        navActive: Boolean,
+    ): CruiseUiState {
+        // Road data is withheld unless the position is current and link-accurate: a 500 m
+        // network fix would otherwise produce a confident speed limit for the wrong road.
+        val roadUsable = status.cruiseData && !navActive
+        val speed = if (status.speed) SpeedFilter.filter(gps.speedKmh) else 0.0
+        val limit = if (status.cruiseData) road.speedLimit else null
         val th = settings.thresholdPct
-        val isInterval = road.cameraType == CameraType.INTERVAL
+        val isInterval = status.cruiseData && road.cameraType == CameraType.INTERVAL
         val inside = isInterval && road.interval.phase == IntervalPhase.INSIDE
         // Only surface a camera when it is actually close. Inside an interval section
         // the section UI stays visible even if the next camera is farther away.
-        val cameraNear = road.cameraAhead && road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
-        val cameraAhead = cameraNear || inside
-        val over = OverspeedDetector.classify(speed, road.speedLimit, cameraAhead, road.interval.phase, th)
+        val cameraNear = status.cruiseData && road.cameraAhead &&
+            road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
+        val cameraAhead = (cameraNear || inside) && roadUsable
+        val over = OverspeedDetector.classify(speed, limit, cameraAhead, road.interval.phase, th)
         val label: String
         val distText: String
         when {
@@ -105,25 +131,29 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             isInterval -> { label = "进入区间测速"; distText = DistanceFormat.format(road.interval.distanceToStartM) }
             else -> { label = "测速拍照"; distText = DistanceFormat.format(road.distanceToCameraM) }
         }
-        val avg = IntervalEngine.averageState(road.interval.avgKmh, road.speedLimit, th)
+        val avg = IntervalEngine.averageState(road.interval.avgKmh, limit, th)
         return CruiseUiState(
             speedKmh = speed.roundToInt(),
-            limit = road.speedLimit,
-            lanes = if (navActive) emptyList() else road.lanes,
+            limit = limit,
+            lanes = if (roadUsable) road.lanes else emptyList(),
             overSpeed = over,
-            cameraAhead = cameraAhead && !navActive,
+            cameraAhead = cameraAhead,
             cameraType = road.cameraType,
             cameraDistText = distText,
             cameraLabel = label,
-            trafficLight = if (navActive) null else road.trafficLight,
-            interval = road.interval,
+            trafficLight = if (roadUsable) road.trafficLight else null,
+            interval = if (status.cruiseData) road.interval else IntervalSnapshot(),
             intervalAvg = avg,
             thresholdPct = th,
             soundEnabled = settings.soundEnabled,
             ttsEnabled = settings.ttsEnabled,
             keepScreenOn = settings.keepScreenOn,
             dayNightMode = settings.dayNightMode,
-            gpsHasFix = gps.hasFix,
+            hasPosition = status.hasPosition,
+            showCruiseData = status.cruiseData,
+            showSpeed = status.speed,
+            locationTier = status.tier,
+            locationAccuracyM = status.accuracyM ?: 0f,
             latitude = gps.latitude,
             longitude = gps.longitude,
             directAk = settings.directAk,

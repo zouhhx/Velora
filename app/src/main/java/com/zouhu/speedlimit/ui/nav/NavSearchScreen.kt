@@ -235,7 +235,7 @@ fun NavSearchScreen(
     }
 
     fun pick(place: SearchPlace) {
-        if (!cruise.gpsHasFix) {
+        if (!cruise.hasPosition) {
             status = "等待定位后再规划路线"
             return
         }
@@ -253,8 +253,8 @@ fun NavSearchScreen(
     }
 
     // Baidu POI search requires a city; derive it from the current fix.
-    LaunchedEffect(cruise.gpsHasFix, cruise.latitude, cruise.longitude) {
-        if (!cruise.gpsHasFix) {
+    LaunchedEffect(cruise.hasPosition, cruise.latitude, cruise.longitude) {
+        if (!cruise.hasPosition) {
             status = "未定位：仍可搜索全国目的地，规划路线需等待定位"
             return@LaunchedEffect
         }
@@ -270,7 +270,7 @@ fun NavSearchScreen(
         runCatching { geo.reverseGeoCode(ReverseGeoCodeOption().location(LatLng(bdLat, bdLng))) }
     }
 
-    LaunchedEffect(query, city, cruise.gpsHasFix) {
+    LaunchedEffect(query, city, cruise.hasPosition) {
         if (query.isBlank()) {
             results = emptyList()
             status = ""
@@ -280,7 +280,7 @@ fun NavSearchScreen(
         val q = query
         val seq = searchSeq + 1
         searchSeq = seq
-        val center = if (cruise.gpsHasFix) {
+        val center = if (cruise.hasPosition) {
             val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
             LatLng(bdLat, bdLng)
         } else null
@@ -336,7 +336,7 @@ fun NavSearchScreen(
                     ak = cruise.directAk,
                     latitude = cruise.latitude,
                     longitude = cruise.longitude,
-                    hasFix = cruise.gpsHasFix,
+                    hasPosition = cruise.hasPosition,
                     showStatic = true,
                     loadStatic = true,
                     homeScale = 1f,

@@ -353,7 +353,11 @@ private data class MapTarget(
     val ak: String,
     val latitude: Double,
     val longitude: Double,
-    val hasFix: Boolean,
+    /** Any usable position, coarse or precise: the map may be revealed. */
+    val hasPosition: Boolean,
+    /** Position good enough to follow continuously (avoids chasing a jittering network fix). */
+    val follow: Boolean,
+    val accuracyM: Float,
 )
 
 private data class MapStatus(
@@ -378,13 +382,13 @@ private fun MapLayerHost(
 ) {
     val initialTarget = remember(viewModel) {
         val s = viewModel.state.value
-        MapTarget(s.directAk, s.latitude, s.longitude, s.gpsHasFix)
+        MapTarget(s.directAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
     }
     var target by remember(viewModel) { mutableStateOf(initialTarget) }
     LaunchedEffect(viewModel) {
         while (true) {
             val s = viewModel.state.value
-            target = MapTarget(s.directAk, s.latitude, s.longitude, s.gpsHasFix)
+            target = MapTarget(s.directAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
             delay(500)
         }
     }
@@ -392,7 +396,9 @@ private fun MapLayerHost(
         ak = target.ak,
         latitude = target.latitude,
         longitude = target.longitude,
-        hasFix = target.hasFix,
+        hasPosition = target.hasPosition,
+        follow = target.follow,
+        accuracyM = target.accuracyM,
         showStatic = showStatic,
         loadStatic = loadStatic,
         homeScale = homeScale,
@@ -516,6 +522,7 @@ private fun MapChromeHost(
                 over = status.over,
                 limit = status.limit,
                 trafficLight = status.trafficLight,
+                showSpeed = cruise.showSpeed,
                 onClose = onClose,
                 onOpenSettings = onOpenSettings,
                 onOpenSearch = { showSearch = true },
@@ -571,7 +578,9 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (landscape) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    GaugeWithSign(state, gaugeSize, signSize)
+                    // No gauge without a live, accuracy-checked satellite speed. The
+                    // absence of the element *is* the status — no "unknown" wording.
+                    if (state.showSpeed) GaugeWithSign(state, gaugeSize, signSize)
                     Spacer(Modifier.width(avgGap))
                     AnimatedVisibility(visible = inside, enter = avgEnter, exit = avgExit) {
                         IntervalAvgCircle(
@@ -581,7 +590,7 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                     }
                 }
             } else {
-                GaugeWithSign(state, gaugeSize, signSize)
+                if (state.showSpeed) GaugeWithSign(state, gaugeSize, signSize)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = inside,
                     enter = avgEnter,

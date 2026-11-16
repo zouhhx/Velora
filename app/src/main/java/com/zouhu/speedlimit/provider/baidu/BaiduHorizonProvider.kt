@@ -1,6 +1,8 @@
 package com.zouhu.speedlimit.provider.baidu
 
+import android.os.SystemClock
 import android.util.Log
+import com.zouhu.speedlimit.data.location.LocationQuality
 import com.zouhu.speedlimit.data.map.baidu.BaiduHorizonClient
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
@@ -115,7 +117,7 @@ class BaiduHorizonProvider(
 
     private suspend fun pollLamp() {
         val gps = latest
-        if (gps == null || !gps.hasFix) {
+        if (gps == null || !usable(gps)) {
             synchronized(lock) {
                 lampLight = null
                 rebuildLocked()
@@ -174,8 +176,17 @@ class BaiduHorizonProvider(
     override fun disconnect() = stopCruise()
 
     override fun updateLocation(sample: GpsSample) {
-        if (sample.hasFix) latest = sample
+        // Keep the last *trustworthy* fix. Sending a coarse point to the horizon service
+        // yields a low-probability link, and the UI would render it as fact.
+        if (usable(sample)) latest = sample
     }
+
+    private fun usable(sample: GpsSample): Boolean =
+        LocationQuality.canFeedRoadData(
+            sample,
+            SystemClock.elapsedRealtimeNanos(),
+            System.currentTimeMillis(),
+        )
 
     private fun openSocketLocked() {
         socket?.close()

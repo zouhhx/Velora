@@ -1,6 +1,8 @@
 package com.zouhu.speedlimit.provider.baidu
 
 import android.util.Log
+import android.os.SystemClock
+import com.zouhu.speedlimit.data.location.LocationQuality
 import com.zouhu.speedlimit.data.log.JsonlDebugLogger
 import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
@@ -62,7 +64,9 @@ class BaiduCruiseProvider(
             while (isActive) {
                 val snapshot = synchronized(trackLock) { track.toList() }
                 val gps = latestGps ?: snapshot.lastOrNull() ?: GpsSample()
-                if (gps.hasFix && snapshot.isNotEmpty()) {
+                // Only query when the position can actually be matched to a road. A
+                // coarse network fix would return a limit for the wrong street.
+                if (usable(gps) && snapshot.isNotEmpty()) {
                     val now = System.currentTimeMillis()
                     val moving = gps.speedKmh >= 5.0
                     // Static cameras only need a fresh query while moving; distances update locally per GPS fix.
@@ -95,6 +99,9 @@ class BaiduCruiseProvider(
     }
 
     override fun updateLocation(sample: GpsSample) {
+        // A coarse fix never enters the track: Baidu's point_list is a driving track,
+        // and one 500 m outlier poisons the whole detection window.
+        if (!usable(sample)) return
         latestGps = sample
         synchronized(trackLock) {
             track.add(sample)
@@ -103,8 +110,15 @@ class BaiduCruiseProvider(
         recomputeCameraDistances(sample)
     }
 
+    private fun usable(sample: GpsSample): Boolean =
+        LocationQuality.canFeedRoadData(
+            sample,
+            SystemClock.elapsedRealtimeNanos(),
+            System.currentTimeMillis(),
+        )
+
     private fun recomputeCameraDistances(gps: GpsSample) {
-        if (!gps.hasFix) return
+        if (!usable(gps)) return
         val current = _roadData.value
         if (!current.isValid || current.cameras.isEmpty()) return
         val dtS = if (lastGpsAt > 0L) {
