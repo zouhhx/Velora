@@ -38,6 +38,14 @@ data class AppSettings(
     val gatewayToken: String = "",
     val directAk: String = "",
     val debugLog: Boolean = false,
+    /**
+     * Navigation map day/night: "day" | "night" | "system".
+     *
+     * Defaults to "day": the navi SDK otherwise flips the map to a dark 3D night scene
+     * by wall-clock time, which the user cannot control and found surprising. "system"
+     * follows the phone's dark-mode setting; nothing here is time based.
+     */
+    val dayNightMode: String = "day",
 ) {
     override fun toString(): String = "AppSettings(providerMode=$providerMode, credentials=redacted)"
 }
@@ -61,6 +69,7 @@ class SettingsRepository(context: Context) {
         val TOKEN = stringPreferencesKey("gateway_token")
         val DIRECT_AK = stringPreferencesKey("direct_ak")
         val LOG = booleanPreferencesKey("log")
+        val DAY_NIGHT = stringPreferencesKey("map_day_night")
     }
 
     val settings: Flow<AppSettings> = combine(ds.data, auth.data) { p, credentials ->
@@ -79,6 +88,7 @@ class SettingsRepository(context: Context) {
             // the local build horizon key; overridable in settings. Not for redistribution.
             directAk = credentials[Keys.DIRECT_AK] ?: com.zouhu.speedlimit.BuildConfig.HORIZON_AK,
             debugLog = p[Keys.LOG] ?: false,
+            dayNightMode = p[Keys.DAY_NIGHT]?.takeIf { it in DAY_NIGHT_MODES } ?: "day",
         )
     }
 
@@ -94,4 +104,12 @@ class SettingsRepository(context: Context) {
     suspend fun setGatewayToken(v: String) { auth.edit { it[Keys.TOKEN] = v } }
     suspend fun setDirectAk(v: String) { auth.edit { it[Keys.DIRECT_AK] = v } }
     suspend fun setDebugLog(v: Boolean) { ds.edit { it[Keys.LOG] = v } }
+    suspend fun setDayNightMode(v: String) {
+        require(v in DAY_NIGHT_MODES)
+        ds.edit { it[Keys.DAY_NIGHT] = v }
+    }
+
+    private companion object {
+        val DAY_NIGHT_MODES = setOf("day", "night", "system")
+    }
 }

@@ -6,6 +6,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.util.Log
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -60,10 +63,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
@@ -112,6 +117,8 @@ import kotlin.math.roundToInt
 private const val HOME_MAP_ZOOM = 18f
 private const val MAP_ZOOM_ANIM_MS = 620
 private const val MAP_RECENTER_ANIM_MS = 450
+/** Preview before the route arrives: roughly "city block" level, not Baidu's default. */
+private const val PREVIEW_IDLE_ZOOM = 13f
 
 private fun detailMapZoom(homeScale: Float): Float = HOME_MAP_ZOOM + log2(homeScale)
 
@@ -128,6 +135,8 @@ fun MapLayer(
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
     preview: Boolean = false,
+    resetKey: Int = 0,
+    navActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -195,6 +204,8 @@ fun MapLayer(
                 route = route,
                 fitRoute = fitRoute,
                 preview = preview,
+                resetKey = resetKey,
+                navActive = navActive,
                 modifier = Modifier.fillMaxSize(),
             )
             // Same edge treatment as before, but cloned from a snapshot of the live
@@ -333,6 +344,8 @@ private fun LiveBaiduMap(
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
     preview: Boolean = false,
+    resetKey: Int = 0,
+    navActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -354,12 +367,13 @@ private fun LiveBaiduMap(
     val firstFrameNow = remember { AtomicBoolean(false) }
     val hasFixNow = remember { AtomicBoolean(false) }
     val cameraMoving = remember { AtomicBoolean(false) }
+    val gesturesOn = remember { booleanArrayOf(true) }
     val active = remember { booleanArrayOf(true) }
     var firstFrame by remember { mutableStateOf(false) }
     var revealStarted by remember { mutableStateOf(false) }
     var initialCameraSet by remember { mutableStateOf(false) }
     var zoomTransitionInitialized by remember { mutableStateOf(false) }
-    var fittedRoute by remember { mutableStateOf<List<NavPoint>?>(null) }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
     val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
         scope.launch(Dispatchers.Default) {
             val source = if (bitmap.config == Bitmap.Config.HARDWARE) {
@@ -455,8 +469,8 @@ private fun LiveBaiduMap(
 
     // First fix: establish the camera at the zoom for the current state. One-time
     // set while the map is still neutral/hidden; never a lower zoom.
-    LaunchedEffect(hasFix, detail) {
-        if (!hasFix || initialCameraSet || fitRoute || preview) return@LaunchedEffect
+    LaunchedEffect(hasFix, detail, navActive) {
+        if (!hasFix || initialCameraSet || fitRoute || preview || navActive) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
         view.map.setMapStatus(
@@ -476,7 +490,7 @@ private fun LiveBaiduMap(
             zoomTransitionInitialized = true
             return@LaunchedEffect
         }
-        if (!fitRoute && !preview) {
+        if (!fitRoute && !preview && !navActive) {
             if (!initialCameraSet) return@LaunchedEffect
             val view = mapHolder[0] ?: return@LaunchedEffect
             view.map.animateMapStatus(
@@ -494,8 +508,12 @@ private fun LiveBaiduMap(
     // recenter during preview would otherwise invalidate the fit.
     // Continuous position follow for home + detail (center only, zoom preserved).
     // Keyed on position so the mini-map tracks the car without opening the full map.
-    LaunchedEffect(hasFix, latitude, longitude, fitRoute, preview) {
-        if (!hasFix || fitRoute || preview) return@LaunchedEffect
+    LaunchedEffect(hasFix, latitude, longitude, fitRoute, preview, navActive) {
+        // P5: during navigation the navi engine owns the camera (car lock + auto scale).
+        // Our own per-sample recenter used to fight it every second — the map drifted
+        // back and forth and manual pans were overridden. Hand ownership over instead
+        // of trying to debounce.
+        if (!hasFix || fitRoute || preview || navActive) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
         view.map.animateMapStatus(
@@ -504,10 +522,142 @@ private fun LiveBaiduMap(
         )
     }
 
+    // Route preview fit.
+    //
+    // This used to run inside AndroidView.update, which executes *before* the frame's
+    // layout: it read the previous (taller) viewport, and the same frame then added the
+    // route cards and shrank the map. The resulting zoom was too high, so the first
+    // route was cropped top and bottom; switching routes re-fit against a settled
+    // viewport and looked correct. Fit here instead, keyed on the *measured* size, with
+    // a short debounce so a size change restarts the effect rather than fitting twice.
+    LaunchedEffect(route, fitRoute, preview, mapSize, firstFrame) {
+        if (!firstFrame || mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
+        val pts = route.map { LatLng(it.lat, it.lng) }.filter {
+            it.latitude.isFinite() && it.longitude.isFinite() &&
+                it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+        }
+        if (!fitRoute || pts.size < 2) {
+            // Preview opens before the route exists: park on the car. Without this the
+            // map shows Baidu's default centre (Beijing) until the first fit.
+            if (preview) {
+                val idleView = mapHolder[0]
+                val target = mapTarget(latitude, longitude)
+                if (idleView != null && target != null) {
+                    runCatching {
+                        idleView.map.setMapStatus(
+                            MapStatusUpdateFactory.newLatLngZoom(target, PREVIEW_IDLE_ZOOM),
+                        )
+                    }
+                }
+            }
+            if (fitRoute) NavTrace.log("FIT", "skip invalid points=${pts.size}/${route.size}")
+            return@LaunchedEffect
+        }
+        // Debounce: layout settles a frame or two after the cards appear.
+        delay(60)
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        runCatching {
+            val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
+            // `newLatLngBounds(bounds, w, h)` fits the bounds into a w x h *pixel rect*
+            // (there is no padding overload in 9.0.2). Pass the measured size minus a
+            // visual margin.
+            val margin = (28 * context.resources.displayMetrics.density).toInt()
+            val fitW = (mapSize.width - margin * 2).coerceAtLeast(1)
+            val fitH = (mapSize.height - margin * 2).coerceAtLeast(1)
+            val applied = view.map.setMapStatus(
+                MapStatusUpdateFactory.newLatLngBounds(bounds, fitW, fitH),
+            )
+            NavTrace.log(
+                "FIT",
+                "points=${pts.size}/${route.size} view=${mapSize.width}x${mapSize.height} " +
+                    "fit=${fitW}x${fitH} applied=$applied zoom=${view.map.mapStatus?.zoom}",
+            )
+        }.onFailure {
+            NavTrace.log("FIT", "failed ${it.javaClass.simpleName}: ${it.message}")
+        }
+    }
+
+    // P5 completeness: skipping new writes is not enough — an animateMapStatus started
+    // just before navigation would still run for up to 450ms and fight the navi car
+    // lock. Setting the current status once cancels any in-flight animation.
+    LaunchedEffect(navActive) {
+        if (!navActive) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        runCatching {
+            val status = view.map.mapStatus ?: return@runCatching
+            view.map.setMapStatus(MapStatusUpdateFactory.newMapStatus(status))
+            NavTrace.log("CAM", "handover to sdk, cancel app camera zoom=${status.zoom}")
+        }
+    }
+
+    // Navigation hands the shared native map engine back in the navi scene (3D/tilted,
+    // navi palette, route highlighted). Re-assert the cruise map's own look after every
+    // navigation session so the home and expanded map return to the flat 2D style.
+    LaunchedEffect(resetKey) {
+        if (resetKey == 0) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
+        runCatching {
+            view.onResume()
+            view.map.setMapType(BaiduMap.MAP_TYPE_NORMAL)
+            view.map.setBuildingsEnabled(false)
+            val zoom = if (detail) detailZoom else HOME_MAP_ZOOM
+            val status = MapStatus.Builder()
+                .target(target)
+                .zoom(zoom)
+                .overlook(0f)
+                .rotate(0f)
+                .build()
+            val applied = view.map.setMapStatus(MapStatusUpdateFactory.newMapStatus(status))
+            NavTrace.log("MAP", "reset after nav applied=$applied zoom=$zoom target=$target")
+            initialCameraSet = true
+        }.onFailure {
+            NavTrace.log("MAP", "reset failed ${it.javaClass.simpleName}: ${it.message}")
+        }
+    }
+
     AndroidView(
-        modifier = modifier.graphicsLayer { alpha = mapAlpha },
+        modifier = modifier
+            .graphicsLayer { alpha = mapAlpha }
+            .onSizeChanged { mapSize = it },
         factory = { ctx ->
-            TextureMapView(ctx).apply {
+            // TextureMapView is final, so wrap it: a parent's dispatchTouchEvent runs
+            // before the map's own gesture detector, which is the only place early enough
+            // to re-enable a flag the navi engine turned off.
+            val gestureLogAt = longArrayOf(0L)
+            val guard = object : FrameLayout(ctx) {
+                override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                    val mapView = mapHolder[0]
+                    if (mapView != null && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                        val settings = mapView.map.uiSettings
+                        val wasEnabled = settings.isScrollGesturesEnabled
+                        if (!wasEnabled && gesturesOn[0]) {
+                            settings.isScrollGesturesEnabled = true
+                            settings.isZoomGesturesEnabled = true
+                            settings.isRotateGesturesEnabled = true
+                        }
+                        val now = System.currentTimeMillis()
+                        if (now - gestureLogAt[0] > 2_000) {
+                            gestureLogAt[0] = now
+                            NavTrace.log(
+                                "GESTURE",
+                                "down scrollWas=$wasEnabled forced=${gesturesOn[0]} " +
+                                    "now=${settings.isScrollGesturesEnabled}",
+                            )
+                        }
+                    }
+                    return super.dispatchTouchEvent(ev)
+                }
+            }
+            val view = TextureMapView(ctx)
+            guard.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            view.apply {
                 val mapView = this
                 onCreate(ctx, null)
                 showZoomControls(false)
@@ -520,6 +670,16 @@ private fun LiveBaiduMap(
                     uiSettings.isCompassEnabled = false
                     uiSettings.isOverlookingGesturesEnabled = false
                     setInteractive(uiSettings, interactive)
+                    // Second line of defence: also re-assert on the map's own gesture
+                    // callback (runs later, but covers the case where the flag is flipped
+                    // between dispatch and detection).
+                    setOnMapTouchListener { event ->
+                        if (event.actionMasked == MotionEvent.ACTION_DOWN && gesturesOn[0]) {
+                            uiSettings.isScrollGesturesEnabled = true
+                            uiSettings.isZoomGesturesEnabled = true
+                            uiSettings.isRotateGesturesEnabled = true
+                        }
+                    }
                     setOnFirstFrameDrawListener {
                         if (firstFrameSeen.compareAndSet(false, true)) {
                             post {
@@ -552,8 +712,11 @@ private fun LiveBaiduMap(
                 mapHolder[0] = this
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onResume()
             }
+            guard
         },
-        update = { view ->
+        update = { _ ->
+            val view = mapHolder[0] ?: return@AndroidView
+            gesturesOn[0] = interactive
             setInteractive(view.map.uiSettings, interactive)
             hasFixNow.set(hasFix)
 
@@ -579,39 +742,8 @@ private fun LiveBaiduMap(
                 it.latitude.isFinite() && it.longitude.isFinite() &&
                     it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
             }
-            if (fitRoute && routePts.size >= 2 && route != fittedRoute &&
-                firstFrame && view.width > 0 && view.height > 0
-            ) {
-                val builder = LatLngBounds.Builder()
-                routePts.forEach { builder.include(it) }
-                runCatching {
-                    val minLat = routePts.minOf { it.latitude }
-                    val maxLat = routePts.maxOf { it.latitude }
-                    val minLng = routePts.minOf { it.longitude }
-                    val maxLng = routePts.maxOf { it.longitude }
-                    val detail =
-                        "points=${routePts.size}/${rawRoutePts.size} " +
-                            "lat=[$minLat,$maxLat] lng=[$minLng,$maxLng] " +
-                            "first=${routePts.first()} last=${routePts.last()}"
-                    Log.i("VeloraRouteFit", "fit $detail")
-                    NavTrace.log("FIT", detail)
-                    // setMapStatus is deterministic once the map is laid out; unlike
-                    // a fire-and-forget animation it cannot be silently swallowed.
-                    view.map.setMapStatus(
-                        MapStatusUpdateFactory.newLatLngBounds(builder.build(), 120, 120),
-                    )
-                    fittedRoute = route
-                }.onFailure {
-                    Log.w("VeloraRouteFit", "fit failed: ${it.javaClass.simpleName}")
-                    NavTrace.log("FIT", "failed ${it.javaClass.simpleName}: ${it.message}")
-                    fittedRoute = null
-                }
-            } else if (!fitRoute) {
-                fittedRoute = null
-            } else if (fitRoute && routePts.size < 2) {
-                Log.w("VeloraRouteFit", "skip fit: valid points=${routePts.size}/${rawRoutePts.size}")
-                NavTrace.log("FIT", "skip invalid points=${routePts.size}/${rawRoutePts.size}")
-            }
+            // Route fit lives in its own effect (keyed on the measured view size) —
+            // running it here read the pre-layout viewport and cropped the first route.
             val poly = routeHolder[0]
             if (routePts.size >= 2) {
                 if (poly == null) {

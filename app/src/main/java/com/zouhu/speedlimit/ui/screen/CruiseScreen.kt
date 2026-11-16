@@ -96,6 +96,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     val cruise by viewModel.state.collectAsStateWithLifecycle()
     val navActive by navSource.active.collectAsStateWithLifecycle()
     val realNav by navSource.state.collectAsStateWithLifecycle()
+    val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
     val simNav by sim.state.collectAsStateWithLifecycle()
     val nav = when {
         navActive -> realNav
@@ -119,6 +120,9 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         if (demo) simJob = sim.run(scope) else { simJob?.cancel(); simJob = null }
     }
     LaunchedEffect(navActive) { viewModel.setNavActive(navActive) }
+    // Keep the navi scene palette in sync with the user's choice, including while a
+    // navigation session is already running.
+    LaunchedEffect(cruise.dayNightMode) { navSource.setDayNightMode(cruise.dayNightMode) }
     DisposableEffect(Unit) {
         onDispose {
             simJob?.cancel()
@@ -161,6 +165,8 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             // Route fit belongs to the search preview map. Keeping the persistent
             // map camera untouched avoids changing home/detail zoom continuity.
             fitRoute = false,
+            resetKey = sceneRevision,
+            navActive = navActive,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -253,6 +259,8 @@ private fun MapTransitionLayer(
     landscape: Boolean,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
+    resetKey: Int = 0,
+    navActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val homeScale = if (landscape) 1f else 0.38f
@@ -303,6 +311,8 @@ private fun MapTransitionLayer(
             progress = progress,
             route = route,
             fitRoute = fitRoute,
+            resetKey = resetKey,
+            navActive = navActive,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -362,6 +372,8 @@ private fun MapLayerHost(
     progress: Animatable<Float, AnimationVector1D>,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
+    resetKey: Int = 0,
+    navActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val initialTarget = remember(viewModel) {
@@ -387,6 +399,8 @@ private fun MapLayerHost(
         progress = progress,
         route = route,
         fitRoute = fitRoute,
+        resetKey = resetKey,
+        navActive = navActive,
         modifier = modifier.fillMaxSize(),
     )
 }
@@ -395,7 +409,16 @@ private fun MapLayerHost(
 private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
     val settingsFlow = remember(viewModel) {
         viewModel.state
-            .map { SettingsUi(it.thresholdPct, it.soundEnabled, it.keepScreenOn, it.directAk, it.ttsEnabled) }
+            .map {
+                SettingsUi(
+                    thresholdPct = it.thresholdPct,
+                    soundEnabled = it.soundEnabled,
+                    keepScreenOn = it.keepScreenOn,
+                    directAk = it.directAk,
+                    ttsEnabled = it.ttsEnabled,
+                    dayNightMode = it.dayNightMode,
+                )
+            }
             .distinctUntilChanged()
     }
     val state by settingsFlow.collectAsStateWithLifecycle(initialValue = SettingsUi())
@@ -405,6 +428,7 @@ private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
         onSound = viewModel::setSoundEnabled,
         onTts = viewModel::setTtsEnabled,
         onKeepScreenOn = viewModel::setKeepScreenOn,
+        onDayNight = viewModel::setDayNightMode,
         onClose = onClose,
     )
 }
@@ -481,7 +505,11 @@ private fun MapChromeHost(
 
     Box(Modifier.fillMaxSize()) {
         if (navActive || demo) {
-            NavHud(nav = nav, onExit = { if (demo) onDemoChange(false) else navSource.stop() })
+            NavHud(
+                nav = nav,
+                onExit = { if (demo) onDemoChange(false) else navSource.stop() },
+                onToggleFullView = { navSource.setFullView(!nav.fullView) },
+            )
         } else {
             MapChrome(
                 speedKmh = status.speedKmh,

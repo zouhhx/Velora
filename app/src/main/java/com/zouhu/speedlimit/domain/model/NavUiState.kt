@@ -54,5 +54,7 @@ data class NavUiState(
     val route: List<NavPoint> = emptyList(),
     val reroute: Boolean = false,
     val arrived: Boolean = false,
+    /** True while the navi map is showing the whole route ("总览") instead of driving view. */
+    val fullView: Boolean = false,
     val tts: List<NavTts> = emptyList(),
 )

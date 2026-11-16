@@ -67,6 +67,46 @@ class BaiduNavSource : NavSource {
     private val _guideView = MutableStateFlow<View?>(null)
     val guideView: StateFlow<View?> = _guideView.asStateFlow()
 
+    /**
+     * Incremented whenever navigation ends and the shared native map engine is handed
+     * back to cruise. The cruise map re-applies its own camera/style on every bump.
+     */
+    private val _sceneRevision = MutableStateFlow(0)
+    val sceneRevision: StateFlow<Int> = _sceneRevision.asStateFlow()
+
+    /** User preference: "day" | "night" | "system" (never clock based). */
+    @Volatile
+    private var dayNightMode: String = MapSceneController.MODE_DAY
+
+    fun setDayNightMode(mode: String) {
+        if (!MapSceneController.isValidMode(mode)) return
+        dayNightMode = mode
+        val a = activity ?: return
+        if (guideActive) MapSceneController.applyNaviDayNight(a, mode)
+    }
+
+    /**
+     * "总览" toggle. The navi engine re-fits the camera to the whole route while it is in
+     * full-view mode, which is why a manual zoom used to snap straight back; leaving that
+     * mode is the only way to make the driving view stick.
+     */
+    fun setFullView(on: Boolean) {
+        val manager = guideManager
+        NavTrace.log("GUIDE", "fullView=$on manager=${manager != null}")
+        if (manager == null) return
+        runCatching { manager.fullView(on) }
+            .onFailure { NavTrace.log("GUIDE", "fullView threw ${it.javaClass.simpleName}") }
+        update { it.copy(fullView = on) }
+        if (on) {
+            // The user asked for the overview: let the engine fit the whole route.
+            MapSceneController.setOverviewAutoZoomInterrupted(false)
+        } else {
+            // Leaving the overview must land on the driving zoom, not the SDK's wide
+            // default — and must stay there.
+            mainHandler.postDelayed({ if (guideActive) MapSceneController.pinNaviView() }, 250L)
+        }
+    }
+
     data class RouteTab(val label: String, val lengthM: Int, val timeSec: Int, val lights: Int)
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -89,6 +129,7 @@ class BaiduNavSource : NavSource {
     private var lastSpeed = Int.MIN_VALUE
     private var lastLimit = Int.MIN_VALUE
     private var heartbeat: Runnable? = null
+    private var stopping = false
 
     fun attach(a: Activity) {
         NavTrace.init(a.applicationContext)
@@ -143,6 +184,9 @@ class BaiduNavSource : NavSource {
             override fun initStart() = Unit
 
             override fun initSuccess() {
+                // The SDK installs its crash handler during init; take the slot back
+                // before any later SDK callback can throw.
+                NavTrace.arm("navi-init-success")
                 naviInited = true
                 runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
                 Log.i(TAG, "navi initSuccess")
@@ -334,7 +378,25 @@ class BaiduNavSource : NavSource {
             putBoolean(BNaviCommonParams.ProGuideKey.IS_REALNAVI, !simulate)
             putBoolean(BNaviCommonParams.ProGuideKey.IS_SUPPORT_FULL_SCREEN, false)
         }
+        // add_map was A/B tested on 2026-11-15 19:22: false and true fail identically,
+        // so the guide-UI crash was never about who owns the map.
+        NavTrace.log("GUIDE", "params addMap=false realNavi=${!simulate} fullScreen=false")
+        // The navi scene owns the shared map engine; fix the palette before the guide
+        // renders its first frame, otherwise it opens on the SDK's clock-based choice.
+        MapSceneController.enterNaviScene()
+        MapSceneController.applyNaviDayNight(a, dayNightMode)
+        // Default is to open guidance in "whole route overview". At a standstill the SDK
+        // stays there and re-fits the camera on every manual zoom, which is exactly the
+        // "map keeps snapping back to the overview" report. Start in driving view and
+        // let the user ask for the overview from the HUD.
+        val startByFullView = runCatching {
+            BaiduNaviManagerFactory.getProfessionalNaviSettingManager().setStartByFullView(false)
+        }.onFailure {
+            NavTrace.log("GUIDE", "setStartByFullView threw ${it.javaClass.simpleName}")
+        }
+        NavTrace.log("GUIDE", "setStartByFullView(false) ok=${startByFullView.isSuccess}")
         val view = runCatching {
+            NavTrace.arm("guide-pre-oncreate")
             NavTrace.log("GUIDE", "onCreate begin")
             manager.onCreate(a, BNGuideConfig.Builder().params(bundle).build())
         }.onFailure {
@@ -347,7 +409,12 @@ class BaiduNavSource : NavSource {
             _status.value = "导航启动失败：无法创建导航视图"
             return false
         }
+        // onCreate spawns the navi engine; if it throws on its own thread the SDK
+        // handler would exit the process silently. Re-arm immediately.
+        NavTrace.arm("guide-post-oncreate")
         NavTrace.log("GUIDE", "onCreate returned ${view.javaClass.simpleName}")
+        // Guide creation reconfigures the map scene; re-assert the user's choice.
+        MapSceneController.applyNaviDayNight(a, dayNightMode)
 
         guideManager = manager
         guideActive = true
@@ -427,16 +494,38 @@ class BaiduNavSource : NavSource {
                 return@postDelayed
             }
             runCatching {
+                NavTrace.arm("guide-pre-onstart")
                 NavTrace.log("GUIDE", "onStart begin")
                 manager.onStart()
                 NavTrace.log("GUIDE", "onResume begin")
                 manager.onResume()
             }.onSuccess {
+                NavTrace.arm("guide-started")
                 guideStarted = true
                 guideResumed = true
                 _status.value = "导航中"
                 NavTrace.log("GUIDE", "started addMap=false")
                 Log.i(TAG, "guide started, addMap=false")
+                // onStart is when the SDK re-applies its own auto day/night decision;
+                // assert the user's choice again after it.
+                activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
+                // Belt and braces: some builds still enter overview on the first frame.
+                runCatching { manager.fullView(false) }
+                update { it.copy(fullView = false) }
+                // And pin the guidance camera: level 18 (SDK's own guide default) plus
+                // overview/auto-zoom interrupted, so the map stops pulling itself back
+                // out after a manual zoom.
+                mainHandler.postDelayed({
+                    if (!guideActive) return@postDelayed
+                    MapSceneController.pinNaviView()
+                }, 300L)
+                mainHandler.postDelayed({
+                    if (!guideActive) return@postDelayed
+                    // Second shot: the engine re-applies its camera on the first GPS
+                    // update, which lands after the first pin.
+                    MapSceneController.applyNaviZoom()
+                }, 1_500L)
+                NavTrace.log("GUIDE", "onStart done, fullView=false")
                 if (_selectedRouteIndex.value > 0) {
                     runCatching { manager.selectRoute(_selectedRouteIndex.value) }
                         .onFailure { Log.w(TAG, "guide selectRoute failed: ${it.message}") }
@@ -451,61 +540,132 @@ class BaiduNavSource : NavSource {
     }
 
     fun stop() {
-        NavTrace.log("GUIDE", "stop requested active=$guideActive")
-        stopHeartbeat()
-        val manager = guideManager
-        val view = _guideView.value
-        guideManager = null
-        guideActive = false
-        guideStarted = false
-        guideResumed = false
-        _guideView.value = null
-        runCatching {
-            manager?.onPause()
-            manager?.onStop()
-            manager?.onDestroy(false)
-        }.onFailure { Log.w(TAG, "guide stop failed: ${it.message}") }
-        (view?.parent as? ViewGroup)?.removeView(view)
-        _active.value = false
-        routeReady = false
-        _state.value = NavUiState()
-        _status.value = "导航已结束"
+        // Can be reached from SDK callback threads (onNaviGuideEnd) or from the UI.
+        // Removing the guide view off the main thread throws, so marshal first.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            NavTrace.log("GUIDE", "stop off-main thread=${Thread.currentThread().name}, posting")
+            mainHandler.post { stop() }
+            return
+        }
+        if (stopping) {
+            NavTrace.log("GUIDE", "stop ignored: already stopping")
+            return
+        }
+        stopping = true
+        try {
+            NavTrace.log("GUIDE", "stop requested active=$guideActive")
+            stopHeartbeat()
+            val manager = guideManager
+            val view = _guideView.value
+            guideManager = null
+            guideActive = false
+            guideStarted = false
+            guideResumed = false
+            _guideView.value = null
+            if (manager != null) {
+                // P1 timing, part 1: drop the navi layers while the engine is still alive.
+                // After onDestroy the controller can already be unusable.
+                MapSceneController.restoreCruiseScene("pre-destroy")
+            }
+            runCatching {
+                manager?.onPause()
+                manager?.onStop()
+                manager?.onDestroy(false)
+            }.onFailure { Log.w(TAG, "guide stop failed: ${it.message}") }
+            val parent = view?.parent as? ViewGroup
+            NavTrace.log(
+                "HOST",
+                "guideView remove parent=${parent?.javaClass?.simpleName ?: "none"} " +
+                    "children=${parent?.childCount ?: 0}",
+            )
+            parent?.removeView(view)
+            if (manager != null) {
+                // Part 2: the SDK's async teardown can restore the car logo and navi
+                // palette after onDestroy, so assert again and verify once more later.
+                MapSceneController.restoreCruiseScene("post-destroy")
+                _sceneRevision.value += 1
+                mainHandler.postDelayed({ MapSceneController.restoreCruiseScene("verify") }, 600L)
+            }
+            _active.value = false
+            routeReady = false
+            _state.value = NavUiState()
+            _status.value = "导航已结束"
+        } finally {
+            stopping = false
+        }
     }
 
     private fun update(f: (NavUiState) -> NavUiState) { _state.value = f(_state.value) }
 
+    /**
+     * The SDK invokes these callbacks on its own threads, and anything thrown there is
+     * "uncaught" from the app's point of view: the navi SDK's handler then exits the
+     * process. A HUD-side null must never be able to kill navigation, so every callback
+     * body is contained and traced instead.
+     */
+    private fun guarded(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            NavTrace.log("CALLBACK", "$what threw ${t.javaClass.name}: ${t.message}")
+            NavTrace.log("CALLBACK", t.stackTraceToString())
+        }
+    }
+
     private val naviListener = object : IBNaviListener() {
-        override fun onGuideInfoUpdate(info: BNaviInfo?, panel: GuidePanelMessage?) {
-            if (info == null) return
+        override fun onGuideInfoUpdate(info: BNaviInfo?, panel: GuidePanelMessage?) = guarded("onGuideInfoUpdate") {
+            if (info == null) return@guarded
+            val nextManeuver = maneuver(info.turnIconName)
+            val nextRoad = info.roadName ?: currentRoad
             update {
+                // Lane guidance is only valid for the junction it was sent for. When the
+                // manoeuvre changes (we cleared a junction and the card moved on to the
+                // next one) the previous lane row must go, otherwise old lanes sit under
+                // a new turn instruction and look wrong.
+                val maneuverChanged = it.turn != null &&
+                    (it.turn.maneuver != nextManeuver || it.turn.roadName != nextRoad)
                 it.copy(
                     navState = if (it.arrived) NavState.ARRIVED else NavState.TURN,
-                    turn = NavTurn(info.distance, info.roadName ?: currentRoad, maneuver(info.turnIconName)),
+                    turn = NavTurn(info.distance, nextRoad, nextManeuver),
+                    lanes = if (maneuverChanged) emptyList() else it.lanes,
                 )
             }
         }
 
-        override fun onRoadNameUpdate(name: String?) { currentRoad = name ?: "" }
+        override fun onRoadNameUpdate(name: String?) = guarded("onRoadNameUpdate") {
+            currentRoad = name ?: ""
+        }
 
-        override fun onRemainInfoUpdate(remainDistance: Int, remainTime: Int) {
+        override fun onRemainInfoUpdate(remainDistance: Int, remainTime: Int) = guarded("onRemainInfoUpdate") {
             update { it.copy(eta = NavEta(remainTime, remainDistance, System.currentTimeMillis() + remainTime * 1000L)) }
         }
 
-        override fun onLaneInfoUpdate(action: IBNaviListener.Action?, items: MutableList<BNavLineItem>?) {
-            val lanes = if (action != IBNaviListener.Action.HIDE) {
-                LaneDrawableMapper.fromResourceNames(items.orEmpty().map { it.resName })
-            } else emptyList()
-            update { it.copy(lanes = lanes, navState = if (lanes.isNotEmpty()) NavState.INTERSECTION else it.navState) }
-        }
+        override fun onLaneInfoUpdate(action: IBNaviListener.Action?, items: MutableList<BNavLineItem>?) =
+            guarded("onLaneInfoUpdate") {
+                val names = items.orEmpty().map { it.resName }
+                // Raw resource names are the only way to tell "SDK recommends these
+                // lanes" from "our heuristic guessed": the payload has no structured
+                // direction/recommended data. Keep it next to the current turn so the
+                // lane/turn mismatch can be judged from one log line.
+                NavTrace.log(
+                    "LANE",
+                    "action=$action turn=${_state.value.turn?.distanceM}/${_state.value.turn?.maneuver} " +
+                        "res=${names.joinToString(",")}",
+                )
+                val lanes = if (action != IBNaviListener.Action.HIDE) {
+                    LaneDrawableMapper.fromResourceNames(names)
+                } else emptyList()
+                update { it.copy(lanes = lanes, navState = if (lanes.isNotEmpty()) NavState.INTERSECTION else it.navState) }
+            }
 
-        override fun onSpeedUpdate(speed: Int, speedLimit: Int) {
-            if (speed == lastSpeed && speedLimit == lastLimit) return
+        override fun onSpeedUpdate(speed: Int, speedLimit: Int) = guarded("onSpeedUpdate") {
+            if (speed == lastSpeed && speedLimit == lastLimit) return@guarded
             lastSpeed = speed
             lastLimit = speedLimit
             update { it.copy(speedKmh = NavSentinels.speed(speed) ?: 0, speedLimit = NavSentinels.limit(speedLimit)) }
         }
 
-        override fun onCameraInfoChanged(list: MutableList<BNCameraInfo>?) {
+        override fun onCameraInfoChanged(list: MutableList<BNCameraInfo>?) = guarded("onCameraInfoChanged") {
             val c = list.orEmpty().firstOrNull()
             update {
                 it.copy(
@@ -517,38 +677,50 @@ class BaiduNavSource : NavSource {
             }
         }
 
-        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) {
+        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) = guarded("onRemainLightsUpdate") {
             this@BaiduNavSource.remainLights = remainLights
         }
 
-        override fun onArriveDestination() {
+        override fun onArriveDestination() = guarded("onArriveDestination") {
             NavTrace.log("NAVI", "onArriveDestination")
             update { it.copy(arrived = true, navState = NavState.ARRIVED, turn = null, lanes = emptyList()) }
         }
 
-        override fun onStartYawing(reason: String?) {
+        override fun onStartYawing(reason: String?) = guarded("onStartYawing") {
             NavTrace.log("NAVI", "onStartYawing reason=$reason")
             update { it.copy(reroute = true, navState = NavState.REROUTE) }
         }
 
-        override fun onYawingSuccess() {
+        override fun onYawingSuccess() = guarded("onYawingSuccess") {
             NavTrace.log("NAVI", "onYawingSuccess")
             update { it.copy(reroute = false) }
         }
 
-        override fun onNaviGuideEnd() {
+        override fun onNaviGuideEnd() = guarded("onNaviGuideEnd") {
             NavTrace.log("NAVI", "onNaviGuideEnd")
-            _active.value = false
+            // This is the SDK ending guidance on its own (arrival, internal quit, ...).
+            // Setting active=false alone left the guide alive and the map engine parked
+            // in the nav scene, which is exactly the "exit keeps the black 3D map"
+            // symptom. Tear the session down like an explicit exit does.
+            stop()
+        }
+
+        override fun onDayNightChanged(mode: IBNaviListener.DayNightMode?) = guarded("onDayNightChanged") {
+            // The SDK re-decides day/night by wall-clock time. Treat every change as a
+            // hint to re-assert the user's choice and log it, instead of silently
+            // letting the map flip under the driver.
+            NavTrace.log("SCENE", "onDayNightChanged sdk=$mode user=$dayNightMode")
+            activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
         }
     }
 
     private val trafficLightListener = object : IBNRouteGuideManager.TrafficLightListener {
-        override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) {
+        override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) = guarded("onTrafficLightUpdate") {
             val detail = lights.orEmpty().firstOrNull()?.detailList?.firstOrNull { it.isMainFlow }
                 ?: lights.orEmpty().firstOrNull()?.detailList?.firstOrNull()
             if (detail == null) {
                 update { it.copy(trafficLight = null) }
-                return
+                return@guarded
             }
             update {
                 it.copy(

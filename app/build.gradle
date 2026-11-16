@@ -27,8 +27,8 @@ android {
         applicationId "com.zouhu.speedlimit"
         minSdk 26
         targetSdk 34
-        versionCode 22
-        versionName "2.3.9"
+        versionCode 30
+        versionName "2.7.0"
         multiDexEnabled true
 
         manifestPlaceholders = [baiduMapAk: baiduMapAk]
@@ -106,6 +106,12 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
     // Map-Navi ships its own map SDK 9.0.2; do not add BaiduMapSDK_Map alongside it.
     implementation 'com.baidu.lbsyun:BaiduMapSDK_Map-Navi:9.0.2'
+    // Required by the navi guide UI: com.baidu.navisdk.module.newguide.widgets.RGBottomSheet
+    // uses rx.subjects.BehaviorSubject. carnavi's POM does not declare it and the AAR does
+    // not bundle rx/*, so without this the first "start navigation" throws
+    // NoClassDefFoundError on the guide thread, which the SDK crash handler turns into
+    // System.exit(10) with no visible stack. Confirmed on device 2026-11-15 19:22.
+    implementation 'io.reactivex:rxjava:1.3.8'
     implementation 'com.baidu.lbsyun:BaiduMapSDK_Search:9.0.0'
     implementation 'com.baidu.lbsyun:BNGlide4:1.0.1'
     implementation 'com.airbnb.android:lottie:3.6.0'

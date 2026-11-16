@@ -48,6 +48,7 @@ data class CruiseUiState(
     val soundEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
+    val dayNightMode: String = "day",
     val gpsHasFix: Boolean = false,
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
@@ -121,6 +122,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             soundEnabled = settings.soundEnabled,
             ttsEnabled = settings.ttsEnabled,
             keepScreenOn = settings.keepScreenOn,
+            dayNightMode = settings.dayNightMode,
             gpsHasFix = gps.hasFix,
             latitude = gps.latitude,
             longitude = gps.longitude,
@@ -132,6 +134,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     fun setSoundEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setSoundEnabled(v) } }
     fun setTtsEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setTtsEnabled(v) } }
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { settingsRepo.setKeepScreenOn(v) } }
+    fun setDayNightMode(v: String) { viewModelScope.launch { settingsRepo.setDayNightMode(v) } }
     fun setDirectAk(v: String) { viewModelScope.launch { settingsRepo.setDirectAk(v) } }
 
     override fun onCleared() {

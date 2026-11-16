@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.nav.NavTrace
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,10 +31,13 @@ import java.util.Locale
  */
 class NavDiagActivity : AppCompatActivity() {
     private lateinit var output: File
+    private lateinit var diagDir: File
     private lateinit var text: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val dir = getExternalFilesDir("diag") ?: File(filesDir, "diag").apply { mkdirs() }
+        diagDir = dir
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 48, 24, 24)
@@ -50,14 +54,17 @@ class NavDiagActivity : AppCompatActivity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
-        val dir = getExternalFilesDir("diag") ?: File(filesDir, "diag").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         output = File(dir, "nav-diag-$stamp.txt")
-        val report = buildReport(dir)
-        runCatching { output.writeText(report) }
-        text.text = report.take(30_000)
+        writeReport()
 
         share.setOnClickListener { shareReport() }
+    }
+
+    private fun writeReport() {
+        val report = buildReport(diagDir)
+        runCatching { output.writeText(report) }
+        text.text = report.take(30_000)
     }
 
     private fun buildReport(dir: File): String = buildString {
@@ -65,6 +72,7 @@ class NavDiagActivity : AppCompatActivity() {
         appendLine("time=${Date()}")
         appendLine("package=$packageName version=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}")
+        appendLine("navi crashHandler armed=${NavTrace.armedReason}")
         appendLine()
 
         appendLine("===== historical process exits =====")

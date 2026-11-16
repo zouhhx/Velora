@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
+import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.service.CruiseService
 import com.zouhu.speedlimit.ui.screen.CruiseScreen
@@ -45,7 +46,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         BaiduMapSdk.initialize(this)
-        installCrashLog()
+        // Single crash sink. NavTrace also re-arms itself after the navi SDK replaces
+        // the default handler at init (that handler exits the process silently).
+        NavTrace.init(this)
 
         if (hasLocationPermission()) {
             pendingStart = true
@@ -87,19 +90,6 @@ class MainActivity : AppCompatActivity() {
         val maxHz = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate } ?: return
         if (maxHz > 60f) {
             window.attributes = window.attributes.apply { preferredRefreshRate = maxHz }
-        }
-    }
-
-    private fun installCrashLog() {
-        val prev = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching {
-                val dir = getExternalFilesDir("diag") ?: java.io.File(filesDir, "diag").apply { mkdirs() }
-                java.io.File(dir, "crash.log").appendText(
-                    "${System.currentTimeMillis()} thread=${thread.name}\n${throwable.stackTraceToString()}\n"
-                )
-            }
-            prev?.uncaughtException(thread, throwable)
         }
     }
 

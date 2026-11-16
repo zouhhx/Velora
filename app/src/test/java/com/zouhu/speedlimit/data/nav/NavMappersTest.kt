@@ -24,15 +24,42 @@ class LaneDrawableMapperTest {
         assertTrue(lanes[1].directions.contains(LaneDirection.STRAIGHT))
         assertFalse(lanes[1].recommended)
         assertEquals(listOf(LaneDirection.RIGHT), lanes[2].directions)
+        // Plain shapes are legal-but-neutral: only `_bright` is a recommendation.
+        assertFalse(lanes[2].recommended)
+    }
+
+    @Test
+    fun onlyBrightIsRecommended() {
+        val lanes = LaneDrawableMapper.fromResourceNames(
+            listOf("nsdk_ic_lane_straight_gray", "nsdk_ic_lane_straight", "nsdk_ic_lane_straight_bright"),
+        )
+        assertEquals(1, lanes.count { it.recommended })
         assertTrue(lanes[2].recommended)
     }
 
     @Test
-    fun exactlyOneRecommended() {
+    fun brightVariantWinsOverPlain() {
+        // Shipped 9.0.2 resources carry plain / _bright / _gray per shape. When the SDK
+        // marks a lane, it uses _bright; plain lanes are "allowed but not recommended"
+        // and must stay neutral, otherwise several lanes light up at once.
         val lanes = LaneDrawableMapper.fromResourceNames(
-            listOf("nsdk_ic_lane_straight_gray", "nsdk_ic_lane_straight"),
+            listOf(
+                "nsdk_ic_lane_turn_left_90_gray",
+                "nsdk_ic_lane_straight",
+                "nsdk_ic_lane_straight_and_right_bright",
+            ),
         )
+        assertEquals(3, lanes.size)
+        assertFalse(lanes[0].recommended)
+        assertFalse(lanes[1].recommended)
+        assertTrue(lanes[2].recommended)
         assertEquals(1, lanes.count { it.recommended })
+    }
+
+    @Test
+    fun combinedDirectionsKeepStableOrder() {
+        val lane = LaneDrawableMapper.parse("nsdk_ic_lane_straight_and_right_bright")
+        assertEquals(listOf(LaneDirection.STRAIGHT, LaneDirection.RIGHT), lane?.directions)
     }
 
     @Test

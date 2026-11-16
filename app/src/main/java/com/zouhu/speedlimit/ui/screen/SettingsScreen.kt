@@ -46,6 +46,7 @@ data class SettingsUi(
     val keepScreenOn: Boolean = true,
     val directAk: String = "",
     val ttsEnabled: Boolean = true,
+    val dayNightMode: String = "day",
 )
 
 @Composable
@@ -55,6 +56,7 @@ fun SettingsScreen(
     onSound: (Boolean) -> Unit,
     onTts: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
+    onDayNight: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
@@ -119,6 +121,25 @@ fun SettingsScreen(
             SectionLabel("显示")
             SettingsCard {
                 ToggleRow("保持屏幕常亮", state.keepScreenOn, onKeepScreenOn)
+                Text("导航地图日夜", color = colors.muted, fontSize = 12.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "day" to "白天",
+                        "night" to "夜间",
+                        "system" to "跟随系统",
+                    ).forEach { (value, label) ->
+                        Segment(
+                            text = label,
+                            selected = state.dayNightMode == value,
+                            modifier = Modifier.weight(1f),
+                        ) { onDayNight(value) }
+                    }
+                }
+                Text(
+                    "导航开始时生效；不按时段自动切换。",
+                    color = colors.dim,
+                    fontSize = 11.sp,
+                )
             }
 
             if (BuildConfig.DEBUG) {

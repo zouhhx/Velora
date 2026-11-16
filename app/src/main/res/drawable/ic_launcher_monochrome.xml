@@ -1,23 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Android 13 主题图标：与前景完全相同的形状，纯白、透明底，不靠颜色区分。 -->
     <path
-        android:pathData="M30.25,73.93 A31,31 0,1 1,77.75,73.93"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
-    <path
-        android:pathData="M38,36 L54,68 L70,36"
+        android:pathData="M73.799,73.799 A28.000,28.000 0 1 1 73.799,34.201"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="8"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000" />
+        android:fillColor="@android:color/transparent" />
     <path
-        android:pathData="M54,22 m-2,0 a2,2 0,1 1,4 0 a2,2 0,1 1,-4 0"
+        android:pathData="M54.000,54.000 m-9.000,0 a9.000,9.000 0,1 1,18.000 0 a9.000,9.000 0,1 1,-18.000 0"
         android:fillColor="#FFFFFFFF" />
 </vector>
