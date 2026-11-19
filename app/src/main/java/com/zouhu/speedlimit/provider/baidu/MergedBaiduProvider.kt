@@ -1,8 +1,10 @@
 package com.zouhu.speedlimit.provider.baidu
 
+import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
 import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.IntervalPhase
+import com.zouhu.speedlimit.domain.model.IntervalSnapshot
 import com.zouhu.speedlimit.domain.model.RoadData
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import kotlinx.coroutines.CoroutineScope
@@ -15,37 +17,67 @@ import kotlinx.coroutines.launch
 
 object RoadDataMerger {
     fun merge(horizon: RoadData, http: RoadData): RoadData {
-        // Horizon may be the better source for the current link, but a list that only
-        // contains non-speed cameras must not hide a speed-enforcement camera that only
-        // HTTP returned. Choose the camera source by whether it can actually alert.
-        val hasHorizonSpeedCameras = horizon.cameras.any { it.type.isSpeedEnforcement }
-        val cameraSource = if (hasHorizonSpeedCameras) horizon else http
+        val horizonUsable = horizon.isValid
+        val httpUsable = http.isValid
+        // Only a valid source may contribute an object identity or an enforcement
+        // value. A stale/invalid snapshot must not lend its speed limit, cameras or
+        // newer timestamp to a freshly valid one from the other source.
+        val horizonLimit = horizon.takeIf { horizonUsable }?.speedLimit
+        val httpLimit = http.takeIf { httpUsable }?.speedLimit
+        val hasHorizonSpeedCameras = horizonUsable &&
+            horizon.cameras.any { it.type.isSpeedEnforcement }
+        val cameraSource = when {
+            hasHorizonSpeedCameras -> horizon
+            httpUsable -> http
+            else -> null
+        }
+        val horizonInterval = horizon.takeIf {
+            horizonUsable && it.interval.phase != IntervalPhase.NONE
+        }
+        val intervalSource = horizonInterval ?: http.takeIf { httpUsable }
+        val laneSource = horizon.takeIf { horizonUsable && it.lanes.isNotEmpty() }
+            ?: http.takeIf { httpUsable }
+        val lightSource = horizon.takeIf { horizonUsable && it.trafficLight != null }
+            ?: http.takeIf { httpUsable && it.trafficLight != null }
+        val identitySource = horizon.takeIf { horizonUsable } ?: http.takeIf { httpUsable }
+        val timestampMs = when {
+            horizonUsable && httpUsable -> maxOf(horizon.timestampMs, http.timestampMs)
+            horizonUsable -> horizon.timestampMs
+            httpUsable -> http.timestampMs
+            else -> maxOf(horizon.timestampMs, http.timestampMs)
+        }
+        val confidence = when {
+            horizonUsable && httpUsable -> maxOf(horizon.confidence, http.confidence)
+            horizonUsable -> horizon.confidence
+            httpUsable -> http.confidence
+            else -> maxOf(horizon.confidence, http.confidence)
+        }
         return RoadData(
-            roadId = horizon.roadId ?: http.roadId,
-            pathId = horizon.pathId ?: http.pathId,
-            roadName = horizon.roadName ?: http.roadName,
+            roadId = identitySource?.roadId,
+            pathId = identitySource?.pathId,
+            roadName = identitySource?.roadName,
             // Road and camera limits are separate objects. HTTP currently has no
             // current-link limit, so this only falls back if a future source supplies a
             // real road limit, never a camera point limit.
-            speedLimit = horizon.speedLimit ?: http.speedLimit,
-            speedLimitType = if (horizon.speedLimit != null) horizon.speedLimitType else http.speedLimitType,
-            cameraSpeedLimit = cameraSource.cameraSpeedLimit,
-            cameras = if (hasHorizonSpeedCameras) horizon.cameras else http.cameras,
-            lanes = horizon.lanes.ifEmpty { http.lanes },
-            trafficLight = horizon.trafficLight ?: http.trafficLight,
-            cameraAhead = cameraSource.cameraAhead,
-            cameraType = cameraSource.cameraType,
-            distanceToCameraM = cameraSource.distanceToCameraM,
-            interval = horizon.interval.takeIf { it.phase != IntervalPhase.NONE } ?: http.interval,
-            intervalSpeedLimit = if (horizon.interval.phase != IntervalPhase.NONE) {
-                horizon.intervalSpeedLimit
+            speedLimit = horizonLimit ?: httpLimit,
+            speedLimitType = if (horizonLimit != null) {
+                horizon.speedLimitType
             } else {
-                http.intervalSpeedLimit
+                httpLimit?.let { http.speedLimitType }
             },
-            confidence = maxOf(horizon.confidence, http.confidence),
-            dataVersion = horizon.dataVersion ?: http.dataVersion,
-            timestampMs = maxOf(horizon.timestampMs, http.timestampMs),
-            isValid = horizon.isValid || http.isValid,
+            cameraSpeedLimit = cameraSource?.cameraSpeedLimit,
+            cameras = cameraSource?.cameras ?: emptyList(),
+            lanes = laneSource?.lanes ?: emptyList(),
+            trafficLight = lightSource?.trafficLight,
+            cameraAhead = cameraSource?.cameraAhead ?: false,
+            cameraType = cameraSource?.cameraType ?: CameraType.OTHER,
+            distanceToCameraM = cameraSource?.distanceToCameraM ?: 0.0,
+            interval = intervalSource?.interval ?: IntervalSnapshot(),
+            intervalSpeedLimit = intervalSource?.intervalSpeedLimit,
+            confidence = confidence,
+            dataVersion = identitySource?.dataVersion,
+            timestampMs = timestampMs,
+            isValid = horizonUsable || httpUsable,
         )
     }
 

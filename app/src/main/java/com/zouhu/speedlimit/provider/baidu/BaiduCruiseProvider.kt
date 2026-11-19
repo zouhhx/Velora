@@ -4,8 +4,8 @@ import android.util.Log
 import android.os.SystemClock
 import com.zouhu.speedlimit.data.location.LocationQuality
 import com.zouhu.speedlimit.data.log.JsonlDebugLogger
-import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
+import com.zouhu.speedlimit.data.map.baidu.CruiseRoadApi
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.domain.engine.IntervalTracker
 import com.zouhu.speedlimit.domain.model.CameraInfo
@@ -27,15 +27,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class BaiduCruiseProvider(
-    private val api: BaiduCruiseApi,
+    private val api: CruiseRoadApi,
     private val logger: JsonlDebugLogger? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val pollIntervalMs: Long = 5_000L,
 ) : SpeedLimitProvider {
     private val _roadData = MutableStateFlow(RoadData())
     private val _status = MutableStateFlow(ConnectionStatus.OFFLINE)
     override val connectionStatus: StateFlow<ConnectionStatus> = _status
     override fun observeRoadData(): StateFlow<RoadData> = _roadData
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
     private val trackLock = Any()
@@ -102,7 +104,7 @@ class BaiduCruiseProvider(
                 // Only query when the position can actually be matched to a road. A
                 // coarse network fix would return a limit for the wrong street.
                 if (usable(gps) && snapshot.isNotEmpty()) {
-                    val now = System.currentTimeMillis()
+                    val now = nowMs()
                     val moving = gps.speedKmh >= 5.0
                     // Static cameras only need a fresh query while moving; distances update locally per GPS fix.
                     val due = first || (moving && now - lastAttemptAt >= 30_000L)
@@ -144,7 +146,7 @@ class BaiduCruiseProvider(
                         }
                     }
                 }
-                delay(5_000)
+                delay(pollIntervalMs)
             }
         }
     }
@@ -195,7 +197,7 @@ class BaiduCruiseProvider(
         return LocationQuality.ageMs(
             last,
             SystemClock.elapsedRealtimeNanos(),
-            System.currentTimeMillis(),
+            nowMs(),
         ) > LocationQuality.DATA_MAX_AGE_MS
     }
 
@@ -215,7 +217,7 @@ class BaiduCruiseProvider(
         LocationQuality.canFeedRoadData(
             sample,
             SystemClock.elapsedRealtimeNanos(),
-            System.currentTimeMillis(),
+            nowMs(),
         )
 
     private fun recomputeCameraDistances(gps: GpsSample) {

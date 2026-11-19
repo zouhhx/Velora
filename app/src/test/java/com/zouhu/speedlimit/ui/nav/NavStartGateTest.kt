@@ -25,6 +25,19 @@ class NavStartGateTest {
     }
 
     @Test
+    fun `reopening search cancels old intent and a later destination gets a fresh token`() {
+        val gate = NavStartGate()
+        val first = gate.request()
+        // This is what MapChromeHost does when the user re-opens search during the
+        // 320 ms wait: cancelPendingStart() before showing the search page again.
+        gate.cancel()
+        val second = gate.request()
+
+        assertFalse(gate.consume(first))
+        assertTrue(gate.consume(second))
+    }
+
+    @Test
     fun `cancel rejects every pending token`() {
         val gate = NavStartGate()
         val token = gate.request()

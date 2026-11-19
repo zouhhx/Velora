@@ -8,10 +8,20 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+/**
+ * Test seam for the cruise Provider: the production implementation is [BaiduCruiseApi],
+ * while lifecycle tests can inject a controllable fake without changing the data path.
+ */
+interface CruiseRoadApi {
+    fun detection(track: List<GpsSample>): BaiduResponse
+    fun refresh(track: List<GpsSample>): BaiduResponse
+    fun cancelCurrent()
+}
+
 class BaiduCruiseApi(
     private val ak: String,
     private val baseUrl: String = "https://api.map.baidu.com",
-) {
+) : CruiseRoadApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -21,16 +31,16 @@ class BaiduCruiseApi(
     @Volatile
     private var activeCall: Call? = null
 
-    fun detection(track: List<GpsSample>): BaiduResponse = call("detection", track)
+    override fun detection(track: List<GpsSample>): BaiduResponse = call("detection", track)
 
-    fun refresh(track: List<GpsSample>): BaiduResponse = call("refresh", track)
+    override fun refresh(track: List<GpsSample>): BaiduResponse = call("refresh", track)
 
     /**
      * Cancel the blocking request that is currently on the wire. Coroutine cancellation
      * alone cannot interrupt OkHttp's synchronous execute(); the provider pairs this with
      * a generation check before it commits a response.
      */
-    fun cancelCurrent() {
+    override fun cancelCurrent() {
         val call = synchronized(callLock) {
             activeCall.also { activeCall = null }
         }

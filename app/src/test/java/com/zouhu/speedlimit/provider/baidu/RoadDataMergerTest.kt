@@ -83,6 +83,7 @@ class RoadDataMergerTest {
             isValid = true,
         )
         val httpSpeed = RoadData(
+            cameraSpeedLimit = 60,
             cameras = listOf(
                 CameraInfo(type = CameraType.SPEED, speedLimit = 60, distanceM = 120.0),
             ),
@@ -98,7 +99,35 @@ class RoadDataMergerTest {
         assertTrue(merged.cameraAhead)
         assertEquals(CameraType.SPEED, merged.cameraType)
         assertEquals(120.0, merged.distanceToCameraM, 0.0)
+        assertEquals(60, merged.cameraSpeedLimit)
         assertEquals(1, merged.cameras.size)
+    }
+
+    @Test
+    fun `invalid horizon does not lend stale fields to valid http data`() {
+        val staleHorizon = RoadData(
+            roadId = "link-stale",
+            speedLimit = 120,
+            cameraSpeedLimit = 120,
+            cameras = listOf(CameraInfo(type = CameraType.SPEED, speedLimit = 120, distanceM = 10.0)),
+            cameraAhead = true,
+            cameraType = CameraType.SPEED,
+            distanceToCameraM = 10.0,
+            confidence = 0.99,
+            timestampMs = 999,
+            isValid = false,
+        )
+
+        val merged = RoadDataMerger.merge(staleHorizon, http)
+
+        assertEquals(null, merged.speedLimit)
+        assertEquals(50, merged.cameraSpeedLimit)
+        assertEquals(CameraType.SPEED, merged.cameraType)
+        assertEquals(80.0, merged.distanceToCameraM, 0.0)
+        assertEquals(null, merged.roadId)
+        assertEquals(100, merged.timestampMs)
+        assertEquals(0.0, merged.confidence, 0.0)
+        assertTrue(merged.isValid)
     }
 
     @Test
