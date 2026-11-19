@@ -99,6 +99,40 @@ class IntervalTrackerTest {
     }
 
     @Test
+    fun `cross link interval length uses distance difference`() {
+        val next = IntervalTracker.update(
+            IntervalSnapshot(),
+            listOf(
+                start(500.0, offset = 100.0).copy(linkId = "link-1"),
+                end(1500.0, offset = 1100.0).copy(linkId = "link-2"),
+            ),
+            speedMps = 10.0,
+            dtS = 0.0,
+        )
+        assertEquals(IntervalPhase.APPROACH, next.phase)
+        assertEquals(1000.0, next.lengthM, 0.01)
+    }
+
+    @Test
+    fun `nearest start is paired with the following end not a passed end`() {
+        val next = IntervalTracker.update(
+            IntervalSnapshot(),
+            listOf(
+                end(50.0, offset = 0.0).copy(linkId = "passed-end"),
+                start(500.0, offset = 100.0).copy(linkId = "section-start"),
+                end(1500.0, offset = 1100.0).copy(linkId = "section-end"),
+                start(2000.0, offset = 1900.0).copy(linkId = "later-start"),
+                end(3000.0, offset = 2900.0).copy(linkId = "later-end"),
+            ),
+            speedMps = 10.0,
+            dtS = 0.0,
+        )
+        assertEquals(IntervalPhase.APPROACH, next.phase)
+        assertEquals(500.0, next.distanceToStartM, 0.01)
+        assertEquals(1000.0, next.lengthM, 0.01)
+    }
+
+    @Test
     fun `no interval cameras keeps idle state`() {
         val current = IntervalSnapshot()
         assertEquals(current, IntervalTracker.update(current, emptyList(), 10.0, 1.0))

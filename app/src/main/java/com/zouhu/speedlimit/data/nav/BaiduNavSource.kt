@@ -120,6 +120,7 @@ class BaiduNavSource : NavSource {
     private var naviInited = false
     private var initStarted = false
     private var pendingPlan: (() -> Unit)? = null
+    private var pendingPlanResult: ((Boolean) -> Unit)? = null
     private var routePaths: List<List<NavPoint>> = emptyList()
     private var routeReady = false
     private var guideActive = false
@@ -195,13 +196,11 @@ class BaiduNavSource : NavSource {
                 _status.value = "导航就绪"
                 pendingPlan?.invoke()
                 pendingPlan = null
+                pendingPlanResult = null
             }
 
             override fun initFailed(errorCode: Int) {
-                naviInited = false
-                pendingPlan = null
-                Log.w(TAG, "navi initFailed errorCode=$errorCode")
-                NavTrace.log("INIT", "failed code=$errorCode")
+                resetFailedInit("initFailed code=$errorCode")
                 _status.value = "导航初始化失败 code=$errorCode"
             }
         }
@@ -213,9 +212,25 @@ class BaiduNavSource : NavSource {
             BaiduNaviManagerFactory.getBaiduNaviManager().enableOutLog(true)
             BaiduNaviManagerFactory.getBaiduNaviManager().init(a.applicationContext, config)
         }.onFailure {
+            resetFailedInit("init throw ${it.javaClass.simpleName}: ${it.message}")
             _status.value = "导航初始化异常: ${it.javaClass.simpleName}"
             Log.w(TAG, "navi init throw: ${it.message}")
         }
+    }
+
+    /**
+     * A failed init is a terminal state for this attempt, not for the source. Allow the
+     * next explicit attach/plan to retry, and tell the queued plan it did not succeed.
+     * This deliberately does not auto-retry forever.
+     */
+    private fun resetFailedInit(reason: String) {
+        initStarted = false
+        naviInited = false
+        pendingPlan = null
+        pendingPlanResult?.invoke(false)
+        pendingPlanResult = null
+        Log.w(TAG, "navi $reason")
+        NavTrace.log("INIT", "failed $reason; retry allowed")
     }
 
     fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
@@ -281,7 +296,13 @@ class BaiduNavSource : NavSource {
             }
         }
         // routePlan only works after navi initSuccess; queue until then.
-        if (naviInited) doPlan() else pendingPlan = doPlan
+        if (naviInited) {
+            doPlan()
+        } else {
+            pendingPlan?.let { pendingPlanResult?.invoke(false) }
+            pendingPlan = doPlan
+            pendingPlanResult = onResult
+        }
     }
 
     /**
@@ -348,6 +369,26 @@ class BaiduNavSource : NavSource {
         return false
     }
 
+    /**
+     * Roll back the shared scene/display settings after a start failure. This does not
+     * blindly call a full guide lifecycle on a partially created manager: the SDK's
+     * onCreate failure semantics are not proven, so we only restore the global state
+     * that this class changed and drop the App-owned view/flags.
+     */
+    private fun failGuideStart(reason: String): Boolean {
+        stopHeartbeat()
+        applyNaviDisplaySettings(false)
+        MapSceneController.restoreCruiseScene("start-failed")
+        guideManager = null
+        guideActive = false
+        guideStarted = false
+        guideResumed = false
+        _guideView.value = null
+        _active.value = false
+        NavTrace.log("GUIDE", "start failed rollback reason=$reason")
+        return false
+    }
+
     fun startGuide(simulate: Boolean = false): Boolean {
         val a = activity
         NavTrace.log(
@@ -382,70 +423,77 @@ class BaiduNavSource : NavSource {
         // add_map was A/B tested on 2026-11-15 19:22: false and true fail identically,
         // so the guide-UI crash was never about who owns the map.
         NavTrace.log("GUIDE", "params addMap=false realNavi=${!simulate} fullScreen=false")
-        // The navi scene owns the shared map engine; fix the palette before the guide
-        // renders its first frame, otherwise it opens on the SDK's clock-based choice.
-        MapSceneController.enterNaviScene()
-        MapSceneController.applyNaviDayNight(a, dayNightMode)
-        // Default is to open guidance in "whole route overview". At a standstill the SDK
-        // stays there and re-fits the camera on every manual zoom, which is exactly the
-        // "map keeps snapping back to the overview" report. Start in driving view and
-        // let the user ask for the overview from the HUD.
-        val startByFullView = runCatching {
-            BaiduNaviManagerFactory.getProfessionalNaviSettingManager().setStartByFullView(false)
-        }.onFailure {
-            NavTrace.log("GUIDE", "setStartByFullView threw ${it.javaClass.simpleName}")
-        }
-        NavTrace.log("GUIDE", "setStartByFullView(false) ok=${startByFullView.isSuccess}")
-        applyNaviDisplaySettings(true)
-        val view = runCatching {
-            NavTrace.arm("guide-pre-oncreate")
-            NavTrace.log("GUIDE", "onCreate begin")
-            manager.onCreate(a, BNGuideConfig.Builder().params(bundle).build())
-        }.onFailure {
-            Log.e(TAG, "guide onCreate failed", it)
-            NavTrace.log("GUIDE", "onCreate failed ${it.javaClass.simpleName}: ${it.message}")
-            _status.value = "导航启动失败: ${it.javaClass.simpleName}"
-        }.getOrNull()
-        if (view == null) {
-            NavTrace.log("GUIDE", "onCreate returned null")
-            _status.value = "导航启动失败：无法创建导航视图"
-            return false
-        }
-        // onCreate spawns the navi engine; if it throws on its own thread the SDK
-        // handler would exit the process silently. Re-arm immediately.
-        NavTrace.arm("guide-post-oncreate")
-        NavTrace.log("GUIDE", "onCreate returned ${view.javaClass.simpleName}")
-        // Guide creation reconfigures the map scene; re-assert the user's choice.
-        MapSceneController.applyNaviDayNight(a, dayNightMode)
+        try {
+            // The navi scene owns the shared map engine; fix the palette before the guide
+            // renders its first frame, otherwise it opens on the SDK's clock-based choice.
+            MapSceneController.enterNaviScene()
+            MapSceneController.applyNaviDayNight(a, dayNightMode)
+            // Default is to open guidance in "whole route overview". At a standstill the SDK
+            // stays there and re-fits the camera on every manual zoom, which is exactly the
+            // "map keeps snapping back to the overview" report. Start in driving view and
+            // let the user ask for the overview from the HUD.
+            val startByFullView = runCatching {
+                BaiduNaviManagerFactory.getProfessionalNaviSettingManager().setStartByFullView(false)
+            }.onFailure {
+                NavTrace.log("GUIDE", "setStartByFullView threw ${it.javaClass.simpleName}")
+            }
+            NavTrace.log("GUIDE", "setStartByFullView(false) ok=${startByFullView.isSuccess}")
+            applyNaviDisplaySettings(true)
+            val view = runCatching {
+                NavTrace.arm("guide-pre-oncreate")
+                NavTrace.log("GUIDE", "onCreate begin")
+                manager.onCreate(a, BNGuideConfig.Builder().params(bundle).build())
+            }.onFailure {
+                Log.e(TAG, "guide onCreate failed", it)
+                NavTrace.log("GUIDE", "onCreate failed ${it.javaClass.simpleName}: ${it.message}")
+                _status.value = "导航启动失败: ${it.javaClass.simpleName}"
+            }.getOrNull()
+            if (view == null) {
+                NavTrace.log("GUIDE", "onCreate returned null")
+                _status.value = "导航启动失败：无法创建导航视图"
+                return failGuideStart("onCreate null")
+            }
+            // onCreate spawns the navi engine; if it throws on its own thread the SDK
+            // handler would exit the process silently. Re-arm immediately.
+            NavTrace.arm("guide-post-oncreate")
+            NavTrace.log("GUIDE", "onCreate returned ${view.javaClass.simpleName}")
+            // Guide creation reconfigures the map scene; re-assert the user's choice.
+            MapSceneController.applyNaviDayNight(a, dayNightMode)
 
-        guideManager = manager
-        guideActive = true
-        guideStarted = false
-        guideResumed = false
-        _guideView.value = view
-        _active.value = true
-        _status.value = "导航启动中…"
-        startHeartbeat()
-        // Keep the guide view VISIBLE and laid out for the native engine. It is
-        // hosted behind the persistent TextureMapView, so its own HUD is covered
-        // while callbacks/lifecycle still run.
-        view.alpha = 1f
-        view.visibility = View.VISIBLE
-        view.isClickable = false
-        view.isFocusable = false
-        Log.i(TAG, "guide view created, attaching visible behind map")
-        runCatching {
-            manager.setNaviListener(naviListener)
-            manager.setTrafficLightListener(trafficLightListener)
-        }.onFailure { Log.w(TAG, "guide listener attach failed: ${it.message}") }
-        _state.value = _state.value.copy(
-            navState = NavState.CRUISE,
-            route = routePaths.getOrNull(_selectedRouteIndex.value).orEmpty(),
-            arrived = false,
-            reroute = false,
-        )
-        startWhenLaidOut(view, manager, 0)
-        return true
+            guideManager = manager
+            guideActive = true
+            guideStarted = false
+            guideResumed = false
+            _guideView.value = view
+            _active.value = true
+            _status.value = "导航启动中…"
+            startHeartbeat()
+            // Keep the guide view VISIBLE and laid out for the native engine. It is
+            // hosted behind the persistent TextureMapView, so its own HUD is covered
+            // while callbacks/lifecycle still run.
+            view.alpha = 1f
+            view.visibility = View.VISIBLE
+            view.isClickable = false
+            view.isFocusable = false
+            Log.i(TAG, "guide view created, attaching visible behind map")
+            runCatching {
+                manager.setNaviListener(naviListener)
+                manager.setTrafficLightListener(trafficLightListener)
+            }.onFailure { Log.w(TAG, "guide listener attach failed: ${it.message}") }
+            _state.value = _state.value.copy(
+                navState = NavState.CRUISE,
+                route = routePaths.getOrNull(_selectedRouteIndex.value).orEmpty(),
+                arrived = false,
+                reroute = false,
+            )
+            startWhenLaidOut(view, manager, 0)
+            return true
+        } catch (t: Throwable) {
+            Log.e(TAG, "guide start failed", t)
+            NavTrace.log("GUIDE", "start failed ${t.javaClass.simpleName}: ${t.message}")
+            _status.value = "导航启动失败: ${t.javaClass.simpleName}"
+            return failGuideStart(t.javaClass.simpleName)
+        }
     }
 
     /**
@@ -579,7 +627,8 @@ class BaiduNavSource : NavSource {
             stopHeartbeat()
             val manager = guideManager
             val view = _guideView.value
-            guideManager = null
+            // Mark the session inactive before any SDK lifecycle call, but keep the
+            // manager handle until the final destroy has actually been attempted.
             guideActive = false
             guideStarted = false
             guideResumed = false
@@ -588,12 +637,21 @@ class BaiduNavSource : NavSource {
                 // P1 timing, part 1: drop the navi layers while the engine is still alive.
                 // After onDestroy the controller can already be unusable.
                 MapSceneController.restoreCruiseScene("pre-destroy")
+                runCatching { manager.removeNaviListener(naviListener) }
+                    .onFailure { NavTrace.log("GUIDE", "removeNaviListener threw ${it.javaClass.simpleName}") }
             }
-            runCatching {
-                manager?.onPause()
-                manager?.onStop()
-                manager?.onDestroy(false)
-            }.onFailure { Log.w(TAG, "guide stop failed: ${it.message}") }
+            // Each lifecycle step is isolated: an exception in onPause/onStop must not
+            // skip the final onDestroy. There is no proven removeTrafficLightListener,
+            // so the listener is only neutralised by guideActive/callback guards.
+            if (manager != null) {
+                runCatching { manager.onPause() }
+                    .onFailure { NavTrace.log("GUIDE", "onPause threw ${it.javaClass.simpleName}") }
+                runCatching { manager.onStop() }
+                    .onFailure { NavTrace.log("GUIDE", "onStop threw ${it.javaClass.simpleName}") }
+                runCatching { manager.onDestroy(false) }
+                    .onFailure { NavTrace.log("GUIDE", "onDestroy threw ${it.javaClass.simpleName}") }
+            }
+            guideManager = null
             val parent = view?.parent as? ViewGroup
             NavTrace.log(
                 "HOST",
@@ -608,9 +666,13 @@ class BaiduNavSource : NavSource {
             // guidance zoom on the shared engine until the process restarted.
             MapSceneController.restoreCruiseScene("post-destroy")
             _sceneRevision.value += 1
-            mainHandler.postDelayed({ MapSceneController.restoreCruiseScene("verify") }, 600L)
+            mainHandler.postDelayed({
+                if (!guideActive) MapSceneController.restoreCruiseScene("verify")
+            }, 600L)
             _active.value = false
             routeReady = false
+            pendingPlan = null
+            pendingPlanResult = null
             _state.value = NavUiState()
             // The next guide may start with the same speed/limit as the previous one;
             // keeping these two values would make onSpeedUpdate drop the first update.

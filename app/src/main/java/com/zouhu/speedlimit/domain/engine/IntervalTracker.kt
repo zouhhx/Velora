@@ -7,10 +7,12 @@ import com.zouhu.speedlimit.domain.model.IntervalSnapshot
 /**
  * Turns the HTTP cruise camera list into the interval-section state machine.
  *
- * Baidu camera types: 5 = interval start, 9 = interval end. When both are present on
- * the same link we use the offset difference as the section length; otherwise we fall
- * back to the sum of the two distances. The UI only needs phase/distance/avg, and all
- * of that stays in [IntervalSnapshot].
+ * Baidu camera types: 5 = interval start, 9 = interval end. Start/end are paired by
+ * progression along the returned camera list: nearest start + the nearest end that is
+ * at or ahead of it. Same-link sections use the offset difference; cross-link sections
+ * use end.distance - start.distance as a linear approximation. The old sum of the two
+ * distances was wrong whenever both endpoints were ahead of the car. The UI only needs
+ * phase/distance/avg, and all of that stays in [IntervalSnapshot].
  */
 object IntervalTracker {
     private const val START_TYPE = 5
@@ -23,8 +25,9 @@ object IntervalTracker {
         dtS: Double,
     ): IntervalSnapshot {
         val dt = dtS.coerceIn(0.0, 5.0)
-        val start = cameras.filter { it.rawType == START_TYPE }.minByOrNull { it.distanceM }
-        val end = cameras.filter { it.rawType == END_TYPE }.minByOrNull { it.distanceM }
+        val pair = selectIntervalPair(cameras)
+        val start = pair.start
+        val end = pair.end
 
         return when (current.phase) {
             IntervalPhase.NONE -> {
@@ -93,8 +96,6 @@ object IntervalTracker {
                     }
                 }
             }
-
-            else -> current
         }
     }
 
@@ -105,6 +106,22 @@ object IntervalTracker {
         ) {
             return end.offsetM - start.offsetM
         }
-        return (start.distanceM + end.distanceM).coerceAtLeast(0.0)
+        // Cross-link: both distances are measured from the car, so the section length
+        // is the difference, never the sum. This remains a linear approximation for
+        // curved roads and needs real camera-list/route evidence to refine further.
+        return (end.distanceM - start.distanceM).coerceAtLeast(0.0)
+    }
+
+    private data class IntervalPair(val start: CameraInfo?, val end: CameraInfo?)
+
+    private fun selectIntervalPair(cameras: List<CameraInfo>): IntervalPair {
+        val starts = cameras.filter { it.rawType == START_TYPE }.sortedBy { it.distanceM }
+        val ends = cameras.filter { it.rawType == END_TYPE }.sortedBy { it.distanceM }
+        val start = starts.firstOrNull()
+            ?: return IntervalPair(null, ends.firstOrNull())
+        // The end must belong to the same forward section, not an already-passed end
+        // or the end of a later interval. A 5 m tolerance covers the start crossing.
+        val end = ends.firstOrNull { it.distanceM >= start.distanceM - 5.0 }
+        return IntervalPair(start, end)
     }
 }
