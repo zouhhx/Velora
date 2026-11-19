@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 未确定、待验证、待决策事项
 
-> 基线：2.9.2 / 34（工作区未提交；HEAD 2.8.0/31）。
+> 基线：2.9.2 / 34（已提交基线；main / tag v2.9.2）。
 > 这里只放“需要有人回答/提供证据”的问题；已确认 Bug 在 `BUG_TRACKER.md`，已决策在 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -10,10 +10,9 @@
 ### Q-01 2.9.2 工作区如何提交/留档？
 
 - Owner：用户
-- 现状：`feature/location-2.8.0`，HEAD `798816b` = 2.8.0/31；2.9.2/34 全部未提交；无 remote；当前 APK 2.9.2/34 来自工作区。
-- 选项：单个 2.9.2 commit / 拆分 2.9.x / 新建基线分支 / 只保留备份 zip。
-- 关闭条件：确定 commit/分支策略，且后续模型能引用稳定 hash。
-- 备注：`dist/Velora-2.9.2.zip` 与 `D:\1\backups\Velora-2.9.2-20261118-0925\` 已有备份；备份不是 git 基线。
+- 现状：`main`；2.9.2/34 已提交（基线 commit `bbdc2a6`；tag `v2.9.2`）；无 remote；当前 APK 2.9.2/34 来自该基线。
+- **2026-11-19 已关闭：2.9.2 已提交到 `main`，代码基线 commit `bbdc2a6`，tag `v2.9.2`；旧 feature/worktree 已清理。**
+- 备注：2.9.2 已提交为 git 基线（`bbdc2a6` / tag `v2.9.2`）；旧 `backups/` 已清理，当前只保留 `dist/Velora-preview-debug.apk`。
 
 ### Q-02 2.9.2 的真机验收结果是什么？
 
@@ -152,8 +151,8 @@
 ### Q-16 2.9.2 APK 与工作区源码是否完全对应？
 
 - Owner：开发
-- 现状：APK metadata 2.9.2/34，2026-11-18 10:49；工作区源码 2.9.2；`dist/Velora-2.9.2.zip` 与备份存在；没有 commit hash 可绑定。
-- 待确认：APK 是否由当前工作区精确构建（建议记录 SHA256/构建时间/源码 zip 对应关系）。
+- 现状：APK metadata 2.9.2/34，2026-11-18 10:49；源码已提交为 `bbdc2a6` / tag `v2.9.2`；当前 APK 为 `dist/Velora-preview-debug.apk`（SHA256 `f984166f…`）。
+- 待确认：该 APK 是否与 `bbdc2a6` 源码精确对应（构建时未记录 commit；建议以后在 APK/构建日志中写入 commit）。
 - 关闭条件：建立 2.9.2 构建清单/哈希。
 
 ### Q-17 `MapSceneController.applyNaviZoom()` 是否删除？
@@ -182,9 +181,7 @@
 ### Q-20 2.9.2 分支与 main 的关系
 
 - Owner：用户/开发
-- 现状：当前分支 `feature/location-2.8.0`；`main` 在更早的 2.3.9 文档提交（0469507），没有 2.9.2。
-- 待确认：2.9.2 最终合入 main 的方式/时间；在此之前不要把 `main` 当 2.9.2。
-- 关闭条件：合并/建基线后更新 README/HANDOFF。
+- **2026-11-19 已关闭：2.9.2 已合入 `main`（代码基线 `bbdc2a6`，tag `v2.9.2`）；旧 feature/worktree 已清理。** `main` 即当前 2.9.2 基线。
 
 ### Q-21 搜索排序应以距离还是相关度为先？
 

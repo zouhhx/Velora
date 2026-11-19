@@ -24,16 +24,16 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 项 | 值 |
 |---|---|
 | 当前版本 | **2.9.2 / versionCode 34** |
-| 当前分支 | `feature/location-2.8.0` |
-| 当前 HEAD | **`798816b`**（2026-11-16，docs: turn the 2.8.0 note into a handoff document） |
-| HEAD 版本 | **2.8.0 / versionCode 31** |
-| 提交数 | **28** |
-| 2.9.2 代码状态 | **工作区未提交**（`app/build.gradle` 已改为 2.9.2/34） |
-| 工作区 | 2.9.2 代码 + 未跟踪的 2.9.x 文档；无 remote |
+| 当前分支 | `main` |
+| 基线 tag | **`v2.9.2`** |
+| 2.9.2 代码基线 commit | **`bbdc2a6`** |
+| 2.9.2 代码状态 | **已提交**；工作区应为干净状态 |
+| 旧版本 | 已删除；仅保留 2.9.2 APK + 2.10.0 实验源码归档 |
+| 工作区 | 已提交；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
 | 当前 APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB（2026-11-18 10:49）；MD5 `7ff14ca15dc3084948fbe42ec0db9360`，SHA256 `f984166f22742736ce9cf5ec06901356c3fc9c05487fe952086bd014cb5858cd` |
 | 当前单测 | **113 / 0 失败 / 2 live skipped** |
 
-> 读文档时先记住：**2.9.2 是工作区基线，不是 git HEAD。** 任何“已提交/已合并”的说法都必须有 commit 证据。
+> 读文档时先记住：**2.9.2 已提交为 `main` 基线（tag `v2.9.2`）。** 任何“已提交/已合并”的说法以 git tag/commit 为准。
 
 ### 2.1 2026-11-19 真机结论（当前阶段）
 
@@ -116,7 +116,7 @@ mimo.api.key=...      # MiMo TTS
 - 导航：`data/nav/BaiduNavSource.kt` + `ui/nav/NavHud.kt` + `ui/nav/NavSearchScreen.kt`。
 - 数据：`provider/baidu/*`、`data/location/*`、`domain/*`。
 - 关键文档：`docs/VELORA_MAP_SPEC_2.9.2.md`（本版地图开发日志，**与当前代码冲突处以代码为准**）。
-- 备份：`D:\1\backups\Velora-2.9.2-20261118-0925\`（source.zip / SHA256SUMS / APK / RESTORE.md）。
+- 备份：旧 `backups/` 已清理；2.9.2 以 git 基线 `v2.9.2` 为准，当前 APK 在 `dist/Velora-preview-debug.apk`。
 
 ## 7. 本目录文档职责
 

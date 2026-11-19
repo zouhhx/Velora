@@ -1,6 +1,6 @@
 # PRODUCT_REQUIREMENTS.md — 产品定位、功能需求与当前验收状态
 
-> 版本基线：**2.9.2 / 34**（工作区未提交；分支 `feature/location-2.8.0`，HEAD `798816b` = 2.8.0/31）。
+> 版本基线：**2.9.2 / 34**（已提交基线；`main` / tag `v2.9.2`；2.9.2 代码基线 commit `bbdc2a6`）。
 > 本文只写“产品要什么/现在做到什么”；技术实现见 `ARCHITECTURE.md`，Bug 见 `BUG_TRACKER.md`，未决问题见 `OPEN_QUESTIONS.md`。
 
 ---

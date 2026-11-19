@@ -2,7 +2,7 @@
 
 > 交接时间：2026-11-19 18:56
 > 版本：**2.9.2 / 34**
-> 分支：`feature/location-2.8.0`；HEAD `798816b` = **2.8.0/31**；28 commits；**2.9.2 全部在工作区、未提交**；无 remote。
+> 分支：`main`；tag `v2.9.2`；2.9.2 代码基线 commit `bbdc2a6`；无 remote。
 > 阅读顺序建议：`README` → `PRODUCT_REQUIREMENTS` → `ARCHITECTURE` → `DECISIONS_AND_BOUNDARIES` → `BUG_TRACKER` → `OPEN_QUESTIONS` → `DEVELOPMENT_HISTORY` → 本文件。
 
 ---
@@ -15,16 +15,16 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 
 | 项 | 值 |
 |---|---|
-| 分支 | `feature/location-2.8.0` |
-| HEAD | `798816b`（2.8.0/31，2026-11-16） |
-| 提交数 | 28 |
-| 工作区 | 2.9.2/34 代码（8 个已修改文件 + 新测试/文档）；无 commit |
+| 分支 | `main` |
+| 基线 tag | `v2.9.2` |
+| 2.9.2 代码基线 commit | `bbdc2a6` |
+| 工作区 | 2.9.2 已提交；工作区应干净（仅忽略文件） |
 | remote | 无 |
 | APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB；MD5 `7ff14ca15dc3084948fbe42ec0db9360`；SHA256 `f984166f22742736ce9cf5ec06901356c3fc9c05487fe952086bd014cb5858cd` |
 | 单测 | 113 / 0 失败 / 2 live skipped |
-| 备份 | `D:\1\backups\Velora-2.9.2-20261118-0925\` |
+| 备份 | 旧 `backups/` 已清理；2.9.2 以 git 基线 `bbdc2a6` / tag `v2.9.2` 为准 |
 
-**不要**把 HEAD 当 2.9.2，也不要用 `git reset` 覆盖工作区；2.9.2 是当前唯一有效基线。
+**当前唯一有效基线是 `main` / tag `v2.9.2`（2.9.2 代码基线 `bbdc2a6`）。** 不要回退到 2.8/2.7，也不要用旧 feature 分支。
 
 ## 3. 已经能确认的（相对可靠）
 
@@ -64,7 +64,10 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 ## 6. 已知限制/风险
 
 - **导航中单指拖动不可用**：当前 `ADD_MAP=false` + 外部地图架构的 SDK 边界；双指可用。不修；独立 NavActivity 需单独立项。
-- **2.9.2 未提交/无 remote**：没有稳定 hash；后续模型必须先读工作区或先建基线。
+- **2.9.2 已提交/无 remote**：`main` / tag `v2.9.2`、代码基线 `bbdc2a6`；后续模型可直接读 git。
+- **旧文档已归档**：`docs/legacy/2026-11-19/`，不要作为当前依据。
+- **2.10.0 实验源码**：`D:/1/archive/Velora-2.10.0-navactivity/`，实验性、已弃用、不用于后续开发。
+- **零百加速旧项目**：`D:/1/archive/SpeedMeter-accel-zero100/`，已过期、目前不需要。
 - **2.9.2 日志与代码冲突**：导航原生红绿灯/只显主路线/`gradle.properties` 三处；代码优先，见 OPEN_QUESTIONS。
 - **旧 `directAk`**：DataStore 可能保存旧 AK，设置页已无输入；个别设备可能无限速。
 - **APK 密钥**：BuildConfig 含 HORIZON_AK/MiMo key；不能外发。
