@@ -368,6 +368,7 @@ class BaiduHorizonProvider(
             roadName = currentLink?.roadName,
             speedLimit = limit,
             speedLimitType = currentLink?.speedLimitType,
+            cameraSpeedLimit = nearest?.speedLimit?.takeIf { it > 0 },
             cameras = cameraInfos,
             lanes = currentLanesLocked(pos),
             trafficLight = trafficLightInfo(pos) ?: lampLight,

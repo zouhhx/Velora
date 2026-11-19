@@ -70,6 +70,7 @@ import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.nav.NavHud
 import com.zouhu.speedlimit.ui.nav.NavSearchScreen
+import com.zouhu.speedlimit.ui.nav.NavStartGate
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import kotlinx.coroutines.Job
@@ -117,7 +118,11 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     BackHandler(enabled = showSettings || mapExpanded || navActive || demo) {
         when {
             showSettings -> showSettings = false
-            navActive -> navSource.stop()
+            navActive -> {
+                // System back must stop the real guide too if a demo flag is still set.
+                if (demo) demo = false
+                navSource.stop()
+            }
             demo -> demo = false
             else -> mapExpanded = false
         }
@@ -480,17 +485,35 @@ private fun MapChromeHost(
     val context = LocalContext.current
     val tts = remember { TtsPlayer(context) }
     var showSearch by remember { mutableStateOf(false) }
-    var pendingStart by remember { mutableStateOf(false) }
+    val startGate = remember { NavStartGate() }
+    var pendingStart by remember { mutableStateOf(0) }
+
+    fun cancelPendingStart() {
+        startGate.cancel()
+        pendingStart = 0
+    }
+
+    fun setDemo(enabled: Boolean) {
+        // Demo and a delayed real start are mutually exclusive. Enabling demo cancels
+        // the pending start; the user must ask for navigation again afterwards.
+        if (enabled) cancelPendingStart()
+        onDemoChange(enabled)
+    }
+
     LaunchedEffect(pendingStart, showSearch, live) {
-        if (!live) {
-            pendingStart = false
+        if (pendingStart == 0) return@LaunchedEffect
+        if (!live || showSearch) {
+            // Re-opening search (or collapsing the map) is a cancellation of the old
+            // intent, not a reason to start the destination the user typed before.
+            cancelPendingStart()
             return@LaunchedEffect
         }
-        if (!pendingStart || showSearch) return@LaunchedEffect
+        val token = pendingStart
         // Let the preview screen's TextureMapView finish onPause/onDestroy before
         // creating and starting the guide view. G0 only tested one map + guideView.
         delay(320)
-        pendingStart = false
+        if (!startGate.consume(token)) return@LaunchedEffect
+        pendingStart = 0
         NavTrace.log("NAV", "search closed; starting guide after preview map disposal")
         if (!navSource.startGuide(simulate = false)) {
             showSearch = true
@@ -538,7 +561,12 @@ private fun MapChromeHost(
         if (navActive || demo) {
             NavHud(
                 nav = nav,
-                onExit = { if (demo) onDemoChange(false) else navSource.stop() },
+                onExit = {
+                    // If both flags ever coexist, exiting must stop the real guide as
+                    // well; otherwise the first tap only closes the demo.
+                    if (demo) setDemo(false)
+                    if (navActive) navSource.stop()
+                },
                 onToggleFullView = { navSource.setFullView(!nav.fullView) },
             )
         } else {
@@ -550,8 +578,11 @@ private fun MapChromeHost(
                 showSpeed = cruise.showSpeed,
                 onClose = onClose,
                 onOpenSettings = onOpenSettings,
-                onOpenSearch = { showSearch = true },
-                onToggleDemo = { onDemoChange(!demo) },
+                onOpenSearch = {
+                    cancelPendingStart()
+                    showSearch = true
+                },
+                onToggleDemo = { setDemo(!demo) },
                 demo = demo,
                 onRecenter = onRecenter,
                 modifier = Modifier.fillMaxSize(),
@@ -562,11 +593,16 @@ private fun MapChromeHost(
                 source = navSource,
                 cruise = cruise,
                 onStartNav = {
-                    pendingStart = true
+                    // A new destination gets a new token; any older delayed start is
+                    // invalid even if its 320 ms delay has not expired yet.
+                    pendingStart = startGate.request()
                     showSearch = false
                     onDemoChange(false)
                 },
-                onBack = { showSearch = false },
+                onBack = {
+                    cancelPendingStart()
+                    showSearch = false
+                },
             )
         }
     }
@@ -645,7 +681,7 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                 cameraType = state.cameraType,
                 distText = state.cameraDistText,
                 label = state.cameraLabel,
-                limit = state.limit,
+                limit = state.cameraLimit,
                 compact = landscape,
             )
             TrafficLightCapsule(

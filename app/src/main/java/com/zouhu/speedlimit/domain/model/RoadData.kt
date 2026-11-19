@@ -4,8 +4,13 @@ data class RoadData(
     val roadId: String? = null,
     val pathId: String? = null,
     val roadName: String? = null,
+    /** Current road/link limit. Must never be filled with a camera's point limit. */
     val speedLimit: Int? = null,
     val speedLimitType: Int? = null,
+    /** Limit of the selected nearest camera, independent of [speedLimit]. */
+    val cameraSpeedLimit: Int? = null,
+    /** Limit of the interval section, used only for interval average judgement. */
+    val intervalSpeedLimit: Int? = null,
     val cameras: List<CameraInfo> = emptyList(),
     val lanes: List<Lane> = emptyList(),
     val trafficLight: TrafficLightInfo? = null,

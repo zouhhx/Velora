@@ -3,6 +3,8 @@ package com.zouhu.speedlimit.provider.baidu
 import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
+import com.zouhu.speedlimit.domain.model.IntervalPhase
+import com.zouhu.speedlimit.domain.model.IntervalSnapshot
 import com.zouhu.speedlimit.domain.model.Lane
 import com.zouhu.speedlimit.domain.model.LaneDirection
 import com.zouhu.speedlimit.domain.model.RoadData
@@ -19,7 +21,8 @@ class RoadDataMergerTest {
         roadName = "新金桥路",
         speedLimit = 60,
         speedLimitType = 0,
-        cameras = listOf(CameraInfo(type = CameraType.SPEED, speedLimit = 60, distanceM = 120.0)),
+        cameraSpeedLimit = 40,
+        cameras = listOf(CameraInfo(type = CameraType.SPEED, speedLimit = 40, distanceM = 120.0)),
         lanes = listOf(Lane(setOf(LaneDirection.STRAIGHT))),
         cameraAhead = true,
         cameraType = CameraType.SPEED,
@@ -28,7 +31,9 @@ class RoadDataMergerTest {
         isValid = true,
     )
     private val http = RoadData(
-        speedLimit = 50,
+        // HTTP has no current-link limit field; 50 belongs to the camera only.
+        speedLimit = null,
+        cameraSpeedLimit = 50,
         cameras = listOf(CameraInfo(type = CameraType.SPEED, speedLimit = 50, distanceM = 80.0)),
         cameraAhead = true,
         cameraType = CameraType.SPEED,
@@ -49,14 +54,22 @@ class RoadDataMergerTest {
     }
 
     @Test
-    fun `http cameras and limit are used when horizon has none`() {
+    fun `http camera limit is not promoted to the road limit`() {
         val merged = RoadDataMerger.merge(
             RoadData(timestampMs = 300, isValid = true),
             http,
         )
-        assertEquals(50, merged.speedLimit)
+        assertEquals(null, merged.speedLimit)
+        assertEquals(50, merged.cameraSpeedLimit)
         assertEquals(80.0, merged.distanceToCameraM, 0.0)
         assertEquals(1, merged.cameras.size)
+    }
+
+    @Test
+    fun `road and camera limits stay separate when both exist`() {
+        val merged = RoadDataMerger.merge(horizon, http)
+        assertEquals(60, merged.speedLimit)
+        assertEquals(40, merged.cameraSpeedLimit)
     }
 
     @Test
@@ -86,6 +99,23 @@ class RoadDataMergerTest {
         assertEquals(CameraType.SPEED, merged.cameraType)
         assertEquals(120.0, merged.distanceToCameraM, 0.0)
         assertEquals(1, merged.cameras.size)
+    }
+
+    @Test
+    fun `interval limit follows the interval source`() {
+        val horizonWithInterval = horizon.copy(
+            interval = IntervalSnapshot(phase = IntervalPhase.INSIDE),
+            intervalSpeedLimit = 100,
+        )
+        val httpWithInterval = http.copy(
+            interval = IntervalSnapshot(phase = IntervalPhase.APPROACH),
+            intervalSpeedLimit = 50,
+        )
+
+        val merged = RoadDataMerger.merge(horizonWithInterval, httpWithInterval)
+
+        assertEquals(IntervalPhase.INSIDE, merged.interval.phase)
+        assertEquals(100, merged.intervalSpeedLimit)
     }
 
     @Test

@@ -43,6 +43,8 @@ data class CruiseUiState(
     val cameraType: CameraType = CameraType.OTHER,
     val cameraDistText: String = "",
     val cameraLabel: String = "",
+    /** Limit of the selected camera, not the current road limit. */
+    val cameraLimit: Int? = null,
     val trafficLight: TrafficLightInfo? = null,
     val interval: IntervalSnapshot = IntervalSnapshot(),
     val intervalAvg: OverSpeedState = OverSpeedState.NORMAL,
@@ -127,6 +129,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         val cameraNear = status.cruiseData && road.cameraAhead &&
             road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
         val cameraAhead = (cameraNear || inside) && roadUsable
+        val cameraLimit = if (cameraAhead) road.cameraSpeedLimit else null
         val over = OverspeedDetector.classify(speed, limit, cameraAhead, intervalPhase, th)
         val label: String
         val distText: String
@@ -136,7 +139,10 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             approaching -> { label = "进入区间测速"; distText = DistanceFormat.format(road.interval.distanceToStartM) }
             else -> { label = "测速拍照"; distText = DistanceFormat.format(road.distanceToCameraM) }
         }
-        val avg = IntervalEngine.averageState(road.interval.avgKmh, limit, th)
+        // The interval average uses the interval section's own enforcement limit,
+        // not the current road limit and not a nearby point camera's limit.
+        val intervalLimit = if (intervalPhase != IntervalPhase.NONE) road.intervalSpeedLimit else null
+        val avg = IntervalEngine.averageState(road.interval.avgKmh, intervalLimit, th)
         return CruiseUiState(
             speedKmh = speed.roundToInt(),
             limit = limit,
@@ -146,6 +152,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             cameraType = road.cameraType,
             cameraDistText = distText,
             cameraLabel = label,
+            cameraLimit = cameraLimit,
             trafficLight = if (roadUsable) road.trafficLight else null,
             interval = if (status.cruiseData) road.interval else IntervalSnapshot(),
             intervalAvg = avg,

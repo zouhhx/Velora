@@ -24,8 +24,12 @@ object RoadDataMerger {
             roadId = horizon.roadId ?: http.roadId,
             pathId = horizon.pathId ?: http.pathId,
             roadName = horizon.roadName ?: http.roadName,
+            // Road and camera limits are separate objects. HTTP currently has no
+            // current-link limit, so this only falls back if a future source supplies a
+            // real road limit, never a camera point limit.
             speedLimit = horizon.speedLimit ?: http.speedLimit,
             speedLimitType = if (horizon.speedLimit != null) horizon.speedLimitType else http.speedLimitType,
+            cameraSpeedLimit = cameraSource.cameraSpeedLimit,
             cameras = if (hasHorizonSpeedCameras) horizon.cameras else http.cameras,
             lanes = horizon.lanes.ifEmpty { http.lanes },
             trafficLight = horizon.trafficLight ?: http.trafficLight,
@@ -33,6 +37,11 @@ object RoadDataMerger {
             cameraType = cameraSource.cameraType,
             distanceToCameraM = cameraSource.distanceToCameraM,
             interval = horizon.interval.takeIf { it.phase != IntervalPhase.NONE } ?: http.interval,
+            intervalSpeedLimit = if (horizon.interval.phase != IntervalPhase.NONE) {
+                horizon.intervalSpeedLimit
+            } else {
+                http.intervalSpeedLimit
+            },
             confidence = maxOf(horizon.confidence, http.confidence),
             dataVersion = horizon.dataVersion ?: http.dataVersion,
             timestampMs = maxOf(horizon.timestampMs, http.timestampMs),
