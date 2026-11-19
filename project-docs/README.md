@@ -28,7 +28,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 基线 tag | **`v2.9.2`** |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
 | 2.9.2 代码状态 | **已提交**；工作区应为干净状态 |
-| 旧版本 | 已删除；仅保留 2.9.2 APK + 2.10.0 实验源码归档 |
+| 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写） |
 | 工作区 | 已提交；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
 | 当前 APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB（2026-11-18 10:49）；MD5 `7ff14ca15dc3084948fbe42ec0db9360`，SHA256 `f984166f22742736ce9cf5ec06901356c3fc9c05487fe952086bd014cb5858cd` |
 | 当前单测 | **113 / 0 失败 / 2 live skipped** |
