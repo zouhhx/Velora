@@ -15,15 +15,18 @@ import kotlinx.coroutines.launch
 
 object RoadDataMerger {
     fun merge(horizon: RoadData, http: RoadData): RoadData {
-        val hasHorizonCameras = horizon.cameras.isNotEmpty()
-        val cameraSource = if (hasHorizonCameras) horizon else http
+        // Horizon may be the better source for the current link, but a list that only
+        // contains non-speed cameras must not hide a speed-enforcement camera that only
+        // HTTP returned. Choose the camera source by whether it can actually alert.
+        val hasHorizonSpeedCameras = horizon.cameras.any { it.type.isSpeedEnforcement }
+        val cameraSource = if (hasHorizonSpeedCameras) horizon else http
         return RoadData(
             roadId = horizon.roadId ?: http.roadId,
             pathId = horizon.pathId ?: http.pathId,
             roadName = horizon.roadName ?: http.roadName,
             speedLimit = horizon.speedLimit ?: http.speedLimit,
             speedLimitType = if (horizon.speedLimit != null) horizon.speedLimitType else http.speedLimitType,
-            cameras = if (hasHorizonCameras) horizon.cameras else http.cameras,
+            cameras = if (hasHorizonSpeedCameras) horizon.cameras else http.cameras,
             lanes = horizon.lanes.ifEmpty { http.lanes },
             trafficLight = horizon.trafficLight ?: http.trafficLight,
             cameraAhead = cameraSource.cameraAhead,

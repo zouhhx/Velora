@@ -86,8 +86,9 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
                 locationRepo.latest,
                 locationRepo.status,
                 settingsRepo.settings,
-            ) { road, gps, status, settings ->
-                build(road, gps, status, settings, _navActive.value)
+                _navActive,
+            ) { road, gps, status, settings, navActive ->
+                build(road, gps, status, settings, navActive)
             }
                 .flowOn(Dispatchers.Default)
                 .distinctUntilChanged()
@@ -115,20 +116,24 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         val speed = if (status.speed) SpeedFilter.filter(gps.speedKmh) else 0.0
         val limit = if (status.cruiseData) road.speedLimit else null
         val th = settings.thresholdPct
-        val isInterval = status.cruiseData && road.cameraType == CameraType.INTERVAL
-        val inside = isInterval && road.interval.phase == IntervalPhase.INSIDE
+        val intervalPhase = if (status.cruiseData) road.interval.phase else IntervalPhase.NONE
+        // The interval section is its own state machine. Do not let the nearest camera
+        // type decide whether the section UI exists: a normal speed camera can be
+        // closer than the interval endpoint and used to hide the average circle.
+        val inside = intervalPhase == IntervalPhase.INSIDE
+        val approaching = intervalPhase == IntervalPhase.APPROACH
         // Only surface a camera when it is actually close. Inside an interval section
         // the section UI stays visible even if the next camera is farther away.
         val cameraNear = status.cruiseData && road.cameraAhead &&
             road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
         val cameraAhead = (cameraNear || inside) && roadUsable
-        val over = OverspeedDetector.classify(speed, limit, cameraAhead, road.interval.phase, th)
+        val over = OverspeedDetector.classify(speed, limit, cameraAhead, intervalPhase, th)
         val label: String
         val distText: String
         when {
             inside -> { label = "区间测速结束"; distText = DistanceFormat.format(road.interval.remainingM) }
             !cameraAhead -> { label = ""; distText = "" }
-            isInterval -> { label = "进入区间测速"; distText = DistanceFormat.format(road.interval.distanceToStartM) }
+            approaching -> { label = "进入区间测速"; distText = DistanceFormat.format(road.interval.distanceToStartM) }
             else -> { label = "测速拍照"; distText = DistanceFormat.format(road.distanceToCameraM) }
         }
         val avg = IntervalEngine.averageState(road.interval.avgKmh, limit, th)

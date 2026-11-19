@@ -8,10 +8,12 @@ import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.domain.engine.IntervalTracker
+import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
 import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.IntervalPhase
+import com.zouhu.speedlimit.domain.model.IntervalSnapshot
 import com.zouhu.speedlimit.domain.model.RoadData
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +59,12 @@ class BaiduCruiseProvider(
         if (job?.isActive == true) return
         lastGpsAt = 0L
         intervalCooldownUntil = 0L
+        // A new cruise session must not inherit the previous trip's road, track or
+        // interval accumulation. The interval carry below is only for one running
+        // session across an HTTP refresh, never across start/stop.
+        _roadData.value = RoadData()
+        latestGps = null
+        synchronized(trackLock) { track.clear() }
         job = scope.launch {
             var first = true
             var lastAttemptAt = 0L
@@ -78,7 +86,11 @@ class BaiduCruiseProvider(
                             val useDetection = now - lastSuccessAt > 60_000L
                             val resp = if (useDetection) api.detection(snapshot) else api.refresh(snapshot)
                             lastSuccessAt = now
-                            val road = BaiduMappers.toRoadData(resp, gps, now)
+                            val previous = _roadData.value
+                            val mapped = BaiduMappers.toRoadData(resp, gps, now)
+                            // A refresh replaces the whole RoadData; keep the interval
+                            // accumulator only when the same section is still present.
+                            val road = mapped.copy(interval = carryIntervalAcrossRefresh(previous, mapped))
                             _roadData.value = road
                             _status.value = if (road.isValid) ConnectionStatus.ONLINE else ConnectionStatus.OFFLINE
                             logger?.log(road, gps)
@@ -171,3 +183,43 @@ class BaiduCruiseProvider(
         const val INTERVAL_COOLDOWN_MS = 60_000L
     }
 }
+
+/**
+ * Keeps the interval accumulator across an HTTP refresh, but only while at least one
+ * endpoint of that same section is still present in the refreshed camera list.
+ *
+ * The mapper builds a fresh [RoadData] with the default NONE interval on every
+ * response. Replacing the old snapshot unconditionally would reset traveled/time/avg
+ * every 30 s while moving. Carrying it unconditionally would be equally wrong after a
+ * real road change, so the endpoint identity (raw type + link + offset) is the gate.
+ */
+internal fun carryIntervalAcrossRefresh(previous: RoadData, next: RoadData): IntervalSnapshot {
+    val carried = previous.interval
+    if (carried.phase == IntervalPhase.NONE) return next.interval
+    val endpoints = previous.cameras.filter {
+        it.rawType == INTERVAL_START_RAW || it.rawType == INTERVAL_END_RAW
+    }
+    if (endpoints.isEmpty()) return next.interval
+
+    fun matches(previous: CameraInfo, nextCamera: CameraInfo): Boolean =
+        previous.rawType == nextCamera.rawType &&
+            previous.linkId == nextCamera.linkId &&
+            kotlin.math.abs(previous.offsetM - nextCamera.offsetM) <= INTERVAL_ENDPOINT_TOLERANCE_M
+
+    val persists = when (carried.phase) {
+        // Approaching: the start camera must still be there, otherwise this is a new
+        // section (or the old one is already behind us).
+        IntervalPhase.APPROACH -> endpoints.any { p ->
+            p.rawType == INTERVAL_START_RAW && next.cameras.any { n -> matches(p, n) }
+        }
+        // Inside: either endpoint is enough. The end camera can legitimately disappear
+        // for a while; the accumulator must keep running until the state machine closes.
+        IntervalPhase.INSIDE -> endpoints.any { p -> next.cameras.any { n -> matches(p, n) } }
+        else -> false
+    }
+    return if (persists) carried else next.interval
+}
+
+private const val INTERVAL_START_RAW = 5
+private const val INTERVAL_END_RAW = 9
+private const val INTERVAL_ENDPOINT_TOLERANCE_M = 1.0

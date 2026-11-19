@@ -612,6 +612,10 @@ class BaiduNavSource : NavSource {
             _active.value = false
             routeReady = false
             _state.value = NavUiState()
+            // The next guide may start with the same speed/limit as the previous one;
+            // keeping these two values would make onSpeedUpdate drop the first update.
+            lastSpeed = Int.MIN_VALUE
+            lastLimit = Int.MIN_VALUE
             _status.value = "导航已结束"
         } finally {
             stopping = false

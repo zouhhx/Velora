@@ -412,11 +412,20 @@ private fun LiveBaiduMap(
     var initialCameraSet by remember { mutableStateOf(false) }
     var zoomTransitionInitialized by remember { mutableStateOf(false) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
-    // Bumped to throw away the map view entirely (see the recreate effect after a nav
-    // session). The navi engine keeps its layers on the shared engine and ignores our
-    // cleanup calls, so a fresh map context is the only in-app equivalent of the app
-    // restart that used to be required.
+    // The map view is created once and kept for the whole composition. AndroidView's
+    // onRelease and the composition's onDispose can both run on teardown; this flag
+    // makes the native pause/destroy idempotent instead of tearing down the shared
+    // Baidu engine twice.
     val createdView = remember { arrayOfNulls<TextureMapView>(1) }
+    val mapDestroyed = remember { AtomicBoolean(false) }
+    fun destroyMapOnce(view: TextureMapView) {
+        if (mapDestroyed.compareAndSet(false, true)) {
+            runCatching {
+                view.onPause()
+                view.onDestroy()
+            }
+        }
+    }
     val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
         scope.launch(Dispatchers.Default) {
             val source = if (bitmap.config == Bitmap.Config.HARDWARE) {
@@ -471,11 +480,9 @@ private fun LiveBaiduMap(
             active[0] = false
             pendingSnapshot[0]?.let { runnable -> mapHolder[0]?.removeCallbacks(runnable) }
             pendingSnapshot[0] = null
-            mapHolder[0]?.let {
-                it.onPause()
-                it.onDestroy()
-            }
+            mapHolder[0]?.let { destroyMapOnce(it) }
             mapHolder[0] = null
+            createdView[0] = null
         }
     }
 
@@ -714,13 +721,9 @@ private fun LiveBaiduMap(
         // The AndroidView node is the guard FrameLayout, so destroy the map view we
         // actually created (a leaked TextureMapView keeps the native map context alive).
         onRelease = {
-            createdView[0]?.let { mapView ->
-                runCatching {
-                    mapView.onPause()
-                    mapView.onDestroy()
-                }
-            }
+            createdView[0]?.let { mapView -> destroyMapOnce(mapView) }
             createdView[0] = null
+            mapHolder[0] = null
         },
         factory = { ctx ->
             // TextureMapView is final, so wrap it: a parent's dispatchTouchEvent runs
@@ -903,23 +906,10 @@ private fun LiveBaiduMap(
             setInteractive(view.map.uiSettings, interactive)
             hasPositionNow.set(hasPosition)
 
-            if (!hasPosition) return@AndroidView
-            val target = mapTarget(latitude, longitude) ?: return@AndroidView
-            val marker = markerHolder[0]
-            if (marker == null) {
-                markerHolder[0] = view.map.addOverlay(
-                    MarkerOptions()
-                        .position(target)
-                        .icon(markerIcon)
-                        .anchor(0.5f, 0.5f)
-                        .zIndex(10)
-                        .flat(true),
-                ) as? Marker
-            } else {
-                marker.position = target
-            }
-
             // Route plan points are already bd09; do NOT re-convert via mapTarget.
+            // Reconcile the route before the position early-return: a planned route is
+            // independent of the current fix, and an old line must not survive after
+            // the route becomes empty just because hasPosition is false.
             val rawRoutePts = route.map { LatLng(it.lat, it.lng) }
             val routePts = rawRoutePts.filter {
                 it.latitude.isFinite() && it.longitude.isFinite() &&
@@ -942,6 +932,28 @@ private fun LiveBaiduMap(
             } else if (poly != null) {
                 poly.remove()
                 routeHolder[0] = null
+            }
+
+            val target = mapTarget(latitude, longitude)
+            val marker = markerHolder[0]
+            if (!hasPosition || target == null) {
+                // A stale car marker is worse than no marker: remove it as soon as the
+                // position is no longer usable instead of leaving it on the map.
+                marker?.remove()
+                markerHolder[0] = null
+                return@AndroidView
+            }
+            if (marker == null) {
+                markerHolder[0] = view.map.addOverlay(
+                    MarkerOptions()
+                        .position(target)
+                        .icon(markerIcon)
+                        .anchor(0.5f, 0.5f)
+                        .zIndex(10)
+                        .flat(true),
+                ) as? Marker
+            } else {
+                marker.position = target
             }
         },
     )

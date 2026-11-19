@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -50,13 +51,25 @@ class CruiseService : Service() {
             AppGraph.attachService(this)
             locationRepo.start()
             locationJob = scope.launch {
-                locationRepo.latest.collect { sample ->
-                    AppGraph.provider.updateLocation(sample)
-                    // Never print a placeholder 0: without a live satellite speed the
-                    // notification just describes the service, not a speed.
-                    val speed = if (locationRepo.status.value.speed) sample.speedKmh.roundToInt() else null
-                    getSystemService(NotificationManager::class.java)
-                        .notify(notifId, buildNotification(speed))
+                // Provider updates follow new samples only, so a status expiry cannot
+                // duplicate the same GPS point into the detection track.
+                launch {
+                    locationRepo.latest.collect { sample ->
+                        AppGraph.provider.updateLocation(sample)
+                    }
+                }
+                // The notification must follow the same validity as the gauge. When the
+                // GPS stream stops, status expires even though latest no longer emits.
+                launch {
+                    combine(locationRepo.latest, locationRepo.status) { sample, status ->
+                        sample to status
+                    }.collect { (sample, status) ->
+                        // Never print a placeholder 0: without a live satellite speed the
+                        // notification just describes the service, not a speed.
+                        val speed = if (status.speed) sample.speedKmh.roundToInt() else null
+                        getSystemService(NotificationManager::class.java)
+                            .notify(notifId, buildNotification(speed))
+                    }
                 }
             }
         }

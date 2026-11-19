@@ -60,6 +60,35 @@ class RoadDataMergerTest {
     }
 
     @Test
+    fun `horizon non-speed cameras do not mask an http speed camera`() {
+        val horizonOnlyOther = RoadData(
+            cameras = listOf(CameraInfo(type = CameraType.OTHER, distanceM = 30.0)),
+            cameraAhead = false,
+            cameraType = CameraType.OTHER,
+            distanceToCameraM = 0.0,
+            timestampMs = 300,
+            isValid = true,
+        )
+        val httpSpeed = RoadData(
+            cameras = listOf(
+                CameraInfo(type = CameraType.SPEED, speedLimit = 60, distanceM = 120.0),
+            ),
+            cameraAhead = true,
+            cameraType = CameraType.SPEED,
+            distanceToCameraM = 120.0,
+            timestampMs = 200,
+            isValid = true,
+        )
+
+        val merged = RoadDataMerger.merge(horizonOnlyOther, httpSpeed)
+
+        assertTrue(merged.cameraAhead)
+        assertEquals(CameraType.SPEED, merged.cameraType)
+        assertEquals(120.0, merged.distanceToCameraM, 0.0)
+        assertEquals(1, merged.cameras.size)
+    }
+
+    @Test
     fun `horizon traffic light survives the merge`() {
         val light = TrafficLightInfo(
             distanceM = 90.0,
