@@ -1,7 +1,7 @@
 # Velora 项目文档
 
 > 本目录是 **Velora 2.9.2 的长期项目知识库**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-11-19 18:56**。
+> 最后核对时间：**2026-11-19 19:25**。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -117,6 +117,7 @@ mimo.api.key=...      # MiMo TTS
 - 数据：`provider/baidu/*`、`data/location/*`、`domain/*`。
 - 关键文档：`docs/VELORA_MAP_SPEC_2.9.2.md`（本版地图开发日志，**与当前代码冲突处以代码为准**）。
 - 备份：旧 `backups/` 已清理；2.9.2 以 git 基线 `v2.9.2` 为准，当前 APK 在 `dist/Velora-preview-debug.apk`。
+- 源码快照：`D:/1/archive/Velora-2.9.2-source.zip`（来自 tag `v2.9.2`，不含密钥）。
 
 ## 7. 本目录文档职责
 

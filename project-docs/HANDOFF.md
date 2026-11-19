@@ -1,6 +1,6 @@
 # HANDOFF.md — Velora 2.9.2 当前交接
 
-> 交接时间：2026-11-19 18:56
+> 交接时间：2026-11-19 19:25
 > 版本：**2.9.2 / 34**
 > 分支：`main`；tag `v2.9.2`；2.9.2 代码基线 commit `bbdc2a6`；无 remote。
 > 阅读顺序建议：`README` → `PRODUCT_REQUIREMENTS` → `ARCHITECTURE` → `DECISIONS_AND_BOUNDARIES` → `BUG_TRACKER` → `OPEN_QUESTIONS` → `DEVELOPMENT_HISTORY` → 本文件。
@@ -66,6 +66,7 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 - **导航中单指拖动不可用**：当前 `ADD_MAP=false` + 外部地图架构的 SDK 边界；双指可用。不修；独立 NavActivity 需单独立项。
 - **2.9.2 已提交/无 remote**：`main` / tag `v2.9.2`、代码基线 `bbdc2a6`；后续模型可直接读 git。
 - **旧文档已归档**：`docs/legacy/2026-11-19/`，不要作为当前依据。
+- **2.9.2 源码快照**：`D:/1/archive/Velora-2.9.2-source.zip`（来自 tag `v2.9.2`，不含密钥）。
 - **2.10.0 实验源码**：`D:/1/archive/Velora-2.10.0-navactivity/`，实验性、已弃用、不用于后续开发。
 - **零百加速旧项目**：`D:/1/archive/SpeedMeter-accel-zero100/`，已过期、目前不需要。
 - **2.9.2 日志与代码冲突**：导航原生红绿灯/只显主路线/`gradle.properties` 三处；代码优先，见 OPEN_QUESTIONS。
