@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import android.graphics.Point
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -120,6 +123,12 @@ private const val MAP_ZOOM_ANIM_MS = 620
 private const val MAP_RECENTER_ANIM_MS = 450
 /** Preview before the route arrives: roughly "city block" level, not Baidu's default. */
 private const val PREVIEW_IDLE_ZOOM = 13f
+/** Guidance zoom that still renders lane-level detail (the SDK's own guide default). */
+private const val NAV_ZOOM = 17.5f
+/** Drag beyond this many pixels before we decide the engine is ignoring pans. */
+private const val PAN_SLOP_PX = 12f
+/** How long the guidance map stays where the user dragged it before gliding back. */
+private const val NAV_DRAG_RECENTER_MS = 6_000L
 
 private fun detailMapZoom(homeScale: Float): Float = HOME_MAP_ZOOM + log2(homeScale)
 
@@ -145,6 +154,8 @@ fun MapLayer(
     preview: Boolean = false,
     resetKey: Int = 0,
     navActive: Boolean = false,
+    recenterKey: Int = 0,
+    recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -216,6 +227,8 @@ fun MapLayer(
                 preview = preview,
                 resetKey = resetKey,
                 navActive = navActive,
+                recenterKey = recenterKey,
+                recenterZoomReset = recenterZoomReset,
                 modifier = Modifier.fillMaxSize(),
             )
             // Same edge treatment as before, but cloned from a snapshot of the live
@@ -358,6 +371,8 @@ private fun LiveBaiduMap(
     preview: Boolean = false,
     resetKey: Int = 0,
     navActive: Boolean = false,
+    recenterKey: Int = 0,
+    recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -382,12 +397,26 @@ private fun LiveBaiduMap(
     val hasPositionNow = remember { AtomicBoolean(false) }
     val cameraMoving = remember { AtomicBoolean(false) }
     val gesturesOn = remember { booleanArrayOf(true) }
+    // Navigation-only manual pan state (see the gesture fallback in dispatchTouchEvent).
+    val navNow = remember { booleanArrayOf(false) }
+    val posNow = remember { arrayOfNulls<LatLng>(1) }
+    val dragGen = remember { intArrayOf(0) }
+    val dragX = remember { floatArrayOf(0f) }
+    val dragY = remember { floatArrayOf(0f) }
+    val selfPan = remember { booleanArrayOf(false) }
+    val downTarget = remember { arrayOfNulls<LatLng>(1) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val active = remember { booleanArrayOf(true) }
     var firstFrame by remember { mutableStateOf(false) }
     var revealStarted by remember { mutableStateOf(false) }
     var initialCameraSet by remember { mutableStateOf(false) }
     var zoomTransitionInitialized by remember { mutableStateOf(false) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    // Bumped to throw away the map view entirely (see the recreate effect after a nav
+    // session). The navi engine keeps its layers on the shared engine and ignores our
+    // cleanup calls, so a fresh map context is the only in-app equivalent of the app
+    // restart that used to be required.
+    val createdView = remember { arrayOfNulls<TextureMapView>(1) }
     val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
         scope.launch(Dispatchers.Default) {
             val source = if (bitmap.config == Bitmap.Config.HARDWARE) {
@@ -616,6 +645,41 @@ private fun LiveBaiduMap(
         }
     }
 
+    // The navi engine applies its own "start view" roughly a second after onStart: it
+    // zooms out and parks the car near the bottom. Auto-zoom is now disabled, so a single
+    // write *after* it settles is enough — and that is what keeps the good driving zoom.
+    LaunchedEffect(navActive) {
+        if (!navActive) return@LaunchedEffect
+        delay(1_200)
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
+        runCatching {
+            view.map.setMapStatus(MapStatusUpdateFactory.newLatLngZoom(target, NAV_ZOOM))
+            NavTrace.log("CAM", "nav start camera zoom=$NAV_ZOOM")
+        }
+        delay(2_500)
+        val after = mapHolder[0]?.map?.mapStatus
+        NavTrace.log("CAM", "nav camera +3.7s zoom=${after?.zoom} target=${after?.target}")
+    }
+
+    // User-initiated re-center. Two flavours:
+    //  - the 归中 button resets the zoom to the default driving level, because coming back
+    //    to the car while zoomed far out leaves the dot tiny and unreadable;
+    //  - collapsing the map keeps the current zoom, so the home corner map does not jump
+    //    (zoom continuity is a frozen product decision).
+    LaunchedEffect(recenterKey) {
+        if (recenterKey == 0) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
+        val defaultZoom = if (detail) detailZoom else HOME_MAP_ZOOM
+        val zoom = if (recenterZoomReset) defaultZoom else (view.map.mapStatus?.zoom ?: defaultZoom)
+        view.map.animateMapStatus(
+            MapStatusUpdateFactory.newLatLngZoom(target, zoom),
+            MAP_RECENTER_ANIM_MS,
+        )
+        NavTrace.log("CAM", "recenter key=$recenterKey zoom=$zoom reset=$recenterZoomReset")
+    }
+
     // Navigation hands the shared native map engine back in the navi scene (3D/tilted,
     // navi palette, route highlighted). Re-assert the cruise map's own look after every
     // navigation session so the home and expanded map return to the flat 2D style.
@@ -647,36 +711,114 @@ private fun LiveBaiduMap(
         modifier = modifier
             .graphicsLayer { alpha = mapAlpha }
             .onSizeChanged { mapSize = it },
+        // The AndroidView node is the guard FrameLayout, so destroy the map view we
+        // actually created (a leaked TextureMapView keeps the native map context alive).
+        onRelease = {
+            createdView[0]?.let { mapView ->
+                runCatching {
+                    mapView.onPause()
+                    mapView.onDestroy()
+                }
+            }
+            createdView[0] = null
+        },
         factory = { ctx ->
             // TextureMapView is final, so wrap it: a parent's dispatchTouchEvent runs
             // before the map's own gesture detector, which is the only place early enough
             // to re-enable a flag the navi engine turned off.
             val gestureLogAt = longArrayOf(0L)
+            // After a user drag during guidance, glide back to the car. The navi engine
+            // does not resume its own car-lock once we have taken the camera over, so the
+            // return has to be ours. Cancelled as soon as the user touches again.
+            fun scheduleNaviRecenter() {
+                val gen = ++dragGen[0]
+                mainHandler.postDelayed({
+                    if (gen != dragGen[0] || !navNow[0]) return@postDelayed
+                    val v = mapHolder[0] ?: return@postDelayed
+                    val t = posNow[0] ?: return@postDelayed
+                    val zoom = v.map.mapStatus?.zoom ?: 18f
+                    v.map.animateMapStatus(
+                        MapStatusUpdateFactory.newLatLngZoom(t, zoom),
+                        MAP_RECENTER_ANIM_MS,
+                    )
+                    NavTrace.log("CAM", "auto recenter after drag")
+                }, NAV_DRAG_RECENTER_MS)
+            }
             val guard = object : FrameLayout(ctx) {
                 override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                     val mapView = mapHolder[0]
-                    if (mapView != null && ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                        val settings = mapView.map.uiSettings
-                        val wasEnabled = settings.isScrollGesturesEnabled
-                        if (!wasEnabled && gesturesOn[0]) {
-                            settings.isScrollGesturesEnabled = true
-                            settings.isZoomGesturesEnabled = true
-                            settings.isRotateGesturesEnabled = true
-                        }
-                        val now = System.currentTimeMillis()
-                        if (now - gestureLogAt[0] > 2_000) {
-                            gestureLogAt[0] = now
-                            NavTrace.log(
-                                "GESTURE",
-                                "down scrollWas=$wasEnabled forced=${gesturesOn[0]} " +
-                                    "now=${settings.isScrollGesturesEnabled}",
-                            )
+                    if (mapView != null) {
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                dragGen[0]++
+                                dragX[0] = ev.x
+                                dragY[0] = ev.y
+                                selfPan[0] = false
+                                downTarget[0] = mapView.map.mapStatus?.target
+                                val settings = mapView.map.uiSettings
+                                val wasEnabled = settings.isScrollGesturesEnabled
+                                if (!wasEnabled && gesturesOn[0]) {
+                                    settings.isScrollGesturesEnabled = true
+                                    settings.isZoomGesturesEnabled = true
+                                    settings.isRotateGesturesEnabled = true
+                                }
+                                val now = System.currentTimeMillis()
+                                if (now - gestureLogAt[0] > 2_000) {
+                                    gestureLogAt[0] = now
+                                    NavTrace.log(
+                                        "GESTURE",
+                                        "down scrollWas=$wasEnabled forced=${gesturesOn[0]} " +
+                                            "now=${settings.isScrollGesturesEnabled}",
+                                    )
+                                }
+                            }
+                            MotionEvent.ACTION_MOVE -> if (ev.pointerCount == 1 && navNow[0]) {
+                                val dx = ev.x - dragX[0]
+                                val dy = ev.y - dragY[0]
+                                if (!selfPan[0] && kotlin.math.hypot(dx, dy) > PAN_SLOP_PX) {
+                                    // Did the engine move the camera itself? If not, the
+                                    // guide mode is swallowing pans and we take over.
+                                    val before = downTarget[0]
+                                    val nowTarget = mapView.map.mapStatus?.target
+                                    val engineMoved = before != null && nowTarget != null &&
+                                        (kotlin.math.abs(nowTarget.latitude - before.latitude) > 1e-7 ||
+                                            kotlin.math.abs(nowTarget.longitude - before.longitude) > 1e-7)
+                                    if (!engineMoved) {
+                                        selfPan[0] = true
+                                        // Keep the evidence: if this line shows up and the
+                                        // map still does not move, the guide mode is
+                                        // ignoring camera writes from this view.
+                                        NavTrace.log("GESTURE", "engine ignored pan, taking over")
+                                    }
+                                }
+                                if (selfPan[0]) {
+                                    runCatching {
+                                        val projection = mapView.map.projection
+                                        val pt = Point(
+                                            (mapView.width / 2 - dx).toInt(),
+                                            (mapView.height / 2 - dy).toInt(),
+                                        )
+                                        mapView.map.setMapStatus(
+                                            MapStatusUpdateFactory.newLatLng(
+                                                projection.fromScreenLocation(pt),
+                                            ),
+                                        )
+                                        dragX[0] = ev.x
+                                        dragY[0] = ev.y
+                                    }
+                                }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                if (selfPan[0] && navNow[0]) scheduleNaviRecenter()
+                                selfPan[0] = false
+                            }
                         }
                     }
                     return super.dispatchTouchEvent(ev)
                 }
             }
             val view = TextureMapView(ctx)
+            createdView[0] = view
             guard.addView(
                 view,
                 FrameLayout.LayoutParams(
@@ -687,6 +829,18 @@ private fun LiveBaiduMap(
             view.apply {
                 val mapView = this
                 onCreate(ctx, null)
+                // A re-created map starts at the SDK default centre (Beijing); park it on
+                // the car immediately instead of waiting for the reveal effects.
+                mapTarget(latitude, longitude)?.let { target ->
+                    runCatching {
+                        map.setMapStatus(
+                            MapStatusUpdateFactory.newLatLngZoom(
+                                target,
+                                if (detail) detailZoom else HOME_MAP_ZOOM,
+                            ),
+                        )
+                    }
+                }
                 showZoomControls(false)
                 showScaleControl(false)
                 setLogoPosition(LogoPosition.logoPostionCenterBottom)
@@ -744,6 +898,8 @@ private fun LiveBaiduMap(
         update = { _ ->
             val view = mapHolder[0] ?: return@AndroidView
             gesturesOn[0] = interactive
+            navNow[0] = navActive
+            posNow[0] = mapTarget(latitude, longitude)
             setInteractive(view.map.uiSettings, interactive)
             hasPositionNow.set(hasPosition)
 
@@ -836,6 +992,7 @@ fun MapChrome(
     onOpenSearch: () -> Unit,
     onToggleDemo: () -> Unit,
     demo: Boolean,
+    onRecenter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -934,6 +1091,48 @@ fun MapChrome(
                     .navigationBarsPadding()
                     .padding(end = 18.dp, bottom = 18.dp),
             )
+        } else {
+            // One-tap "back to my position". Lives opposite the speed card so it never
+            // collides with the collapse-on-tap readout.
+            LocateButton(
+                onClick = onRecenter,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 18.dp, bottom = 18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocateButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalSlmColors.current
+    Box(
+        modifier = modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(26.dp)) {
+            val r = size.minDimension / 2f
+            val c = center
+            val stroke = 2.2.dp.toPx()
+            drawCircle(color = colors.mint, radius = r * 0.42f, center = c, style = Stroke(stroke))
+            drawCircle(color = colors.mint, radius = r * 0.10f, center = c)
+            // Four ticks, like a crosshair.
+            listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f).forEach { (dx, dy) ->
+                drawLine(
+                    color = colors.mint,
+                    start = Offset(c.x + dx * r * 0.62f, c.y + dy * r * 0.62f),
+                    end = Offset(c.x + dx * r * 0.98f, c.y + dy * r * 0.98f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+            }
         }
     }
 }

@@ -1,0 +1,115 @@
+# HANDOFF.md — Velora 2.9.2 当前交接
+
+> 交接时间：2026-11-19 18:56
+> 版本：**2.9.2 / 34**
+> 分支：`feature/location-2.8.0`；HEAD `798816b` = **2.8.0/31**；28 commits；**2.9.2 全部在工作区、未提交**；无 remote。
+> 阅读顺序建议：`README` → `PRODUCT_REQUIREMENTS` → `ARCHITECTURE` → `DECISIONS_AND_BOUNDARIES` → `BUG_TRACKER` → `OPEN_QUESTIONS` → `DEVELOPMENT_HISTORY` → 本文件。
+
+---
+
+## 1. 一句话现状
+
+Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结论显示：导航退出残留、默认比例尺、导航红绿灯、只显主路线仍失败；第二次导航极卡、需重启 App；HUD 尺寸和跨城搜索通过；搜索排序发现新问题**。用户明确**现在不修补 Bug、只做报告**，且对继续优化导航的信心明显下降。当前最重要的不是改代码，而是把 2.9.2 固化/记录清楚，保留现状。
+
+## 2. 当前 Git / 构建事实
+
+| 项 | 值 |
+|---|---|
+| 分支 | `feature/location-2.8.0` |
+| HEAD | `798816b`（2.8.0/31，2026-11-16） |
+| 提交数 | 28 |
+| 工作区 | 2.9.2/34 代码（8 个已修改文件 + 新测试/文档）；无 commit |
+| remote | 无 |
+| APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB；MD5 `7ff14ca15dc3084948fbe42ec0db9360`；SHA256 `f984166f22742736ce9cf5ec06901356c3fc9c05487fe952086bd014cb5858cd` |
+| 单测 | 113 / 0 失败 / 2 live skipped |
+| 备份 | `D:\1\backups\Velora-2.9.2-20261118-0925\` |
+
+**不要**把 HEAD 当 2.9.2，也不要用 `git reset` 覆盖工作区；2.9.2 是当前唯一有效基线。
+
+## 3. 已经能确认的（相对可靠）
+
+- 地图是百度 SDK 原生底图，不是自研地图；`TextureMapView` 是唯一常驻地图视图。
+- 2.3.8 红绿灯三色 + 倒计时曾获用户真机确认；2.3.9 之后改为服务端 timestamp/前向轨迹，**稳定性未真机**。
+- `LampDynamicClient` 的 B 方案（static + dynamic）已在代码中；不依赖 `probe_lamp`/鹰眼。
+- 导航崩溃根因已定位：`carnavi:9.0.2` 缺 RxJava 1.x，`RGBottomSheet` 触发 `NoClassDefFoundError`，SDK handler 吞栈后 `System.exit(10)`；已加 `io.reactivex:rxjava:1.3.8` + `NaviSdkDependencyTest`。
+- 2.9.0 车道组合方向映射已修为纯函数 + 5 条单测（左+右、直+左+右等）。
+- 2.8.0 定位多源/三级可用性已提交（HEAD 所在版本）；有 `LocationQuality` 单测。
+- 当前 113 单测全绿；但这不等于 UI/SDK/真机验证。
+
+## 4. 2.9.2 真机结论（2026-11-19）
+
+| 项 | 结果 | 状态 |
+|---|---|---|
+| 退出导航残留 | 仍存在 | ❌ 失败 |
+| 导航默认比例尺 | 仍不对、太大、无法显示车道级 | ❌ 失败 |
+| 导航红绿灯 | 仍不行；地图没有原生红绿灯 | ❌ 失败；ℹ️ 用户接受“无原生红绿灯”现状 |
+| 只显主路线 | 仍显示备选路线 | ❌ 失败 |
+| HUD 尺寸 | 基本合适 | ✅ 通过 |
+| 跨城搜索 | 可以 | ✅ 通过 |
+| 搜索排序/精准度 | 健身房 1km 排到几百 km 外；充电 2.3km 在 1.1km 前 | ❌ 新问题 |
+| 连续第二次导航 | 第一次流畅；退出导航但不退 App，再次导航极卡；重启 App 恢复 | ❌ 新问题（NAV-09） |
+| 2.3.9 红绿灯稳定性 | 本轮未给新结论 | ❓ 未覆盖 |
+| 区间/800m | 本轮未给新结论 | ❓ 未覆盖 |
+| 导航日夜/定位三级 | 本轮未给新结论 | ❓ 未覆盖 |
+
+> 用户表示导航“怎么优化都做不好，有点要放弃”。这是情绪/信心表达，**不是正式删除导航或回退 A 的决议**；当前确定的是“不修补、只报告”。
+
+## 5. 当前已关闭/暂缓
+
+- **车信车道**：百度明确商业收费；用户不再讨论、不采购。巡航车道保持缺失。
+- **个性化地图**：未排期；用户认可当前样式；不要开始重绘/`.sty` 实验。
+- **导航地图原生红绿灯**：用户接受“没有”的现状，不再要求修复。
+- **导航单指拖动**：当前架构限制，不修；独立 NavActivity 需重新立项。
+
+## 6. 已知限制/风险
+
+- **导航中单指拖动不可用**：当前 `ADD_MAP=false` + 外部地图架构的 SDK 边界；双指可用。不修；独立 NavActivity 需单独立项。
+- **2.9.2 未提交/无 remote**：没有稳定 hash；后续模型必须先读工作区或先建基线。
+- **2.9.2 日志与代码冲突**：导航原生红绿灯/只显主路线/`gradle.properties` 三处；代码优先，见 OPEN_QUESTIONS。
+- **旧 `directAk`**：DataStore 可能保存旧 AK，设置页已无输入；个别设备可能无限速。
+- **APK 密钥**：BuildConfig 含 HORIZON_AK/MiMo key；不能外发。
+- **搜索排序**：跨城可用，但附近结果被远城/泛相关结果压后；当前未修。
+- **第二次导航卡顿**：同一 App 会话内退出后再导航会严重卡顿，重启 App 恢复；疑似 native 引擎/路线/GL 资源未彻底释放，未定位、未修。
+
+## 7. 建议的下一步（只报告/不修）
+
+1. **P0 固化 2.9.2 记录**：决定是否 commit/建基线；至少保留 APK SHA256、源码 zip、本次真机结论。
+2. **P1 更新文档**：把真机结论写进 `project-docs`（本次已做）；不要改业务代码。
+3. **P2 如果未来重启导航**：先重新立项，按“退出→比例尺→红绿灯/备选→搜索排序”顺序；不要在当前架构上继续打补丁。
+4. **P3 如果未来重启搜索**：先定距离/相关度排序策略，再改 `NavSearchScreen`；当前不动。
+5. **P4 车道/个性化地图**：已关闭/暂缓，不排期。
+
+## 8. 绝对不要做
+
+- **现在不要修 Bug**：用户 2026-11-19 明确“只做报告、不修补”；不要顺手改导航/搜索/地图代码。
+- 不要改 `applicationId`/`namespace`/签名（百度 AK 失效）。
+- 不要重建/条件移除 `TextureMapView`（2.9.1 白屏）。
+- 不要用 `BNMapController.setLevel` 当地图 zoom（2.6.3 教训）。
+- 不要在没有真机证据时移除 RxJava、`NavTrace.arm()`、`guarded()`。
+- 不要把 2.9.3/2.10.0 实验包当当前版本；不要安装/合并。
+- 不要在没有用户授权时改应用名/图标/地图样式。
+- 不要用“113 单测绿”代替真机验收。
+
+## 9. 快速定位代码
+
+| 想改 | 看 |
+|---|---|
+| 巡航状态/门控 | `ui/CruiseViewModel.kt` |
+| 地图/相机/路线 fit | `ui/screen/MapScreen.kt` |
+| 主界面/导航宿主 | `ui/screen/CruiseScreen.kt` |
+| 导航生命周期/回调 | `data/nav/BaiduNavSource.kt` |
+| 共享地图引擎/场景/日夜 | `data/nav/MapSceneController.kt` |
+| 导航 HUD/车道图形 | `ui/nav/NavHud.kt` |
+| 搜索 | `ui/nav/NavSearchScreen.kt` |
+| 超视距/红绿灯/相机 | `provider/baidu/BaiduHorizonProvider.kt`、`BaiduCruiseProvider.kt`、`MergedBaiduProvider.kt` |
+| 定位 | `data/location/*` |
+| 设置 | `data/settings/SettingsRepository.kt`、`ui/screen/SettingsScreen.kt` |
+| 构建/密钥 | `app/build.gradle`、`local.properties`（gitignored） |
+| 地图开发日志 | `docs/VELORA_MAP_SPEC_2.9.2.md`（有冲突，见 OPEN_QUESTIONS） |
+
+## 10. 文档维护规则
+
+- 新事实先写 `BUG_TRACKER`/`OPEN_QUESTIONS`，再改 `HANDOFF`；不要把推测写成事实。
+- 每次版本变化更新 README 的版本表、HANDOFF 的 Git 状态、DEVELOPMENT_HISTORY 的版本行。
+- 已修复项必须带：版本、验证方式（真机/单测）、日期/日志；否则只能写“代码完成，未验证”。
+- 本目录是 2.9.2 的知识库；根目录旧文档是历史快照，不要混用。

@@ -17,10 +17,9 @@ import com.baidu.navisdk.comapi.mapcontrol.BNMapController
  *    with a leftover green route and the car cursor.
  *  - The palette is ours to choose via [BNMapController.setDayNightMode]; the SDK's own
  *    day/night logic re-decides by wall-clock time unless we re-assert.
- *
- * Layer ids are intentionally not passed to `clearLayer`: those constants are not
- * documented and a wrong id clears the wrong layer. Car logo + car result layer are
- * explicit, reversible APIs; the route itself is dropped by `onDestroy`.
+ *  - `onDestroy(false)` does NOT remove the route/alternative-route/comparison layers
+ *    either (confirmed 2026-11-17: the route survived an explicit exit). Those are engine
+ *    layers, so they must be cleared here and the layer mode returned to BROWSE_MAP.
  */
 object MapSceneController {
     const val MODE_DAY = "day"
@@ -31,6 +30,11 @@ object MapSceneController {
     private const val STYLE_MAP_DAY = 2
     private const val STYLE_NAV_DAY = 4
     private const val STYLE_NAV_NIGHT = 5
+
+    // MapParams.Const.LayerMode / LayerType
+    private const val LAYER_MODE_BROWSE_MAP = 0
+    private const val LAYER_MODE_ROUTE_GUIDE = 3
+    private const val LAYER_TYPE_ROUTE = 10
 
     fun isValidMode(mode: String): Boolean = mode in setOf(MODE_DAY, MODE_NIGHT, MODE_SYSTEM)
 
@@ -82,6 +86,11 @@ object MapSceneController {
      *  - `pre-destroy`: while the engine still accepts layer calls;
      *  - `post-destroy`: after teardown, because the SDK's async teardown can put the car
      *    logo / navi palette back.
+     *
+     * Route cleanup is the important part here: `onDestroy(false)` does NOT drop the
+     * highlighted route, the alternative-route lines or the comparison bubbles — they are
+     * engine layers, which is exactly what stayed on screen after an exit. Leaving the
+     * guide layer mode is also what restores single-finger panning.
      */
     fun restoreCruiseScene(stage: String) {
         val c = controller()
@@ -89,15 +98,30 @@ object MapSceneController {
             NavTrace.log("SCENE", "restore($stage) skipped: controller unavailable")
             return
         }
+        val modeBefore = runCatching { c.layerMode }.getOrNull()
         val logo = runCatching { c.setCarLogoVisible(false) }.getOrDefault(false)
         runCatching { c.showCarResultLayer(false) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) showCarResultLayer threw ${it.javaClass.simpleName}") }
+        // Layer mode first: ROUTE_GUIDE(3) suppresses panning and keeps the guide overlay
+        // stack alive; BROWSE_MAP(0) is the plain map mode.
+        runCatching { c.setLayerMode(LAYER_MODE_BROWSE_MAP) }
+            .onFailure { NavTrace.log("SCENE", "restore($stage) setLayerMode threw ${it.javaClass.simpleName}") }
+        // Reversible belt-and-braces for the route layer itself (bubbles may live in
+        // POPUP/ROUTE_SPEC, which is why the layer-mode reset is the primary action).
+        runCatching { c.showLayer(LAYER_TYPE_ROUTE, false) }
+            .onFailure { NavTrace.log("SCENE", "restore($stage) showLayer threw ${it.javaClass.simpleName}") }
+        // The destination pin is its own node layer — that is the marker that survived on
+        // screen after an exit even when the route line was gone.
+        runCatching { c.setEndNodeIconVisible(false) }
+        runCatching { c.setEndNodeNameVisible(false) }
         runCatching { c.setMap2DLook(true) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) setMap2DLook threw ${it.javaClass.simpleName}") }
         val day = runCatching { c.setDayNightMode(STYLE_MAP_DAY) }.getOrDefault(false)
+        val modeAfter = runCatching { c.layerMode }.getOrNull()
         NavTrace.log(
             "SCENE",
-            "restore($stage) carLogoOff=$logo map2d=true mapDay=$day mapSdkMode=${mapSdkMode()}",
+            "restore($stage) layerMode=$modeBefore->$modeAfter carLogoOff=$logo " +
+                "map2d=true mapDay=$day mapSdkMode=${mapSdkMode()}",
         )
     }
 
@@ -150,12 +174,32 @@ object MapSceneController {
                 .onFailure { NavTrace.log("SCENE", "setAutoScale threw ${it.javaClass.simpleName}") }
                 .isSuccess
         } else false
-        val levelled = applyNaviZoom()
-        NavTrace.log(
-            "SCENE",
-            "pin autoBefore=$autoBefore autoScaleOff=$autoOff level=$levelled",
-        )
+        NavTrace.log("SCENE", "pin autoBefore=$autoBefore autoScaleOff=$autoOff")
     }
+
+    /** Current guide layer mode: 0 = plain browse map, 3 = route guidance. */
+    fun layerMode(): Int? = runCatching { controller()?.layerMode }.getOrNull()
+
+    /**
+     * Switch the guide layer mode for the duration of a user drag.
+     *
+     * Route-guidance mode owns the camera and swallows pans, which is why single-finger
+     * dragging does nothing during guidance even though `isScrollGesturesEnabled` is true.
+     * Dropping to browse mode while the finger is down gives the map back to the user;
+     * the caller restores guidance mode on finger up.
+     */
+    fun setLayerMode(mode: Int): Boolean {
+        val c = controller() ?: return false
+        val ok = runCatching { c.setLayerMode(mode) }
+            .onFailure { NavTrace.log("SCENE", "setLayerMode($mode) threw ${it.javaClass.simpleName}") }
+            .isSuccess
+        NavTrace.log("SCENE", "setLayerMode($mode) ok=$ok now=${layerMode()}")
+        return ok
+    }
+
+    fun browseMode(): Int = LAYER_MODE_BROWSE_MAP
+
+    fun guideMode(): Int = LAYER_MODE_ROUTE_GUIDE
 
     private fun controller(): BNMapController? = runCatching { BNMapController.getInstance() }
         .onFailure { NavTrace.log("SCENE", "controller unavailable: ${it.javaClass.simpleName}") }

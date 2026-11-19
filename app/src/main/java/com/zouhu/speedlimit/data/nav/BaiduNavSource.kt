@@ -23,6 +23,7 @@ import com.baidu.navisdk.adapter.struct.BNGuideConfig
 import com.baidu.navisdk.adapter.struct.BNTrafficLight
 import com.baidu.navisdk.adapter.struct.BNaviInfo
 import com.baidu.navisdk.adapter.struct.BNaviInitConfig
+import com.baidu.navisdk.comapi.routeguide.BNRouteGuider
 import com.baidu.navisdk.adapter.struct.BNavLineItem
 import com.baidu.navisdk.adapter.struct.GuidePanelMessage
 import com.zouhu.speedlimit.domain.model.CameraType
@@ -395,6 +396,7 @@ class BaiduNavSource : NavSource {
             NavTrace.log("GUIDE", "setStartByFullView threw ${it.javaClass.simpleName}")
         }
         NavTrace.log("GUIDE", "setStartByFullView(false) ok=${startByFullView.isSuccess}")
+        applyNaviDisplaySettings(true)
         val view = runCatching {
             NavTrace.arm("guide-pre-oncreate")
             NavTrace.log("GUIDE", "onCreate begin")
@@ -512,19 +514,14 @@ class BaiduNavSource : NavSource {
                 // Belt and braces: some builds still enter overview on the first frame.
                 runCatching { manager.fullView(false) }
                 update { it.copy(fullView = false) }
-                // And pin the guidance camera: level 18 (SDK's own guide default) plus
-                // overview/auto-zoom interrupted, so the map stops pulling itself back
-                // out after a manual zoom.
+                // Stop the engine from auto-zooming back out (that part worked: a manual
+                // zoom now sticks). Do NOT call setLevel here — the navi level scale is
+                // not the map zoom scale, and asserting it is what pulled the map away
+                // from the good driving zoom right after start.
                 mainHandler.postDelayed({
                     if (!guideActive) return@postDelayed
                     MapSceneController.pinNaviView()
                 }, 300L)
-                mainHandler.postDelayed({
-                    if (!guideActive) return@postDelayed
-                    // Second shot: the engine re-applies its camera on the first GPS
-                    // update, which lands after the first pin.
-                    MapSceneController.applyNaviZoom()
-                }, 1_500L)
                 NavTrace.log("GUIDE", "onStart done, fullView=false")
                 if (_selectedRouteIndex.value > 0) {
                     runCatching { manager.selectRoute(_selectedRouteIndex.value) }
@@ -537,6 +534,31 @@ class BaiduNavSource : NavSource {
                 stop()
             }
         }, if (attempt == 0) 30L else 60L)
+    }
+
+    /**
+     * Guidance display switches.
+     *
+     * - `setIsOnlyDisplayMainRoute(true)`: the SDK shows the alternative routes and their
+     *   "更近/更远 慢N分钟" bubbles by default. Turning it off during guidance is purely a
+     *   config change on our side — it is NOT an SDK limitation.
+     * - `setMapTrafficLightEnable(true)`: the map's own traffic-light icons were drawn but
+     *   without state/countdown because this was never enabled.
+     *
+     * Both are restored on exit so the next session starts from the SDK defaults.
+     */
+    private fun applyNaviDisplaySettings(enable: Boolean) {
+        val guider = runCatching { BNRouteGuider.getInstance() }.getOrNull()
+        val onlyMain = runCatching { guider?.setIsOnlyDisplayMainRoute(enable) }.getOrNull()
+        val light = runCatching {
+            BaiduNaviManagerFactory.getProfessionalNaviSettingManager()
+                .setMapTrafficLightEnable(enable)
+        }
+        NavTrace.log(
+            "GUIDE",
+            "displaySettings onlyMainRoute=$enable result=$onlyMain " +
+                "trafficLight=$enable ok=${light.isSuccess}",
+        )
     }
 
     fun stop() {
@@ -579,13 +601,14 @@ class BaiduNavSource : NavSource {
                     "children=${parent?.childCount ?: 0}",
             )
             parent?.removeView(view)
-            if (manager != null) {
-                // Part 2: the SDK's async teardown can restore the car logo and navi
-                // palette after onDestroy, so assert again and verify once more later.
-                MapSceneController.restoreCruiseScene("post-destroy")
-                _sceneRevision.value += 1
-                mainHandler.postDelayed({ MapSceneController.restoreCruiseScene("verify") }, 600L)
-            }
+            applyNaviDisplaySettings(false)
+            // Part 2 — unconditional on purpose. If `guideManager` was already null (e.g.
+            // the SDK ended guidance itself before we got here) the old code skipped the
+            // whole restore, which left the destination pin, the navi palette and the
+            // guidance zoom on the shared engine until the process restarted.
+            MapSceneController.restoreCruiseScene("post-destroy")
+            _sceneRevision.value += 1
+            mainHandler.postDelayed({ MapSceneController.restoreCruiseScene("verify") }, 600L)
             _active.value = false
             routeReady = false
             _state.value = NavUiState()
@@ -718,6 +741,14 @@ class BaiduNavSource : NavSource {
         override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) = guarded("onTrafficLightUpdate") {
             val detail = lights.orEmpty().firstOrNull()?.detailList?.firstOrNull { it.isMainFlow }
                 ?: lights.orEmpty().firstOrNull()?.detailList?.firstOrNull()
+            // Delivery evidence: whether the navi listener actually ships per-light state.
+            // "The engine draws a light icon" is not proof that this callback delivered.
+            NavTrace.log(
+                "NAVI",
+                "TL n=${lights?.size ?: 0} main=${detail?.isMainFlow} " +
+                    "color=${detail?.color} countdown=${detail?.countdownTime} " +
+                    "direction=${detail?.direction}",
+            )
             if (detail == null) {
                 update { it.copy(trafficLight = null) }
                 return@guarded

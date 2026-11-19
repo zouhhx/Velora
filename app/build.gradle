@@ -27,8 +27,8 @@ android {
         applicationId "com.zouhu.speedlimit"
         minSdk 26
         targetSdk 34
-        versionCode 31
-        versionName "2.8.0"
+        versionCode 34
+        versionName "2.9.2"
         multiDexEnabled true
 
         manifestPlaceholders = [baiduMapAk: baiduMapAk]

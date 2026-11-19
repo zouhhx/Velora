@@ -85,6 +85,12 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     var showSettings by remember { mutableStateOf(false) }
     var mapExpanded by remember { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
+    // Bumped by the 归中 button and when the map page collapses, so the shared map view
+    // returns to the car instead of leaving the home corner map where the user browsed.
+    var recenterKey by remember { mutableStateOf(0) }
+    // 归中 button restores the default zoom; collapsing the map only re-centres so the
+    // home corner map does not change scale while animating.
+    var recenterResetZoom by remember { mutableStateOf(true) }
     val mapProgress = remember { Animatable(0f) }
 
     // Navigation lives inside the expanded map page (no separate nav screen).
@@ -138,6 +144,10 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         )
     }
     LaunchedEffect(mapExpanded) {
+        if (!mapExpanded) {
+            recenterResetZoom = false
+            recenterKey += 1
+        }
         if (mapExpanded) {
             delay(640)
             mapSettled = true
@@ -167,6 +177,8 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             fitRoute = false,
             resetKey = sceneRevision,
             navActive = navActive,
+            recenterKey = recenterKey,
+            recenterZoomReset = recenterResetZoom,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -196,6 +208,10 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 live = mapExpanded,
                 onClose = { mapExpanded = false },
                 onOpenSettings = { showSettings = true },
+                onRecenter = {
+                    recenterResetZoom = true
+                    recenterKey += 1
+                },
                 navSource = navSource,
                 nav = nav,
                 navActive = navActive,
@@ -261,6 +277,8 @@ private fun MapTransitionLayer(
     fitRoute: Boolean = false,
     resetKey: Int = 0,
     navActive: Boolean = false,
+    recenterKey: Int = 0,
+    recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val homeScale = if (landscape) 1f else 0.38f
@@ -313,6 +331,8 @@ private fun MapTransitionLayer(
             fitRoute = fitRoute,
             resetKey = resetKey,
             navActive = navActive,
+            recenterKey = recenterKey,
+            recenterZoomReset = recenterZoomReset,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -378,6 +398,8 @@ private fun MapLayerHost(
     fitRoute: Boolean = false,
     resetKey: Int = 0,
     navActive: Boolean = false,
+    recenterKey: Int = 0,
+    recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val initialTarget = remember(viewModel) {
@@ -407,6 +429,8 @@ private fun MapLayerHost(
         fitRoute = fitRoute,
         resetKey = resetKey,
         navActive = navActive,
+        recenterKey = recenterKey,
+        recenterZoomReset = recenterZoomReset,
         modifier = modifier.fillMaxSize(),
     )
 }
@@ -445,6 +469,7 @@ private fun MapChromeHost(
     live: Boolean,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onRecenter: () -> Unit,
     navSource: BaiduNavSource,
     nav: NavUiState,
     navActive: Boolean,
@@ -528,6 +553,7 @@ private fun MapChromeHost(
                 onOpenSearch = { showSearch = true },
                 onToggleDemo = { onDemoChange(!demo) },
                 demo = demo,
+                onRecenter = onRecenter,
                 modifier = Modifier.fillMaxSize(),
             )
         }

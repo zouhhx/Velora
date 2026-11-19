@@ -68,6 +68,10 @@ import kotlinx.coroutines.delay
 /** One page is 20 POIs; nearby search is sorted by distance so page 0 is the near set. */
 private const val POI_PAGE_SIZE = 20
 private const val NEARBY_RADIUS_M = 5_000
+/** Local hits first, then nationwide completions; enough to scroll without flooding. */
+private const val MERGED_LIMIT = 30
+/** Safety net: publish whatever arrived if one API never calls back. */
+private const val SEARCH_TIMEOUT_MS = 2_500L
 
 /** Phase 1: search -> pick POI -> multi-route preview on our map -> start navigation. */
 @Composable
@@ -86,6 +90,7 @@ fun NavSearchScreen(
     var selected by remember { mutableStateOf<SearchPlace?>(null) }
     var searchSeq by remember { mutableStateOf(0) }
     val history = remember { SearchHistoryStore(context) }
+    val searchHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var recent by remember { mutableStateOf(history.load()) }
     val navState by source.state.collectAsStateWithLifecycle()
     val tabs by source.routeTabs.collectAsStateWithLifecycle()
@@ -132,45 +137,14 @@ fun NavSearchScreen(
         status = if (places.isEmpty()) "无结果，换个关键词" else ""
     }
 
-    /** Last resort: keyword completions, only useful when both POI paths came back empty. */
-    fun runSuggestion(q: String, inCity: String, center: LatLng?, seq: Int) {
-        suggestion.setOnGetSuggestionResultListener(object : OnGetSuggestionResultListener {
-            override fun onGetSuggestionResult(result: SuggestionResult?) {
-                if (seq != searchSeq) return
-                val places = result?.allSuggestions.orEmpty().mapNotNull { item ->
-                    val point = item.pt ?: return@mapNotNull null
-                    SearchPlace(
-                        name = item.key ?: "",
-                        uid = item.uid ?: "",
-                        lat = point.latitude,
-                        lng = point.longitude,
-                        city = item.city ?: "",
-                        area = item.district ?: "",
-                        distanceM = center?.let {
-                            distanceMeters(it.latitude, it.longitude, point.latitude, point.longitude)
-                        } ?: -1,
-                    )
-                }
-                NavTrace.log("SEARCH", "suggestion q=$q n=${places.size}")
-                publish(seq, places)
-            }
-        })
-        val started = runCatching {
-            suggestion.requestSuggestion(
-                SuggestionSearchOption()
-                    .keyword(q)
-                    .city(inCity.ifBlank { "全国" })
-                    .citylimit(false),
-            )
-        }.getOrDefault(false)
-        if (!started && seq == searchSeq) {
-            status = "搜索请求失败"
-        }
-    }
+    fun keyOf(p: SearchPlace): String = p.uid.ifBlank { p.name + "@" + p.city }
 
+    /**
+     * City-scoped POI search. Only used when the merged pass found nothing at all.
+     */
     fun runCity(q: String, inCity: String, center: LatLng?, seq: Int) {
         if (inCity.isBlank()) {
-            runSuggestion(q, inCity, center, seq)
+            publish(seq, emptyList())
             return
         }
         poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
@@ -178,7 +152,7 @@ fun NavSearchScreen(
                 if (seq != searchSeq) return
                 val places = result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
                 NavTrace.log("SEARCH", "city q=$q city=$inCity n=${places.size}")
-                if (places.isNotEmpty()) publish(seq, places) else runSuggestion(q, inCity, center, seq)
+                publish(seq, places)
             }
 
             override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
@@ -195,43 +169,130 @@ fun NavSearchScreen(
                     .cityLimit(false),
             )
         }.getOrDefault(false)
-        if (!started) runSuggestion(q, inCity, center, seq)
+        if (!started) publish(seq, emptyList())
     }
 
     /**
-     * Nearby search is the primary path: sorted by distance, 20 per page, 5km soft radius.
-     * The previous implementation used the suggestion API as its main source, which is a
-     * keyword completer — it returns a handful of entries and never claims to be complete,
-     * which is why a street full of banks produced one or two hits (and a distant one).
+     * One search pass: local POIs **and** nationwide suggestions run in parallel and are
+     * merged, instead of a chain that stops at the first non-empty answer.
+     *
+     * Why: `searchNearby` is what fixed small nearby places, but it also matches local
+     * noise for a remote query — "上海外滩" in Nanjing hits 上海路 POIs — and the old chain
+     * published that and stopped, so the nationwide suggestion call was never reached.
+     * Running both removes that coupling: a remote destination is always in the merged
+     * list regardless of what the local pass returns.
      */
-    fun runNearby(q: String, center: LatLng, seq: Int) {
-        poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
-            override fun onGetPoiResult(result: PoiResult?) {
-                if (seq != searchSeq) return
-                val places = result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
-                NavTrace.log("SEARCH", "nearby q=$q n=${places.size}")
-                if (places.isNotEmpty()) publish(seq, places) else runCity(q, city, center, seq)
-            }
+    fun runSearch(q: String, center: LatLng?, inCity: String, seq: Int) {
+        val local = mutableListOf<SearchPlace>()
+        val remote = mutableListOf<SearchPlace>()
+        var pending = if (center != null) 2 else 1
+        var settled = false
 
-            override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
-            override fun onGetPoiDetailResult(result: PoiDetailSearchResult?) = Unit
-            override fun onGetPoiIndoorResult(result: PoiIndoorResult?) = Unit
+        fun finish() {
+            if (settled || seq != searchSeq) return
+            settled = true
+            val localList = local.distinctBy { keyOf(it) }
+            val localKeys = localList.map { keyOf(it) }.toSet()
+            val remoteList = remote.filterNot { keyOf(it) in localKeys }
+
+            // Does the nearby pass actually answer this query? "上海外滩" in Nanjing
+            // returns 上海路 POIs — local noise, not an answer. In that case the
+            // nationwide hits must come first, otherwise the destination the user typed
+            // is buried under unrelated local results.
+            fun answersQuery(p: SearchPlace) = p.name.contains(q) || q.contains(p.name)
+            val localAnswers = localList.any { answersQuery(it) }
+            val remoteFirst = !localAnswers && remoteList.isNotEmpty()
+
+            val ordered = if (remoteFirst) remoteList + localList else localList + remoteList
+            val places = ordered.take(MERGED_LIMIT)
+            NavTrace.log(
+                "SEARCH",
+                "merge q=$q local=${localList.size} remote=${remoteList.size} " +
+                    "remoteFirst=$remoteFirst total=${places.size}",
+            )
+            if (places.isNotEmpty()) {
+                publish(seq, places)
+            } else if (inCity.isNotBlank()) {
+                runCity(q, inCity, center, seq)
+            } else {
+                publish(seq, emptyList())
+            }
+        }
+
+        fun done() {
+            pending -= 1
+            if (pending <= 0) finish()
+        }
+
+        if (center != null) {
+            poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
+                override fun onGetPoiResult(result: PoiResult?) {
+                    if (seq == searchSeq) {
+                        local += result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
+                        NavTrace.log("SEARCH", "nearby q=$q n=${local.size}")
+                    }
+                    done()
+                }
+
+                override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
+                override fun onGetPoiDetailResult(result: PoiDetailSearchResult?) = Unit
+                override fun onGetPoiIndoorResult(result: PoiIndoorResult?) = Unit
+            })
+            val started = runCatching {
+                poi.searchNearby(
+                    PoiNearbySearchOption()
+                        .keyword(q)
+                        .location(center)
+                        .radius(NEARBY_RADIUS_M)
+                        .sortType(PoiSortType.distance_from_near_to_far)
+                        .pageNum(0)
+                        .pageCapacity(POI_PAGE_SIZE),
+                )
+            }.getOrDefault(false)
+            if (!started) {
+                NavTrace.log("SEARCH", "nearby rejected q=$q")
+                done()
+            }
+        }
+
+        // Nationwide, always; `city` only biases ranking once `citylimit(false)`.
+        suggestion.setOnGetSuggestionResultListener(object : OnGetSuggestionResultListener {
+            override fun onGetSuggestionResult(result: SuggestionResult?) {
+                if (seq == searchSeq) {
+                    remote += result?.allSuggestions.orEmpty().mapNotNull { item ->
+                        val point = item.pt ?: return@mapNotNull null
+                        SearchPlace(
+                            name = item.key ?: "",
+                            uid = item.uid ?: "",
+                            lat = point.latitude,
+                            lng = point.longitude,
+                            city = item.city ?: "",
+                            area = item.district ?: "",
+                            distanceM = center?.let {
+                                distanceMeters(it.latitude, it.longitude, point.latitude, point.longitude)
+                            } ?: -1,
+                        )
+                    }
+                    NavTrace.log("SEARCH", "suggestion q=$q n=${remote.size}")
+                }
+                done()
+            }
         })
         val started = runCatching {
-            poi.searchNearby(
-                PoiNearbySearchOption()
+            suggestion.requestSuggestion(
+                SuggestionSearchOption()
                     .keyword(q)
-                    .location(center)
-                    .radius(NEARBY_RADIUS_M)
-                    .sortType(PoiSortType.distance_from_near_to_far)
-                    .pageNum(0)
-                    .pageCapacity(POI_PAGE_SIZE),
+                    .city("全国")
+                    .citylimit(false),
             )
         }.getOrDefault(false)
         if (!started) {
-            NavTrace.log("SEARCH", "nearby rejected q=$q")
-            runCity(q, city, center, seq)
+            NavTrace.log("SEARCH", "suggestion rejected q=$q")
+            done()
         }
+
+        // Never let one silent API swallow the whole search.
+        searchHandler.postDelayed({ if (seq == searchSeq) finish() }, SEARCH_TIMEOUT_MS)
     }
 
     fun pick(place: SearchPlace) {
@@ -287,7 +348,7 @@ fun NavSearchScreen(
         status = "搜索中…"
         // Nearby first (complete + distance sorted); city-wide and keyword suggestions are
         // only fallbacks, in that order.
-        if (center != null) runNearby(q, center, seq) else runSuggestion(q, city, null, seq)
+        runSearch(q, center, city, seq)
     }
 
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().padding(14.dp)) {

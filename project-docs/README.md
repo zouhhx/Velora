@@ -1,0 +1,149 @@
+# Velora 项目文档
+
+> 本目录是 **Velora 2.9.2 的长期项目知识库**，面向后续开发者、模型和 Harness。
+> 最后核对时间：**2026-11-19 18:56**。
+> 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
+> 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
+
+---
+
+## 1. 项目是什么
+
+Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡航/测速 App，核心是：
+
+- 当前道路限速；
+- 前方测速电子眼、区间测速；
+- 前方路口红绿灯（多方向灯态 + 倒计时）；
+- 车道提示（巡航车道受百度车信授权限制；导航态有 SDK drawable 车道）；
+- 地图与导航（百度地图/导航 SDK，非自研地图）。
+
+产品视觉强调克制、无框无阴影、深/浅跟随系统；主页/地图/导航的具体行为见 `PRODUCT_REQUIREMENTS.md`。
+
+## 2. 当前版本与状态（重要）
+
+| 项 | 值 |
+|---|---|
+| 当前版本 | **2.9.2 / versionCode 34** |
+| 当前分支 | `feature/location-2.8.0` |
+| 当前 HEAD | **`798816b`**（2026-11-16，docs: turn the 2.8.0 note into a handoff document） |
+| HEAD 版本 | **2.8.0 / versionCode 31** |
+| 提交数 | **28** |
+| 2.9.2 代码状态 | **工作区未提交**（`app/build.gradle` 已改为 2.9.2/34） |
+| 工作区 | 2.9.2 代码 + 未跟踪的 2.9.x 文档；无 remote |
+| 当前 APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB（2026-11-18 10:49）；MD5 `7ff14ca15dc3084948fbe42ec0db9360`，SHA256 `f984166f22742736ce9cf5ec06901356c3fc9c05487fe952086bd014cb5858cd` |
+| 当前单测 | **113 / 0 失败 / 2 live skipped** |
+
+> 读文档时先记住：**2.9.2 是工作区基线，不是 git HEAD。** 任何“已提交/已合并”的说法都必须有 commit 证据。
+
+### 2.1 2026-11-19 真机结论（当前阶段）
+
+用户已给出一轮 2.9.2 真机结论，当前进入 **“冻结修补、只做报告”** 阶段：
+
+| 项 | 结果 |
+|---|---|
+| 退出导航残留 | ❌ 仍存在 |
+| 导航默认比例尺 | ❌ 仍太大、无法显示车道级 |
+| 导航红绿灯 | ❌ 仍不行；地图无原生红绿灯（用户接受） |
+| 只显主路线 | ❌ 仍显示备选路线 |
+| 导航 HUD 尺寸 | ✅ 基本合适 |
+| 跨城搜索 | ✅ 可以 |
+| 搜索排序/精准度 | ❌ 附近结果被远城/泛相关结果压后 |
+| 连续第二次导航 | ❌ 退出导航但不退 App，再次导航极卡；重启 App 恢复 |
+| 车信车道 | ⛔ 商业收费，用户不再讨论/不采购 |
+| 个性化地图 | ⏸ 未排期，用户认可当前样式 |
+
+> 用户表示导航“有点想放弃”；这不是正式删除导航的决议，但当前**不修 Bug、只记录**。详见 `BUG_TRACKER.md` §0 / `HANDOFF.md` §4。
+
+## 3. 技术栈
+
+- Kotlin 2.2.20；Jetpack Compose（BOM 2024.06.00）；Material3。
+- Android：`compileSdk 34`、`minSdk 26`、`targetSdk 34`；`arm64-v8a` 单 ABI。
+- 地图/导航：`com.baidu.lbsyun:BaiduMapSDK_Map-Navi:9.0.2`（自带地图 SDK，**不要**再单独加 `BaiduMapSDK_Map`）。
+- 搜索：`com.baidu.lbsyun:BaiduMapSDK_Search:9.0.0`。
+- 导航崩溃修复必需：`io.reactivex:rxjava:1.3.8`（见 DECISIONS/BUG）。
+- 网络：OkHttp 4.12；JSON：kotlinx.serialization；设置：DataStore Preferences。
+- 音频：`MediaPlayer` + 小米 MiMo TTS（直连，不走网关）。
+- 构建：Gradle wrapper；`build.ps1` / `test.ps1`（PowerShell，内部调用 `gradlew.bat`）。
+- 后端：`backend/` 仅为历史资产，**当前 App 直连百度，不走网关**。
+
+## 4. 开发环境
+
+- Windows + PowerShell（脚本为 `.ps1`）；JDK 17。
+- Android SDK（compileSdk 34 / build-tools 34）。
+- 一台 `arm64-v8a` Android 真机（当前测试机：三星 SM-S9210 / Android 16 / sdk36）。
+- 不需要 Android Studio 才能构建；有 Gradle wrapper 即可。
+
+### 4.1 本地密钥
+
+`local.properties`（**gitignored，禁止提交/分发**）读取：
+
+```properties
+baidu.map.ak=...      # 地图/导航/检索 AK，绑定包名 + SHA1
+horizon.ak=...        # 超视距/HTTP 巡航/红绿灯 AK
+mimo.api.key=...      # MiMo TTS
+```
+
+- `app/build.gradle` 将 `baidu.map.ak` 注入 `manifestPlaceholders` / `BuildConfig.BAIDU_MAP_ENABLED`；
+  把 `horizon.ak` 注入 `BuildConfig.HORIZON_AK`；把 `mimo.api.key` 注入 `BuildConfig.MIMO_API_KEY`。
+- 地图 AK 为空 → `BAIDU_MAP_ENABLED=false` → 走静态图/占位降级（`MapBackdrop` / `MapImageCache`）。
+- 2.9.2 开发日志里写“`gradle.properties` 的 baidu.map.ak”，**与实际代码不符**：实际读取 `local.properties`（见 OPEN_QUESTIONS）。
+
+## 5. 构建与运行
+
+在 `D:\1\SpeedLimitMeter` 下：
+
+```powershell
+# 单测
+.\test.ps1
+
+# 构建 debug APK
+.\build.ps1
+```
+
+- `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
+- 当前构建：`BUILD SUCCESSFUL`，113 tests / 0 failures / 2 live skipped。
+- 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
+- 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
+- 当前分支没有 remote；仓库只有本机副本。
+
+## 6. 项目入口与目录
+
+- 应用入口：`app/src/main/java/com/zouhu/speedlimit/ui/MainActivity.kt`
+  - 初始化百度地图 SDK、`NavTrace`、定位权限、前台巡航服务；
+  - `setContent { SpeedLimitMeterTheme { CruiseScreen(viewModel) } }`。
+- 主界面：`ui/screen/CruiseScreen.kt`（主页 ↔ 展开地图、搜索、设置、导航 HUD 宿主）。
+- 地图：`ui/screen/MapScreen.kt`（`MapLayer` / `LiveBaiduMap` / `MapChrome`）。
+- 导航：`data/nav/BaiduNavSource.kt` + `ui/nav/NavHud.kt` + `ui/nav/NavSearchScreen.kt`。
+- 数据：`provider/baidu/*`、`data/location/*`、`domain/*`。
+- 关键文档：`docs/VELORA_MAP_SPEC_2.9.2.md`（本版地图开发日志，**与当前代码冲突处以代码为准**）。
+- 备份：`D:\1\backups\Velora-2.9.2-20261118-0925\`（source.zip / SHA256SUMS / APK / RESTORE.md）。
+
+## 7. 本目录文档职责
+
+| 文件 | 只负责 |
+|---|---|
+| `README.md` | 项目简介、技术栈、环境、构建运行、目录、文档索引 |
+| `PRODUCT_REQUIREMENTS.md` | 产品定位、核心功能、预期行为、当前验收状态 |
+| `ARCHITECTURE.md` | 真实架构、模块、依赖、数据流、关键实现 |
+| `DECISIONS_AND_BOUNDARIES.md` | 已明确的技术/产品决策、边界、禁止事项 |
+| `BUG_TRACKER.md` | 已知 Bug/限制、复现、影响、修复与验证状态 |
+| `OPEN_QUESTIONS.md` | 未确定/待验证/待决策的问题 |
+| `DEVELOPMENT_HISTORY.md` | 版本变化、架构演进、失败尝试、经验 |
+| `HANDOFF.md` | 当前进度、进行中工作、未完成任务、交接顺序 |
+
+## 8. 证据等级（全文统一）
+
+- **【代码确认】**：当前工作区源码直接可见，未依赖运行。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 113 tests / 0 failures / 2 live skipped。
+- **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
+- **【未验证】**：代码存在，但没有真机/独立运行证据。
+- **【阻塞】**：依赖百度授权/工单/外部条件。
+- **【历史】**：旧版本/旧方案，不代表当前决策。
+
+## 9. 重要提醒
+
+1. **不要把 2.9.2 开发日志当成“全部已实现”**：本目录已逐项对照代码；至少有两处日志与当前代码不一致（导航地图红绿灯开关、备选路线开关，见 `BUG_TRACKER.md` / `OPEN_QUESTIONS.md`）。
+2. **不要把“代码能编译”当成“功能已验证”**：2.9.2 的多项导航修复没有真机复验。
+3. **不要改包名/签名**：百度 AK 绑定 `com.zouhu.speedlimit` + SHA1。
+4. **不要把 APK 外发**：BuildConfig 内含 HORIZON_AK / MiMo key。
+5. **根目录旧文档**（`HANDOFF.md`、`BUG_TRACKER.md` 等）是 2.3.9 前后的历史快照；本目录是 2.9.2 的当前知识库。

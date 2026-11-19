@@ -165,25 +165,30 @@ private fun LightLine(
             FlowGlyph(
                 flow = row.flow,
                 color = colors.text.copy(alpha = 0.66f),
-                size = if (compact) 10.dp else 12.dp,
+                size = if (compact) 11.dp else 14.dp,
             )
             Spacer(Modifier.width(if (compact) 1.dp else 2.dp))
         }
+        // Driving readability: 8dp dots were unreadable at a glance.
+        val dotSize = if (compact) 9.dp else 13.dp
         LightDot(
             lit = row.state == TrafficLightState.RED,
             color = colors.red,
             alpha = alpha,
+            size = dotSize,
         )
         LightDot(
             lit = row.state == TrafficLightState.YELLOW ||
                 row.state == TrafficLightState.FLASHING_YELLOW,
             color = colors.amber,
             alpha = alpha,
+            size = dotSize,
         )
         LightDot(
             lit = row.state == TrafficLightState.GREEN,
             color = colors.green,
             alpha = alpha,
+            size = dotSize,
         )
         if (row.state != TrafficLightState.FLASHING_YELLOW &&
             row.seconds != null && row.seconds > 0
@@ -192,7 +197,7 @@ private fun LightLine(
             Text(
                 row.seconds.toString(),
                 color = colors.text,
-                fontSize = if (compact) 12.5.sp else 14.sp,
+                fontSize = if (compact) 14.5.sp else 18.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -261,11 +266,12 @@ private fun LightDot(
     lit: Boolean,
     color: Color,
     alpha: Float,
+    size: Dp = 8.dp,
 ) {
     val colors = LocalSlmColors.current
     Box(
         Modifier
-            .size(8.dp)
+            .size(size)
             .clip(CircleShape)
             .background(if (lit) color.copy(alpha = alpha) else colors.text.copy(alpha = 0.12f)),
     )
