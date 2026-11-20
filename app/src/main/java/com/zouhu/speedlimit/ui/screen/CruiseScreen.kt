@@ -65,7 +65,6 @@ import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.nav.SimNavSource
 import com.zouhu.speedlimit.data.tts.TtsPlayer
-import com.zouhu.speedlimit.domain.model.NavManeuver
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.nav.NavHud
@@ -99,6 +98,19 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     val scope = rememberCoroutineScope()
     val navSource = remember { BaiduNavSource() }
     val sim = remember { SimNavSource() }
+    // Voice lives at the screen's app scope, but its trigger is inside BaiduNavSource:
+    // nav callbacks keep arriving while the Activity is stopped or the screen is locked.
+    val appContext = LocalContext.current.applicationContext
+    val tts = remember { TtsPlayer(appContext) }
+    LaunchedEffect(navSource) {
+        navSource.attachVoice(tts) { viewModel.state.value.ttsEnabled }
+    }
+    DisposableEffect(navSource) {
+        onDispose {
+            navSource.detachVoice()
+            tts.stop()
+        }
+    }
     var demo by remember { mutableStateOf(false) }
     var simJob by remember { mutableStateOf<Job?>(null) }
     val cruise by viewModel.state.collectAsStateWithLifecycle()
@@ -484,7 +496,6 @@ private fun MapChromeHost(
     cruise: CruiseUiState,
 ) {
     val context = LocalContext.current
-    val tts = remember { TtsPlayer(context) }
     var showSearch by remember { mutableStateOf(false) }
     val startGate = remember { NavStartGate() }
     var pendingStart by remember { mutableStateOf(0) }
@@ -543,22 +554,6 @@ private fun MapChromeHost(
         }
     }
     LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
-    DisposableEffect(Unit) { onDispose { tts.release() } }
-    // Navigation end must also cancel an in-flight TTS request and stop playback;
-    // otherwise the last instruction can finish after the HUD is gone (VA-N08).
-    LaunchedEffect(navActive) {
-        if (!navActive) tts.stop()
-    }
-    LaunchedEffect(nav.arrived, nav.reroute, nav.turn?.roadName, nav.turn?.distanceM) {
-        val turn = nav.turn
-        val msg = when {
-            nav.arrived -> "已到达目的地"
-            nav.reroute -> "偏航，正在重新规划路线"
-            turn != null -> "前方${turn.distanceM}米${maneuverText(turn.maneuver)}进入${turn.roadName}"
-            else -> null
-        }
-        if (msg != null) tts.speak(msg, cruise.ttsEnabled)
-    }
 
     Box(Modifier.fillMaxSize()) {
         if (navActive || demo) {
@@ -610,17 +605,6 @@ private fun MapChromeHost(
             )
         }
     }
-}
-
-private fun maneuverText(m: NavManeuver): String = when (m) {
-    NavManeuver.LEFT -> "左转"
-    NavManeuver.RIGHT -> "右转"
-    NavManeuver.UTURN -> "掉头"
-    NavManeuver.SLIGHT_LEFT -> "稍向左转"
-    NavManeuver.SLIGHT_RIGHT -> "稍向右转"
-    NavManeuver.ROUNDABOUT -> "进入环岛"
-    NavManeuver.ARRIVE -> "到达"
-    else -> "直行"
 }
 
 @Composable

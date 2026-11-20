@@ -36,10 +36,20 @@ import com.zouhu.speedlimit.domain.model.NavTrafficLight
 import com.zouhu.speedlimit.domain.model.NavTurn
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.domain.model.TrafficLightState
+import com.zouhu.speedlimit.data.tts.NavSpeaker
+import com.zouhu.speedlimit.data.tts.navVoiceMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Real navigation bridge (Phase 2). Implements the frontend [NavSource] contract on
@@ -118,6 +128,17 @@ class BaiduNavSource : NavSource {
     private var planHandler: Handler? = null
     private var captureRetry: Runnable? = null
 
+    /**
+     * Voice is driven by the nav source, not by Compose. `collectAsStateWithLifecycle`
+     * stops at ON_STOP, which used to silence instructions once the app was backgrounded
+     * or the phone locked (VA-F03).
+     */
+    private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var voiceJob: Job? = null
+
+    @Volatile
+    private var speaker: NavSpeaker? = null
+
     private var activity: Activity? = null
     private var lifecycleOwner: LifecycleOwner? = null
     private var lifecycleObserver: LifecycleEventObserver? = null
@@ -149,6 +170,32 @@ class BaiduNavSource : NavSource {
     private var heartbeat: Runnable? = null
     private var stopping = false
 
+    /**
+     * Attach the speech sink once per screen. [enabled] is evaluated per instruction so a
+     * settings change does not need to re-attach.
+     */
+    fun attachVoice(speaker: NavSpeaker, enabled: () -> Boolean) {
+        this.speaker = speaker
+        voiceJob?.cancel()
+        voiceJob = voiceScope.launch {
+            _state.map { navVoiceMessage(it) }
+                .distinctUntilChanged()
+                .collectLatest { msg ->
+                    if (msg == null) return@collectLatest
+                    // A new instruction supersedes the previous one; do not talk over it.
+                    runCatching { speaker.stop() }
+                    runCatching { speaker.speak(msg, enabled()) }
+                }
+        }
+    }
+
+    fun detachVoice() {
+        voiceJob?.cancel()
+        voiceJob = null
+        runCatching { speaker?.stop() }
+        speaker = null
+    }
+
     fun attach(a: Activity) {
         NavTrace.init(a.applicationContext)
         NavTrace.log("ATTACH", "activity=${a.javaClass.simpleName}")
@@ -173,6 +220,7 @@ class BaiduNavSource : NavSource {
         lifecycleObserver = null
         lifecycleOwner = null
         activity = null
+        detachVoice()
         cancelPlan("detach")
         stopHeartbeat()
         _guideView.value = null
@@ -794,6 +842,8 @@ class BaiduNavSource : NavSource {
             lastSpeed = Int.MIN_VALUE
             lastLimit = Int.MIN_VALUE
             _status.value = "导航已结束"
+            // Cut any instruction that is still playing; navigation is over.
+            mainHandler.post { runCatching { speaker?.stop() } }
         } finally {
             stopping = false
         }

@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * Navigation voice: phone talks directly to Xiaomi MiMo TTS (no gateway), as
  * requested. The key is injected at build time from gitignored local.properties.
  */
-class TtsPlayer(private val context: Context) {
+class TtsPlayer(private val context: Context) : NavSpeaker {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -39,7 +39,7 @@ class TtsPlayer(private val context: Context) {
     @Volatile
     private var generation = 0
 
-    suspend fun speak(text: String, enabled: Boolean) {
+    override suspend fun speak(text: String, enabled: Boolean) {
         if (!enabled || text.isBlank() || text == lastText) return
         val gen = generation
         val bytes = withContext(Dispatchers.IO) {
@@ -77,7 +77,7 @@ class TtsPlayer(private val context: Context) {
      * the player, and let the next session speak the same first instruction again.
      * Coroutine cancellation alone does not interrupt OkHttp's blocking execute().
      */
-    fun stop() {
+    override fun stop() {
         generation++
         val call = synchronized(callLock) {
             activeCall.also { activeCall = null }
