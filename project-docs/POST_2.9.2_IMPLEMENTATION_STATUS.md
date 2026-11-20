@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05 算路归属、N06 回调边界、N07 detach、N08 TTS 取消 | JVM `143/0/2`；`assembleDebug`/`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（MIUI 拒绝测试包） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05 算路归属、N06 回调边界、N07 detach、N08 TTS 取消 | JVM `143/0/2`；`assembleDebug`/`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（MIUI 拒绝测试包） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -191,7 +191,7 @@
   - 没有 instrumentation/真机覆盖 SUCCESS/TO_NAVI 乱序、旧 handler 迟到回调；
   - “取消旧请求不回调”要求 UI 由新请求的结果收尾，需真机确认不会停在“规划路线中…”。
 
-### 6.5 VA-N06 guide 回调的复合更新与线程边界
+### 6.5 VA-N06 guide 回调的复合更新与线程边界（`964ade6`）
 
 - `update {}` 改为 `MutableStateFlow.update`（CAS 循环），并发回调不再用“读旧值→写新值”覆盖彼此的字段。
 - `guideActive`、`guideManager`、`lastSpeed`、`lastLimit`、`currentRoad`、`remainLights` 加 `@Volatile`，SDK 线程读取可见。
@@ -199,14 +199,14 @@
 - `onDayNightChanged` 改为 `mainHandler.post` + 活性检查，`MapSceneController` 不再从 SDK 线程直接调用。
 - 未证明：无 JVM 覆盖（回调类型来自静态 SDK）；实际线程分布、是否曾发生字段丢失需要真机 `[CALLBACK]` 日志。
 
-### 6.6 VA-N07 宿主销毁后的 detach
+### 6.6 VA-N07 宿主销毁后的 detach（`964ade6`）
 
 - `ON_DESTROY` 从“只 stop”改为 `stop()` + `detach()`。
 - `detach()`：移除 lifecycle observer、清 `activity/lifecycleOwner`、`cancelPlan("detach")`、停心跳、清 `_guideView`、`_active=false`；若仍有 guide/manager 会先 `stop()`。
 - 保留进程级导航 init（`initStarted/naviInited`），避免下次导航重新初始化；SDK 的静态入口不因 Activity 销毁而重置。
 - 未证明：无 JVM 覆盖；Activity 重建、进程重建、后台返回需真机验证。
 
-### 6.7 VA-N08 TTS 停止语义与网络取消
+### 6.7 VA-N08 TTS 停止语义与网络取消（`964ade6`）
 
 - `TtsPlayer` 记录当前 `okhttp3.Call`；`stop()` 取消 Call、stop/release `MediaPlayer`、清 `lastText`；`release()` 复用 `stop()`。
 - 新增 `generation` 令牌：`speak()` 在 IO 返回后、写文件后、主线程播放前都校验；导航结束后旧响应不再播放。
@@ -222,9 +222,9 @@
 | VA-N03 | 停止链前序异常会跳过最终destroy | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | stop 保留 manager 句柄直到最终 onDestroy；onPause/onStop/onDestroy 分别 runCatching；removeNaviListener；空 manager 也执行共享场景恢复。静态 SDK 无法 JVM 单测，需真机异常注入。 |
 | VA-N04 | 旧延迟命令可作用于新导航场景 | B/P1 | 部分解决 | post-2.9.2 / 57452d5 | 600ms verify 现在检查 guideActive，避免作用到新会话；旧 pin/fullView 延迟任务和其他跨会话归属尚未完整处理，不标为全部解决。 |
 | VA-N05 | 算路和选路完成结果缺少请求归属 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / fb896af | `PlanRequestOwner` token + `removeRequestByHandler` + 700ms 补抓/queued plan 归属 + select 回调校验；3 条 JVM 测试。SDK 取消语义与乱序时序需真机。 |
-| VA-N06 | guide回调的状态复合更新与线程边界不完整 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / B4 | `StateFlow.update` 原子复合更新；关键字段 `@Volatile`；`guardedActive` 丢弃会话结束后的迟到回调；日夜改主线程。无 JVM 覆盖，线程分布需真机。 |
-| VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / B4 | `ON_DESTROY` 增加 `detach()`：移除 observer、清 activity/lifecycleOwner、取消在途算路、停心跳、清 guideView。保留进程级 init。需真机重建验证。 |
-| VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / B4 | TTS 记录 activeCall；`stop()` 取消 Call + stop/release player + 清 lastText；generation 阻止旧响应播放；`navActive=false` 触发 stop。无 JVM 覆盖。 |
+| VA-N06 | guide回调的状态复合更新与线程边界不完整 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | `StateFlow.update` 原子复合更新；关键字段 `@Volatile`；`guardedActive` 丢弃会话结束后的迟到回调；日夜改主线程。无 JVM 覆盖，线程分布需真机。 |
+| VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | `ON_DESTROY` 增加 `detach()`：移除 observer、清 activity/lifecycleOwner、取消在途算路、停心跳、清 guideView。保留进程级 init。需真机重建验证。 |
+| VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | TTS 记录 activeCall；`stop()` 取消 Call + stop/release player + 清 lastText；generation 阻止旧响应播放；`navActive=false` 触发 stop。无 JVM 覆盖。 |
 | VA-N09 | 导航仲裁状态未作为combine输入 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseViewModel 把 _navActive 纳入 combine；需静止/无新定位场景真机。 |
 | VA-M01 | 同一TextureMapView有两个销毁所有者 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 为 TextureMapView 增加一次性 destroy 标记；需 20 次预览/导航循环与 View 计数。 |
 | VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 尚未开始 | — |  |

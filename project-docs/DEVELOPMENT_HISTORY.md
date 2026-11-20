@@ -146,7 +146,7 @@
 | B2 | `5290ed6` | Provider 生命周期（P01–P03）、限速对象拆分（D01/D02）、启动意图（F01/F02） | 125 tests |
 | B3a | `a33f1e7` | Provider 生命周期测试接缝、失效源守卫、启动意图补测 | 132 tests |
 | B3b | `57452d5` | 区间端点配对（I02）、导航失败闭环（N01–N03）、N04 部分 | 134 tests |
-| B4 | `5021599`、`0f21dc6`、`fb896af`（进行中） | 文档一致性；C01 采集格式与 debug 记录器；F01/F02 instrumentation 测试（未执行）；N05 算路归属 | 143 tests（4 条 instrumentation 已编译未执行） |
+| B4 | `5021599`、`0f21dc6`、`fb896af`、`964ade6`（进行中） | 文档一致性；C01 采集格式与 debug 记录器；F01/F02 instrumentation 测试（未执行）；N05 算路归属；N06 回调边界；N07 detach；N08 TTS 取消 | 143 tests（4 条 instrumentation 已编译未执行） |
 
 - 详细状态、文件、测试、缺口以 `POST_2.9.2_IMPLEMENTATION_STATUS.md` 为准；本表只记批次演进。
 - **所有 B1–B3 项都没有真机/道路验收**，不得写成“已验证解决”。
