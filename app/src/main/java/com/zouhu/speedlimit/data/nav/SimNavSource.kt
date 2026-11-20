@@ -84,6 +84,7 @@ class SimNavSource : NavSource {
                 trafficLight = NavTrafficLight(
                     if (t < 32) TrafficLightState.RED else TrafficLightState.GREEN,
                     (if (t < 32) 32 - t else 40 - t).roundToInt(),
+                    receivedAtMs = System.currentTimeMillis(),
                 ),
                 eta = eta, route = route,
             )

@@ -41,7 +41,6 @@ class TtsPlayer(private val context: Context) {
 
     suspend fun speak(text: String, enabled: Boolean) {
         if (!enabled || text.isBlank() || text == lastText) return
-        lastText = text
         val gen = generation
         val bytes = withContext(Dispatchers.IO) {
             if (gen != generation) return@withContext null
@@ -55,14 +54,21 @@ class TtsPlayer(private val context: Context) {
         withContext(Dispatchers.IO) { runCatching { file.writeBytes(bytes) } }
         withContext(Dispatchers.Main) {
             if (gen != generation) return@withContext
-            runCatching {
+            val played = runCatching {
                 player?.release()
                 player = MediaPlayer().apply {
                     setDataSource(file.absolutePath)
                     prepare()
                     start()
                 }
-            }.onFailure { Log.w(TAG, "tts playback failed: ${it.message}") }
+                true
+            }.getOrElse {
+                Log.w(TAG, "tts playback failed: ${it.message}")
+                false
+            }
+            // Only a played instruction is deduped. A failed request must stay
+            // retryable; recording it up-front swallowed every later attempt (VA-F11).
+            if (played) lastText = text
         }
     }
 

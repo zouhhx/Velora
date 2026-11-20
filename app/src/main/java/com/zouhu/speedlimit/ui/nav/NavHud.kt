@@ -48,6 +48,8 @@ import com.zouhu.speedlimit.domain.model.NavLane
 import com.zouhu.speedlimit.domain.model.NavManeuver
 import com.zouhu.speedlimit.domain.model.NavTurn
 import com.zouhu.speedlimit.domain.model.NavUiState
+import com.zouhu.speedlimit.domain.engine.TrafficLightResolver
+import com.zouhu.speedlimit.domain.model.NavTrafficLight
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.domain.model.TrafficLightPhase
 import com.zouhu.speedlimit.ui.component.CameraCapsule
@@ -531,17 +533,8 @@ fun NavHud(
                 limit = nav.camera?.limit,
                 compact = true,
             )
-            val tl = nav.trafficLight
             TrafficLightCapsule(
-                info = if (tl != null) {
-                    TrafficLightInfo(
-                        distanceM = 100.0,
-                        timestampMs = System.currentTimeMillis(),
-                        phases = listOf(
-                            TrafficLightPhase(tl.state, tl.countdownSec ?: 10_000, (tl.countdownSec ?: 60) + 1),
-                        ),
-                    )
-                } else null,
+                info = navTrafficLightInfo(nav.trafficLight),
                 compact = true,
             )
         }
@@ -569,4 +562,27 @@ fun NavHud(
             EtaStrip(nav.eta, nav.fullView, onToggleFullView, onExit)
         }
     }
+}
+
+/**
+ * Navi light -> shared capsule model.
+ *
+ * The timestamp must come from the reading, not from composition: keying the capsule on
+ * a fresh `now` restarts the countdown whenever an unrelated HUD field changes (VA-L03).
+ * `distanceM` is only the capsule's range gate here, not a displayed distance.
+ */
+internal fun navTrafficLightInfo(tl: NavTrafficLight?): TrafficLightInfo? {
+    if (tl == null) return null
+    val countdown = tl.countdownSec
+    return TrafficLightInfo(
+        distanceM = 0.0,
+        timestampMs = tl.receivedAtMs,
+        phases = listOf(
+            TrafficLightPhase(
+                tl.state,
+                countdown ?: TrafficLightResolver.UNKNOWN_COUNTDOWN,
+                (countdown ?: 60) + 1,
+            ),
+        ),
+    )
 }

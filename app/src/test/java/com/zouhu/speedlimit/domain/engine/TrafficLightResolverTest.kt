@@ -118,4 +118,16 @@ class TrafficLightResolverTest {
         assertEquals(TrafficLightState.FLASHING_YELLOW, TrafficLightState.fromLampStatus(24))
         assertEquals(TrafficLightState.UNKNOWN, TrafficLightState.fromLampStatus(99))
     }
+
+    @Test
+    fun `missing timestamp hides the light instead of anchoring to now`() {
+        val noStamp = info.copy(timestampMs = 0L)
+        assertNull(TrafficLightResolver.resolve(noStamp, 1_000_000L))
+    }
+
+    @Test
+    fun `far future timestamp is treated as unreliable`() {
+        val future = info.copy(timestampMs = 1_000_000L + 10 * 60_000L)
+        assertNull(TrafficLightResolver.resolve(future, 1_000_000L))
+    }
 }

@@ -26,6 +26,8 @@ data class NavLane(
 data class NavTrafficLight(
     val state: TrafficLightState,
     val countdownSec: Int?,
+    /** When this reading arrived. The HUD anchors the countdown to it, not to each recomposition (VA-L03). */
+    val receivedAtMs: Long = 0L,
 )
 
 data class NavCamera(

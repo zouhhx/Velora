@@ -274,7 +274,10 @@ class LampDynamicClient(
             val tsMs = when {
                 tsSec > 10_000_000_000L -> tsSec          // already milliseconds
                 tsSec > 0L -> tsSec * 1000L               // Baidu docs: seconds
-                else -> System.currentTimeMillis()
+                // VA-L02: a missing stamp must not be replaced by the phone clock.
+                // 0 means "age unknown"; the resolver hides it instead of presenting
+                // a stale countdown as freshly generated data.
+                else -> 0L
             }
             return DynamicResponse(tsMs, directions)
         }

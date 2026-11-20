@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.ui.nav
 
 import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -91,6 +92,9 @@ fun NavSearchScreen(
     var selected by remember { mutableStateOf<SearchPlace?>(null) }
     var searchSeq by remember { mutableStateOf(0) }
     val disposed = remember { AtomicBoolean(false) }
+    // System back belongs to the search layer while it is open; otherwise it collapses
+    // the map underneath and leaves the preview visible (VA-F09).
+    BackHandler { onBack() }
     val history = remember { SearchHistoryStore(context) }
     val searchHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var recent by remember { mutableStateOf(history.load()) }

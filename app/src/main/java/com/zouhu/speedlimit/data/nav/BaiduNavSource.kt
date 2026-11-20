@@ -968,6 +968,7 @@ class BaiduNavSource : NavSource {
                     trafficLight = NavTrafficLight(
                         color(detail.color),
                         detail.countdownTime.takeIf { c -> c > 0 },
+                        receivedAtMs = System.currentTimeMillis(),
                     ),
                     navState = if (it.arrived || it.reroute) it.navState else NavState.LIGHT,
                 )
