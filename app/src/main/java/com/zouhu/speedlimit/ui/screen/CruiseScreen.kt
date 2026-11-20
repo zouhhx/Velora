@@ -544,6 +544,11 @@ private fun MapChromeHost(
     }
     LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
     DisposableEffect(Unit) { onDispose { tts.release() } }
+    // Navigation end must also cancel an in-flight TTS request and stop playback;
+    // otherwise the last instruction can finish after the HUD is gone (VA-N08).
+    LaunchedEffect(navActive) {
+        if (!navActive) tts.stop()
+    }
     LaunchedEffect(nav.arrived, nav.reroute, nav.turn?.roadName, nav.turn?.distanceM) {
         val turn = nav.turn
         val msg = when {

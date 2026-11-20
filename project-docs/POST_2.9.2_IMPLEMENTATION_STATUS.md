@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`） | 文档一致性、C01 采集格式与 debug 记录器、F01/F02 instrumentation 测试、N05 算路归属 | JVM `143/0/2`；`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（设备 USB 安装受限） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05 算路归属、N06 回调边界、N07 detach、N08 TTS 取消 | JVM `143/0/2`；`assembleDebug`/`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（MIUI 拒绝测试包） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -164,10 +164,14 @@
   3. 等待期间开启演示 → 不启动；
   4. 已消费的 token 不会二次启动。
 - 构建：`assembleDebugAndroidTest` 成功，测试 APK 已生成。
-- **执行结果：未执行成功。** 已连接真机 `M2012K11AC / Android 13`，安装返回
-  `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`（MIUI 未开启“USB 安装”）。
+- **执行结果：仍未执行成功。**
+  - 2026-11-20 09:24：用户解除 MIUI 限制后，主 APK 可 `adb install` 成功，但测试 APK 仍返回
+    `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`。
+  - 已尝试仍失败的三种方式：`-Pandroid.injected.testOnly=false` 重建、改用中性
+    `testApplicationId`、`adb push` + `pm install`。后者同样被 MIUI 拒绝；中性包名已还原。
+  - 结论：当前这台 MIUI 设备**拒绝安装 instrumentation 测试包**（普通 APK 不受影响）。
   因此 F01/F02 **仍不能写成已验证**，也没有任何“测试通过”的记录。
-- 解除条件：手机开发者选项开启“USB 安装 / USB 调试（安全设置）”后执行
+- 解除条件：换一台允许安装测试包的设备/模拟器，或在 MIUI 侧放行测试包后执行
   `gradlew connectedDebugAndroidTest`；届时把真实结果补进本节。
 - 说明：这 4 条测试依赖 Compose `LaunchedEffect` 的取消语义，JVM 单测无法等价覆盖；在设备执行前，不把 `NavStartGate` 的 4 条旧单测当作 UI 验收。
 
@@ -187,6 +191,28 @@
   - 没有 instrumentation/真机覆盖 SUCCESS/TO_NAVI 乱序、旧 handler 迟到回调；
   - “取消旧请求不回调”要求 UI 由新请求的结果收尾，需真机确认不会停在“规划路线中…”。
 
+### 6.5 VA-N06 guide 回调的复合更新与线程边界
+
+- `update {}` 改为 `MutableStateFlow.update`（CAS 循环），并发回调不再用“读旧值→写新值”覆盖彼此的字段。
+- `guideActive`、`guideManager`、`lastSpeed`、`lastLimit`、`currentRoad`、`remainLights` 加 `@Volatile`，SDK 线程读取可见。
+- 新增 `guardedActive`：会话结束后（`!guideActive && guideManager == null`）丢弃迟到回调，避免 lane/灯/speed 把 `stop()` 刚清空的状态重新点亮；启动阶段 manager 已存在，回调仍放行。
+- `onDayNightChanged` 改为 `mainHandler.post` + 活性检查，`MapSceneController` 不再从 SDK 线程直接调用。
+- 未证明：无 JVM 覆盖（回调类型来自静态 SDK）；实际线程分布、是否曾发生字段丢失需要真机 `[CALLBACK]` 日志。
+
+### 6.6 VA-N07 宿主销毁后的 detach
+
+- `ON_DESTROY` 从“只 stop”改为 `stop()` + `detach()`。
+- `detach()`：移除 lifecycle observer、清 `activity/lifecycleOwner`、`cancelPlan("detach")`、停心跳、清 `_guideView`、`_active=false`；若仍有 guide/manager 会先 `stop()`。
+- 保留进程级导航 init（`initStarted/naviInited`），避免下次导航重新初始化；SDK 的静态入口不因 Activity 销毁而重置。
+- 未证明：无 JVM 覆盖；Activity 重建、进程重建、后台返回需真机验证。
+
+### 6.7 VA-N08 TTS 停止语义与网络取消
+
+- `TtsPlayer` 记录当前 `okhttp3.Call`；`stop()` 取消 Call、stop/release `MediaPlayer`、清 `lastText`；`release()` 复用 `stop()`。
+- 新增 `generation` 令牌：`speak()` 在 IO 返回后、写文件后、主线程播放前都校验；导航结束后旧响应不再播放。
+- `CruiseScreen` 在 `navActive=false` 时调用 `tts.stop()`，把“导航结束”与音频终止绑定。
+- 未证明：无 JVM 覆盖（MediaPlayer/真实网络）；锁屏、后台、快速进出导航的听感需真机。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -196,9 +222,9 @@
 | VA-N03 | 停止链前序异常会跳过最终destroy | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | stop 保留 manager 句柄直到最终 onDestroy；onPause/onStop/onDestroy 分别 runCatching；removeNaviListener；空 manager 也执行共享场景恢复。静态 SDK 无法 JVM 单测，需真机异常注入。 |
 | VA-N04 | 旧延迟命令可作用于新导航场景 | B/P1 | 部分解决 | post-2.9.2 / 57452d5 | 600ms verify 现在检查 guideActive，避免作用到新会话；旧 pin/fullView 延迟任务和其他跨会话归属尚未完整处理，不标为全部解决。 |
 | VA-N05 | 算路和选路完成结果缺少请求归属 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / fb896af | `PlanRequestOwner` token + `removeRequestByHandler` + 700ms 补抓/queued plan 归属 + select 回调校验；3 条 JVM 测试。SDK 取消语义与乱序时序需真机。 |
-| VA-N06 | guide回调的状态复合更新与线程边界不完整 | B/P1 | 尚未开始 | — |  |
-| VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 尚未开始 | — |  |
-| VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 尚未开始 | — |  |
+| VA-N06 | guide回调的状态复合更新与线程边界不完整 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / B4 | `StateFlow.update` 原子复合更新；关键字段 `@Volatile`；`guardedActive` 丢弃会话结束后的迟到回调；日夜改主线程。无 JVM 覆盖，线程分布需真机。 |
+| VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / B4 | `ON_DESTROY` 增加 `detach()`：移除 observer、清 activity/lifecycleOwner、取消在途算路、停心跳、清 guideView。保留进程级 init。需真机重建验证。 |
+| VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / B4 | TTS 记录 activeCall；`stop()` 取消 Call + stop/release player + 清 lastText；generation 阻止旧响应播放；`navActive=false` 触发 stop。无 JVM 覆盖。 |
 | VA-N09 | 导航仲裁状态未作为combine输入 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseViewModel 把 _navActive 纳入 combine；需静止/无新定位场景真机。 |
 | VA-M01 | 同一TextureMapView有两个销毁所有者 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 为 TextureMapView 增加一次性 destroy 标记；需 20 次预览/导航循环与 View 计数。 |
 | VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 尚未开始 | — |  |
@@ -237,7 +263,7 @@
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 尚未开始 | — |  |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 尚未开始 | — |  |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条、`PlanRequestOwnerTest` 3 条（累计 **143/0/2**）和 4 条 instrumentation（已编译、未执行）。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条、`PlanRequestOwnerTest` 3 条（累计 **143/0/2**）和 4 条 instrumentation（已编译、未执行）；N06–N08 无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 尚未开始 | — |  |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
@@ -254,7 +280,7 @@
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
 - **进行中**：VA-C01（采集器/格式/分析脚本已就绪，等待真实 `camera-trace.jsonl`；过滤未实现）。
-- **下一批候选**：VA-I03（缺速度产品口径）、VA-P04/P05（Provider 生命周期与连接代际）、VA-N06–N08（回调线程、宿主 detach、TTS 网络取消）、VA-M02/M03/S01（双地图兼容、预览路线、搜索异步出口）。
+- **下一批候选**：VA-P04/P05（Provider 生命周期与连接代际）、VA-M02/M03/S01（双地图兼容、预览路线、搜索异步出口）；VA-I03 等待产品口径。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
 - **等待产品决策**：VA-I03、VA-O04。
 - **暂缓/已接受**：VA-O03。
@@ -265,7 +291,7 @@
 - B3 未新增 VA 编号。
 - B4 未新增 VA 编号；新增两项工程事实：
   - debug 构建会写 `diag/camera-trace.jsonl`（C01），文件可经诊断页分享；
-  - `androidTest` 基建已建立（Compose UI test + AndroidJUnitRunner），但当前测试机 `M2012K11AC` 因 MIUI USB 安装限制无法安装测试包。
+  - `androidTest` 基建已建立（Compose UI test + AndroidJUnitRunner），但当前测试机 `M2012K11AC` 拒绝安装 instrumentation 测试包（普通 APK 可装）；`testOnly=false`、中性包名、`pm install` 均失败。
 - 实现备注：
   - `intervalSpeedLimit` 仍按最近的区间起/终点相机取值，缺少真正 section ID；跨 link/多区间需路测。
   - `VA-N04` 仅补了 600ms verify 的 `guideActive` 守卫；旧 pin/fullView 延迟任务未做完整归属治理。

@@ -39,6 +39,7 @@ import com.zouhu.speedlimit.domain.model.TrafficLightState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Real navigation bridge (Phase 2). Implements the frontend [NavSource] contract on
@@ -121,6 +122,7 @@ class BaiduNavSource : NavSource {
     private var lifecycleOwner: LifecycleOwner? = null
     private var lifecycleObserver: LifecycleEventObserver? = null
 
+    @Volatile
     private var guideManager: IBNRouteGuideManager? = null
     private var naviInited = false
     private var initStarted = false
@@ -128,12 +130,21 @@ class BaiduNavSource : NavSource {
     private var pendingPlanResult: ((Boolean) -> Unit)? = null
     private var routePaths: List<List<NavPoint>> = emptyList()
     private var routeReady = false
+
+    // SDK callbacks arrive on their own threads; these flags/fields are read there.
+    @Volatile
     private var guideActive = false
+    @Volatile
     private var guideStarted = false
+    @Volatile
     private var guideResumed = false
+    @Volatile
     private var currentRoad: String = ""
+    @Volatile
     private var remainLights: Int = 0
+    @Volatile
     private var lastSpeed = Int.MIN_VALUE
+    @Volatile
     private var lastLimit = Int.MIN_VALUE
     private var heartbeat: Runnable? = null
     private var stopping = false
@@ -146,6 +157,26 @@ class BaiduNavSource : NavSource {
             (a as? LifecycleOwner)?.let { observeLifecycle(it) }
         }
         ensureInit(a)
+    }
+
+    /**
+     * Drop every host-owned reference (VA-N07). ON_DESTROY used to call stop() only, so
+     * the observer, the Activity and any queued plan stayed reachable from this
+     * process-scoped source. The navi SDK init itself is process-level and is kept.
+     */
+    fun detach() {
+        NavTrace.log("DETACH", "activity=${activity?.javaClass?.simpleName}")
+        if (guideActive || guideManager != null) stop()
+        lifecycleObserver?.let { observer ->
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+        }
+        lifecycleObserver = null
+        lifecycleOwner = null
+        activity = null
+        cancelPlan("detach")
+        stopHeartbeat()
+        _guideView.value = null
+        _active.value = false
     }
 
     private fun observeLifecycle(owner: LifecycleOwner) {
@@ -168,7 +199,10 @@ class BaiduNavSource : NavSource {
                         guideResumed = true
                     }
                 }
-                Lifecycle.Event.ON_DESTROY -> stop()
+                Lifecycle.Event.ON_DESTROY -> {
+                    stop()
+                    detach()
+                }
                 else -> Unit
             }
         }
@@ -748,7 +782,14 @@ class BaiduNavSource : NavSource {
         }
     }
 
-    private fun update(f: (NavUiState) -> NavUiState) { _state.value = f(_state.value) }
+    /**
+     * Atomic compound update. Several SDK callbacks can arrive concurrently; a plain
+     * `_state.value = f(_state.value)` would lose whichever field the other thread wrote
+     * between the read and the write (VA-N06).
+     */
+    private fun update(f: (NavUiState) -> NavUiState) {
+        _state.update(f)
+    }
 
     /**
      * The SDK invokes these callbacks on its own threads, and anything thrown there is
@@ -765,9 +806,25 @@ class BaiduNavSource : NavSource {
         }
     }
 
+    /**
+     * A stopped guide can still deliver callbacks. Without this gate a late lane/light
+     * event repopulates the state that stop() just cleared, which looks like "导航结束
+     * 后 HUD 又亮了一下" and can bleed into the next session (VA-N06).
+     */
+    private fun guardedActive(what: String, block: () -> Unit) {
+        // During startGuide the manager exists slightly before guideActive flips true;
+        // those first callbacks are legitimate. After stop the manager is null and the
+        // session is over, so late callbacks must not repopulate the cleared state.
+        if (!guideActive && guideManager == null) {
+            NavTrace.log("CALLBACK", "drop $what session=ended")
+            return
+        }
+        guarded(what, block)
+    }
+
     private val naviListener = object : IBNaviListener() {
-        override fun onGuideInfoUpdate(info: BNaviInfo?, panel: GuidePanelMessage?) = guarded("onGuideInfoUpdate") {
-            if (info == null) return@guarded
+        override fun onGuideInfoUpdate(info: BNaviInfo?, panel: GuidePanelMessage?) = guardedActive("onGuideInfoUpdate") {
+            if (info == null) return@guardedActive
             val nextManeuver = maneuver(info.turnIconName)
             val nextRoad = info.roadName ?: currentRoad
             update {
@@ -785,16 +842,16 @@ class BaiduNavSource : NavSource {
             }
         }
 
-        override fun onRoadNameUpdate(name: String?) = guarded("onRoadNameUpdate") {
+        override fun onRoadNameUpdate(name: String?) = guardedActive("onRoadNameUpdate") {
             currentRoad = name ?: ""
         }
 
-        override fun onRemainInfoUpdate(remainDistance: Int, remainTime: Int) = guarded("onRemainInfoUpdate") {
+        override fun onRemainInfoUpdate(remainDistance: Int, remainTime: Int) = guardedActive("onRemainInfoUpdate") {
             update { it.copy(eta = NavEta(remainTime, remainDistance, System.currentTimeMillis() + remainTime * 1000L)) }
         }
 
         override fun onLaneInfoUpdate(action: IBNaviListener.Action?, items: MutableList<BNavLineItem>?) =
-            guarded("onLaneInfoUpdate") {
+            guardedActive("onLaneInfoUpdate") {
                 val names = items.orEmpty().map { it.resName }
                 // Raw resource names are the only way to tell "SDK recommends these
                 // lanes" from "our heuristic guessed": the payload has no structured
@@ -811,14 +868,14 @@ class BaiduNavSource : NavSource {
                 update { it.copy(lanes = lanes, navState = if (lanes.isNotEmpty()) NavState.INTERSECTION else it.navState) }
             }
 
-        override fun onSpeedUpdate(speed: Int, speedLimit: Int) = guarded("onSpeedUpdate") {
-            if (speed == lastSpeed && speedLimit == lastLimit) return@guarded
+        override fun onSpeedUpdate(speed: Int, speedLimit: Int) = guardedActive("onSpeedUpdate") {
+            if (speed == lastSpeed && speedLimit == lastLimit) return@guardedActive
             lastSpeed = speed
             lastLimit = speedLimit
             update { it.copy(speedKmh = NavSentinels.speed(speed) ?: 0, speedLimit = NavSentinels.limit(speedLimit)) }
         }
 
-        override fun onCameraInfoChanged(list: MutableList<BNCameraInfo>?) = guarded("onCameraInfoChanged") {
+        override fun onCameraInfoChanged(list: MutableList<BNCameraInfo>?) = guardedActive("onCameraInfoChanged") {
             val c = list.orEmpty().firstOrNull()
             update {
                 it.copy(
@@ -830,26 +887,26 @@ class BaiduNavSource : NavSource {
             }
         }
 
-        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) = guarded("onRemainLightsUpdate") {
+        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) = guardedActive("onRemainLightsUpdate") {
             this@BaiduNavSource.remainLights = remainLights
         }
 
-        override fun onArriveDestination() = guarded("onArriveDestination") {
+        override fun onArriveDestination() = guardedActive("onArriveDestination") {
             NavTrace.log("NAVI", "onArriveDestination")
             update { it.copy(arrived = true, navState = NavState.ARRIVED, turn = null, lanes = emptyList()) }
         }
 
-        override fun onStartYawing(reason: String?) = guarded("onStartYawing") {
+        override fun onStartYawing(reason: String?) = guardedActive("onStartYawing") {
             NavTrace.log("NAVI", "onStartYawing reason=$reason")
             update { it.copy(reroute = true, navState = NavState.REROUTE) }
         }
 
-        override fun onYawingSuccess() = guarded("onYawingSuccess") {
+        override fun onYawingSuccess() = guardedActive("onYawingSuccess") {
             NavTrace.log("NAVI", "onYawingSuccess")
             update { it.copy(reroute = false) }
         }
 
-        override fun onNaviGuideEnd() = guarded("onNaviGuideEnd") {
+        override fun onNaviGuideEnd() = guardedActive("onNaviGuideEnd") {
             NavTrace.log("NAVI", "onNaviGuideEnd")
             // This is the SDK ending guidance on its own (arrival, internal quit, ...).
             // Setting active=false alone left the guide alive and the map engine parked
@@ -858,17 +915,23 @@ class BaiduNavSource : NavSource {
             stop()
         }
 
-        override fun onDayNightChanged(mode: IBNaviListener.DayNightMode?) = guarded("onDayNightChanged") {
+        override fun onDayNightChanged(mode: IBNaviListener.DayNightMode?) = guardedActive("onDayNightChanged") {
             // The SDK re-decides day/night by wall-clock time. Treat every change as a
             // hint to re-assert the user's choice and log it, instead of silently
             // letting the map flip under the driver.
             NavTrace.log("SCENE", "onDayNightChanged sdk=$mode user=$dayNightMode")
-            activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
+            // The SDK may call this on a non-main thread; the scene controller is not
+            // thread-safe. Apply the user's choice on the main thread and only while
+            // this guide is still the active one.
+            mainHandler.post {
+                if (!guideActive) return@post
+                activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
+            }
         }
     }
 
     private val trafficLightListener = object : IBNRouteGuideManager.TrafficLightListener {
-        override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) = guarded("onTrafficLightUpdate") {
+        override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) = guardedActive("onTrafficLightUpdate") {
             val detail = lights.orEmpty().firstOrNull()?.detailList?.firstOrNull { it.isMainFlow }
                 ?: lights.orEmpty().firstOrNull()?.detailList?.firstOrNull()
             // Delivery evidence: whether the navi listener actually ships per-light state.
@@ -881,7 +944,7 @@ class BaiduNavSource : NavSource {
             )
             if (detail == null) {
                 update { it.copy(trafficLight = null) }
-                return@guarded
+                return@guardedActive
             }
             update {
                 it.copy(
