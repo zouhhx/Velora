@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08 | JVM `154/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28 | JVM `137/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -352,6 +352,40 @@
 - 不改变 SDK 相机所有权；若 SDK 本身覆盖 App 写入，仍需真机确认。
 - 未证明：无 JVM/Compose 测试；需真机在 1.2s 内点总览观察。
 
+### 6.21 VA-I03 区间缺速度时隐藏平均（`7419b76`，Q-24）
+
+- `IntervalSnapshot` 增加 `validSpeedS` 与 `speedCoverage`；`IntervalEngine.advance` 增加 `hasSpeed` 参数，缺速度时不计里程、不计有效时间，但仍计 elapsed。
+- `IntervalEngine.hasReliableAverage()`：`INSIDE && elapsed>0 && coverage >= 70%`；`CruiseUiState.intervalAvgVisible` 控制平均圆盘显隐，区间状态/剩余距离不受影响。
+- `BaiduCruiseProvider` 传入 `gps.hasSpeed`；`IntervalTracker` 两个累计分支同步维护 `validSpeedS`。
+- 测试：`IntervalEngineTest` +2（缺速度不计有效时间、覆盖率阈值）。
+- 未证明：70% 阈值是产品口径的实现默认值，需真实区间路测校准；无真机 UI 验证。
+
+### 6.22 VA-E03 旧 directAk 的重置入口（`7419b76`，Q-25）
+
+- 保留已保存 AK，不自动清空；`SettingsRepository.resetDirectAk()` 删除 noBackup 的 `direct_ak`，回退 `BuildConfig.HORIZON_AK`。
+- 设置 → 关于 增加“重置巡航 AK 为内置”，带确认对话框；`CruiseViewModel.resetDirectAk()` 下发。
+- 未证明：无 UI 自动化；需真机确认重置后 AppGraph 重新切 Provider、数据恢复。
+
+### 6.23 VA-E01 退役网关清理（`7419b76`，Q-26，部分解决）
+
+- 删除 `GatewayApi`、`GatewayDtos`、`RemoteProvider` 及 22 条网关测试。
+- 保留 `GatewaySettingsMigration`（旧 `ak`/mode 迁移）与兼容设置字段；无 AK 占位改为 `NoOpProvider`。
+- 测试数量由 154 降为 137，减少的是退役路径覆盖，不是高风险链路。
+- 仍保留：`AppSettings.gatewayUrl/gatewayToken/providerMode` 与迁移测试，属于升级兼容，不再有活动实现。
+
+### 6.24 NEW-01 导航播报节点（`7419b76`，Q-27）
+
+- `NavVoiceCue` 用 `key = turn|maneuver|road|node` 去重；节点 1000/500/300/100/50m；>1000m 不播距离；到达/偏航仍即时。
+- `BaiduNavSource` 改为 `map(::navVoiceCue).distinctUntilChanged()`，同一路口同节点只播一次。
+- 测试：`NavVoiceTextTest` 更新为 7 条（节点、节点内距离变化不重复、远距离静默、到达/偏航、转向词）。
+- 未证明：真机听感、前后节点衔接、与 SDK 回调频率的关系。
+
+### 6.25 VA-G02 缺精度不得判 GOOD（`7419b76`，Q-28）
+
+- `LocationQuality.tierOf()`：`accuracyOf` 为 null 直接 APPROXIMATE；删除“非 NETWORK 默认 30m”假设；`canShowSpeed` 的 fallback 改为必须存在 accuracy。
+- 测试：`LocationQualityTest` +1（缺精度：可显示地图、不可喂道路数据、不可显示速度）。
+- 仍缺：缺航向（bearing）仍上传 0°，未纳入本次决策；目标机缺字段频率未统计。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -381,14 +415,14 @@
 | VA-C01 | HTTP附近摄像头被解释成前方摄像头 | A/P0 | 暂缓处理 | post-2.9.2 / 0f21dc6 | 采集格式 v1 + debug-only `camera-trace.jsonl` + 离线分析脚本已交付；**前向过滤未实现**。用户 2026-11-20 决定暂缓路测，恢复后按格式 §4 采集即可。 |
 | VA-I01 | 正常HTTP刷新覆盖整段区间累计 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, a33f1e7 | HTTP 刷新按端点身份保留区间累计；startCruise 清空上一行程。B3 新增生命周期测试覆盖迟到响应、restart、短时保持和显式失效。仍缺真实跨 30s 刷新路测。 |
 | VA-I02 | 起终点未配对且跨link长度公式错误 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | 起终点按“最近起点 + 其后最近终点”配对；同 link 用 offset 差，跨 link 用 end.distance - start.distance 线性近似，删除错误的距离求和。新增 2 条测试。弯路/多区间/真实端点语义仍需路测。 |
-| VA-I03 | 区间积分把缺速度/缺测时段当成可计算观测 | A/P0 | 等待产品决策 | — | 需先定缺速度/缺测时段的平均速度策略。 |
+| VA-I03 | 区间积分把缺速度/缺测时段当成可计算观测 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-24：记录 validSpeedS；覆盖率<70% 隐藏平均，缺测不计里程/有效时间。+2 测试。阈值需路测校准。 |
 | VA-I04 | NONE配合区间终点被显示为0m后进入区间 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b, 5290ed6, 57452d5 | 区间文案由 phase 驱动；phase=NONE 不再显示“进入区间 0m”。B3 区间字段拆分后图标/文案一致性仍需真机。 |
 | VA-I05 | 最近普通摄像头可隐藏活动区间 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, 5290ed6, 57452d5 | 活动区间不再依赖最近摄像头类型；平均判定改用 intervalSpeedLimit。B3 起跨 link 长度改为距离差。仍需真机视觉与路测。 |
 | VA-L01 | 灯候选和缓存不足以证明属于眼前路口 | D/P0 | 尚未开始 | — | 先取证：需 static/dynamic 原始候选、路口视频与 link/方向。 |
 | VA-L02 | 缺失或不一致时间戳使巡航灯无法可靠判龄 | B/P1 | 部分解决 | post-2.9.2 / 98947fd | 缺失/远未来时间戳不再用本地 now 兜底，Resolve 直接隐藏；+2 测试。不同方向各自 timestamp 仍取首条，需原始响应。 |
 | VA-L03 | 导航灯在HUD重组时重建时间锚点与固定距离 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavTrafficLight.receivedAtMs` 作为稳定锚点；HUD 不再每次重组取 now，距离改为 0 门控值；+3 测试。真实灯交付/视觉需真机。 |
 | VA-G01 | 位置GOOD与道路匹配置信度之间缺少第二道校验 | D/P0 | 尚未开始 | — | 先取证：需原始 path/link/probability/dir/elevated 与真实道路。 |
-| VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 尚未开始 | — |  |
+| VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-28：缺 accuracy 一律 APPROXIMATE；删除 30m 默认。+1 测试。缺 bearing 未处理。 |
 | VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
 | VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试。**设备拒绝启动测试 Activity，未执行**；按用户 2026-11-20 决定暂缓，代码保留、不做未验证结论。 |
 | VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，按用户 2026-11-20 决定暂缓。 |
@@ -401,9 +435,9 @@
 | VA-F09 | 搜索页内返回与系统返回处理不同层级 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavSearchScreen` 增加 `BackHandler`，系统返回先关搜索/清预览路线。无 UI 测试。 |
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
-| VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 尚未开始 | — |  |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条、`PlanRequestOwnerTest` 3 条、`MergedBaiduProviderCloseTest` 1 条、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3 条、`NavVoiceTextTest` 5 条（累计 **154/0/2**）和 4 条 instrumentation（已编译、未执行）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
-| VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 尚未开始 | — |  |
+| VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 部分解决 | post-2.9.2 / 7419b76 | Q-26：删除网关实现与 22 条测试；保留迁移与兼容字段；NoOpProvider 占位。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除，累计 **137/0/2**和 4 条 instrumentation（已编译、未执行）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-25：保留旧 AK；设置→关于新增重置入口（确认框），删除 noBackup 键回退 BuildConfig。需真机确认切源。 |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 暂缓处理 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 暂缓处理 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
 | VA-O03 | 导航显示开关与默认比例尺未达到用户预期 | C/P2 | 暂缓处理 | — | 部分结果用户已接受；当前不作为数据链首批。 |
@@ -419,9 +453,9 @@
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
 - **暂缓（设备/道路）**：VA-C01（采集器已交付）、VA-F01/F02（测试已编译、设备拒绝启动测试 Activity）、VA-M02（证据日志已加）、VA-O01/O02。
-- **下一批候选**：VA-G01/G02/G03（定位/绑路，需原始数据）、VA-F04/F10（偏航/生命周期，需 SDK/真机证据）、VA-L01（需原始灯数据）；VA-E01/E03、VA-I03/O04、NEW-01 等待产品/迁移决策。VA-I03/O04 等待产品口径；C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
+- **下一批候选**：VA-G01/G03（定位/绑路，需原始数据）、VA-F04/F10（偏航/生命周期，需 SDK/真机证据）、VA-L01（需原始灯数据）；VA-O04 等待产品口径。C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
-- **等待产品决策**：VA-I03、VA-O04。
+- **等待产品决策**：VA-O04。
 - **暂缓/已接受**：VA-O03（用户接受现状）；其余见上一条。
 - **已撤回**：VA-R01–R07。
 
@@ -455,25 +489,24 @@
 |---|---|---|---|---|
 | VA-L01 灯候选/路口身份 | 代码只能证明候选选择逻辑；缺 static/dynamic 原始 link、每方向 timestamp、路口视频 | 高（错路口灯会误导通行），但无原始数据时任何“归属规则”都是猜 | 原始灯响应 + 路口录像 + link/方向 | 暂缓（数据） |
 | VA-G01 绑路置信度 | 代码确认 confidence 未参与展示门控；缺 path/link/probability/dir/elevated 与真实道路 | 高（主辅路/匝道误绑），阈值无依据 | 原始匹配回包 + 道路对照 | 暂缓（数据） |
-| VA-G02 缺航向/精度 | 代码确认 `hasBearing=false` 仍上传 0、非 NETWORK 缺精度默认 30m；缺目标机缺字段频率与百度对 0° 的语义 | 中高；贸然禁用会丢数据，贸然放行会错绑 | 目标机统计 + 百度请求语义 | 暂缓（证据） |
 | VA-G03 旧点新时间 | 代码确认 `sendLoc` 用 now 覆盖 loc.ts；缺采样/上传/回包/展示四时间对照 | 中高；改时间语义可能影响 horizon 会话保活 | 原始时间戳日志 | 暂缓（证据） |
 | VA-F04 偏航几何 | 代码确认 `onYawingSuccess` 只清 reroute；缺 SDK 是否复用原 plan Handler/route hash | P0 但需先取证；直接改折线可能和 SDK 新线冲突 | 偏航回调序列 + route hash | 暂缓（证据） |
 | VA-F10 guide 启动与 RESUMED | 代码确认布局 Runnable 只查附着/尺寸/view 身份；C 类需运行验证 | 中；在错误生命周期调用 onStart/onResume 的 SDK 后果未知 | 真机生命周期日志 | 暂缓（设备） |
-| VA-E01 退役网关/死入口 | 代码事实充分（direct-only；`useRemote` 不在活动路径） | 低（维护债）；删除涉及旧设置迁移与测试删减 | 迁移策略需确认 | 待产品/迁移决策 |
-| VA-E03 旧 directAk 覆盖 | 代码确认 noBackup 旧值优先于 BuildConfig | 中（个别设备无限速）；清除旧值可能误删用户有效 AK | 迁移/重置策略需确认 | 待产品决策 |
 
 ### 11.2 部分解决（3 条）
 
 | VA | 已完成 | 仍缺 | 本轮决定 |
 |---|---|---|---|
 | VA-D02 跨源字段新鲜度 | 失效源不贡献字段；identity/camera/interval 来源统一 | 按字段独立 timestamp、route_id/linkId 语义归一化；需源冲突真实样本 | 暂缓（数据） |
+| VA-E01 退役网关 | 网关实现与 22 条测试已删；NoOpProvider 占位 | 迁移与兼容设置字段仍保留（有意） | 已部分解决 |
 | VA-L02 灯时间戳 | 缺失/远未来时间戳隐藏；+2 测试 | 不同方向各自 timestamp 仍取首条；需原始响应 | 暂缓（数据） |
 | VA-E02 测试覆盖 | 154 JVM 测试；4 条 instrumentation 已编译 | Compose/SDK 回调无可执行回归；MIUI 拒绝测试 Activity | 持续补测，不单独立项 |
 
-### 11.3 等待产品决策（2 条）
+### 11.3 等待产品决策（1 条）
 
-- **VA-I03**：区间缺速度/缺测时段的平均速度策略（继续累计/隐藏/按 0）。见 `OPEN_QUESTIONS.md Q-24`。
 - **VA-O04**：搜索排序（距离优先/相关度/混合、跨城保留）。见 `OPEN_QUESTIONS.md Q-21`。
+
+> I03、E01、E03、G02 已于 2026-11-20 关闭决策并实施；见 §6.21–§6.25。
 
 ### 11.4 暂缓（7 条，设备/道路）
 
@@ -483,16 +516,13 @@
 
 | 编号 | 问题 | 证据/影响 | 建议 |
 |---|---|---|---|
-| NEW-01 | 导航播报节奏无距离阈值去抖 | F03 改为状态驱动后，转向距离变化会触发新文案并停止旧音频；可能频繁打断 | 需产品定播报节点（1km/500m/300m/100m 等），见 Q-27 |
+| NEW-01 | 导航播报节奏无距离阈值去抖 | F03 改为状态驱动后，转向距离变化会触发新文案并停止旧音频；可能频繁打断 | **已实施（`7419b76`，Q-27）：1000/500/300/100/50m 节点去重** |
 | NEW-02 | B1–B4 未 bump versionCode，`dist` APK 仍是 2.9.2 | 代码状态只能靠 commit 区分；设备装错包会验错版本 | 发版前统一 bump、重打 `dist` 并记录 commit |
 | NEW-03 | instrumentation 依赖设备允许后台启动测试 Activity | MIUI 上 4 条 Compose 测试无法执行，回归不可重复 | 换测试设备/模拟器，或接受 JVM+真机手工两层 |
 | NEW-04 | 延迟任务 token 逻辑分散（`PlanRequestOwner`、`guideSession`、`NavStartGate`） | 维护时容易漏一处；当前各自局部正确 | E01 类清理时再评估是否抽公共小工具，不为统一而重构 |
 
 ### 11.6 产品/迁移待确认
 
-- Q-24 区间缺速度策略（I03）
-- Q-21 搜索排序（O04）
-- Q-25 旧 `directAk` 迁移（E03）
-- Q-26 退役网关清理范围（E01）
-- Q-27 播报节点（NEW-01）
-- Q-28 缺精度/缺航向时是否允许 GOOD（G02）
+- Q-21 搜索排序（O04）——仍未决
+
+> Q-24、Q-25、Q-26、Q-27、Q-28 已于 2026-11-20 决策并实施；保留在 `OPEN_QUESTIONS.md` 作为历史记录。

@@ -97,6 +97,38 @@
 - 退出导航必须停止当前播报；TTS 开关仍受设置控制。
 - 验证要求：锁屏、切后台、开关切换、退出导航四项需真机听感确认；代码存在不等于已验证。
 
+### 2.9 区间缺速度时隐藏平均（Q-24，2026-11-20 确认）
+
+- 区间平均只用“有真实速度样本”的时段累计：`IntervalSnapshot.validSpeedS` 记录有效时间，`speedCoverage = validSpeedS / elapsedS`。
+- **覆盖率低于 70%（即缺测超过 30%）时隐藏平均圆盘/平均超速判定**，不把缺测按 0 算出的偏低平均值展示给驾驶员。
+- 70% 是当前实现阈值（`IntervalEngine.MIN_SPEED_COVERAGE`）；如果需要更保守/更宽松，只改这个常量并补测试。
+- 区间状态、剩余距离、瞬时超速提示不受影响；隐藏的只是“平均”这一项。
+
+### 2.10 旧 `directAk` 迁移（Q-25，2026-11-20 确认）
+
+- **保留用户已保存的巡航 AK**，不因升级自动清空。
+- 在设置 → 关于 提供“重置巡航 AK 为内置”入口，带确认对话框；执行后删除 noBackup 中的 `direct_ak`，回退到 `BuildConfig.HORIZON_AK`。
+- 该入口只影响巡航/超视距 AK，不改地图 AK、包名或签名。
+
+### 2.11 退役网关清理（Q-26，2026-11-20 确认）
+
+- 删除确认无用的网关实现与测试：`GatewayApi`、`GatewayDtos`、`RemoteProvider` 及其 22 条测试。
+- **保留** `GatewaySettingsMigration`（清理旧 `ak` 字段、迁移旧 mode）与 `AppSettings` 中的兼容字段；迁移属于升级兼容，不是活动数据路径。
+- 无 AK 时的占位改为 `NoOpProvider`，不再保留“网关可恢复”的假路径。
+
+### 2.12 导航播报节点（Q-27，2026-11-20 确认）
+
+- 转向播报使用**固定距离节点**：1000 / 500 / 300 / 100 / 50 米；同一路口、同一节点只播一次。
+- 节点变化、道路名或转向类型变化时才产生新播报；到达、偏航仍立即播报。
+- 不再按原始距离每次变化重复播报；大于 1000m 时暂不播转向距离。
+- 播报仍由 `BaiduNavSource` 在后台驱动（§2.8），不受 Activity 生命周期影响。
+
+### 2.13 缺精度定位不得判 GOOD（Q-28，2026-11-20 确认）
+
+- `hasAccuracy=false` / `accuracy<=0` 时，定位等级**一律 APPROXIMATE**：可以显示地图，但不显示限速、相机、红绿灯、车道，也不显示速度。
+- 不再用“非 NETWORK 默认 30m”把未知精度当成 GOOD；NETWORK 源维持 APPROXIMATE。
+- 该规则同时约束 UI 门控与 Provider 数据喂入（`LocationQuality` 是唯一来源）。
+
 ## 3. 导航显示开关（当前代码事实）
 
 - 2.9.2 代码 `BaiduNavSource.applyNaviDisplaySettings(true)` 在 `startGuide` 调用：

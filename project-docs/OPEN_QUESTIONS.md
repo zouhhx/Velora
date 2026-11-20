@@ -236,7 +236,7 @@
 
 ## 6. 2026-11-20 新增待决策（B4 评估）
 
-### Q-24 区间缺速度/缺测时段的平均速度策略（VA-I03）
+### Q-24 区间缺速度/缺测时段的平均速度策略（VA-I03）— 已关闭
 
 - Owner：用户/产品
 - 现状：区间累计直接使用 `gps.speedMps`；`hasSpeed=false` 时样本速度为 0，会把平均值拉低，但代码没有区分“真的 0”与“缺测”。
@@ -245,9 +245,9 @@
   - B. 缺测比例超过阈值时隐藏平均圆盘/剩余时间，只显示区间状态；
   - C. 维持现状（缺测按 0 计入）。
 - 影响：平均速度是区间超速判定的核心，选错会制造“看起来安全”的错觉。
-- 关闭条件：用户选定策略；随后改 `IntervalTracker`/`IntervalEngine` 并补测试。
+- **2026-11-20 决策：B。** 有效速度覆盖率低于 70%（缺测 >30%）时隐藏平均圆盘/平均超速判定；已改 `IntervalEngine/IntervalTracker/CruiseViewModel` 并补测试。阈值常量 `MIN_SPEED_COVERAGE` 可调。
 
-### Q-25 旧 `directAk` 的迁移策略（VA-E03）
+### Q-25 旧 `directAk` 的迁移策略（VA-E03）— 已关闭
 
 - Owner：用户/运维
 - 现状：`SettingsRepository` 优先读 noBackup 中保存的 directAk，再回退 `BuildConfig.HORIZON_AK`；设置页已无 AK 输入。
@@ -256,9 +256,9 @@
   - A. 升级时若保存值与当前 BuildConfig 不同，清空保存值（可能误删用户有效 AK）；
   - B. 保留保存值，但在设置/诊断页提供“重置为内置 AK”入口；
   - C. 始终优先 BuildConfig，忽略已保存值（等同废弃旧配置）。
-- 关闭条件：用户选定迁移行为；随后改 `SettingsRepository` 与迁移测试。
+- **2026-11-20 决策：B。** 保留已保存 AK；设置 → 关于 增加“重置巡航 AK 为内置”入口（带确认），删除 noBackup 键后回退 BuildConfig。
 
-### Q-26 退役网关/死入口的清理范围（VA-E01）
+### Q-26 退役网关/死入口的清理范围（VA-E01）— 已关闭
 
 - Owner：用户/开发
 - 现状：AppGraph 是 direct-only；`useRemote()`/`RemoteProvider`/网关 API 与测试仍在，`RemoteProvider(null)` 仅作为无 AK 占位。
@@ -267,9 +267,9 @@
   - B. 暂不删除，只标注 deprecated 并停止扩展；
   - C. 仅删除 `useRemote` 入口与失效文档，保留底层类。
 - 影响：影响测试数量、历史迁移路径与后续维护成本；不改变当前驾驶行为。
-- 关闭条件：用户选定清理范围；随后单独提交，不与功能修复混合。
+- **2026-11-20 决策：A。** 删除 `GatewayApi/GatewayDtos/RemoteProvider` 与 22 条网关测试；保留 `GatewaySettingsMigration` 与兼容设置字段；无 AK 用 `NoOpProvider`。
 
-### Q-27 导航播报节点（NEW-01，F03 后续）
+### Q-27 导航播报节点（NEW-01，F03 后续）— 已关闭
 
 - Owner：用户/产品
 - 现状：语音由导航状态变化触发；转向距离每次变化都会生成新文案，并停止上一条音频，可能频繁打断。
@@ -277,9 +277,9 @@
   - A. 维持现状（每次变化都播，先真机听感再定）；
   - B. 固定距离节点播报（如 1000/500/300/100m），路口/道路名变化时额外播；
   - C. 只播路口转向与到达/偏航，不播距离。
-- 关闭条件：用户选定；随后在 `NavVoiceText`/`NavVoice` 增加纯函数与测试。
+- **2026-11-20 决策：B。** 固定节点 1000/500/300/100/50m，同一路口同节点只播一次；道路/转向变化才重播；>1000m 不播距离。已改 `NavVoiceText` 并补测试。
 
-### Q-28 缺精度/缺航向时是否允许 GOOD（VA-G02）
+### Q-28 缺精度/缺航向时是否允许 GOOD（VA-G02）— 已关闭
 
 - Owner：用户/产品（安全语义）
 - 现状：非 NETWORK 源缺 accuracy 时按 30m 处理，仍可能判 GOOD；`hasBearing=false` 时上传方向 0。
@@ -287,4 +287,4 @@
   - A. 缺 accuracy 一律降为 APPROXIMATE（只显示地图，不显示限速/相机/灯）；
   - B. 允许 GOOD 但标记低置信度，仅影响绑路相关功能；
   - C. 维持现状，先统计目标机缺字段频率。
-- 关闭条件：用户选择；随后改 `LocationQuality` 并补边界测试。
+- **2026-11-20 决策：A。** 未报告 accuracy 一律 APPROXIMATE，不得 GOOD；NETWORK 维持 APPROXIMATE。已改 `LocationQuality` 并补测试。缺航向（bearing）仍按原样上传 0，未纳入本次决策。
