@@ -2,6 +2,7 @@ package com.zouhu.speedlimit.data.tts
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.os.PowerManager
 import android.util.Base64
 import android.util.Log
 import com.zouhu.speedlimit.BuildConfig
@@ -29,6 +30,8 @@ class TtsPlayer(private val context: Context) : NavSpeaker {
         .build()
     private var player: MediaPlayer? = null
     private var lastText: String? = null
+    private val powerManager =
+        context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     private val callLock = Any()
 
@@ -41,6 +44,22 @@ class TtsPlayer(private val context: Context) : NavSpeaker {
 
     override suspend fun speak(text: String, enabled: Boolean) {
         if (!enabled || text.isBlank() || text == lastText) return
+        // Screen-off playback needs the CPU to finish the request and start audio.
+        // MediaPlayer's wake mode then covers the playback tail (VA-F03).
+        val wakeLock = powerManager
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Velora:nav-tts")
+            ?.apply {
+                setReferenceCounted(false)
+                runCatching { acquire(30_000L) }
+            }
+        try {
+            speakInternal(text)
+        } finally {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+        }
+    }
+
+    private suspend fun speakInternal(text: String) {
         val gen = generation
         val bytes = withContext(Dispatchers.IO) {
             if (gen != generation) return@withContext null
@@ -57,6 +76,7 @@ class TtsPlayer(private val context: Context) : NavSpeaker {
             val played = runCatching {
                 player?.release()
                 player = MediaPlayer().apply {
+                    setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
                     setDataSource(file.absolutePath)
                     prepare()
                     start()

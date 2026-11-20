@@ -89,6 +89,14 @@
 - 不允许为了保证界面始终有数字而混用数据；未知就隐藏。
 - 相关实现：`RoadData.kt`、`BaiduMappers.kt`、`MergedBaiduProvider.kt`、`CruiseViewModel.kt`。状态见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` 的 D01/D02。
 
+### 2.8 导航语音在后台/锁屏继续播报（2026-11-20 用户确认）
+
+- 产品口径：**导航切到后台或手机锁屏后，导航语音仍需继续播报**，不能因为 Activity 停止收集 UI 状态而中断。
+- 实现边界：语音触发放在 `BaiduNavSource`（观察自身 `NavUiState`），通过 `NavSpeaker` 调用 `TtsPlayer`；`TtsPlayer` 使用 application context，不依赖 Activity/Compose 生命周期。
+- UI 不再持有或触发导航播报；`collectAsStateWithLifecycle` 只服务显示，不作为语音输入。
+- 退出导航必须停止当前播报；TTS 开关仍受设置控制。
+- 验证要求：锁屏、切后台、开关切换、退出导航四项需真机听感确认；代码存在不等于已验证。
+
 ## 3. 导航显示开关（当前代码事实）
 
 - 2.9.2 代码 `BaiduNavSource.applyNaviDisplaySettings(true)` 在 `startGuide` 调用：
