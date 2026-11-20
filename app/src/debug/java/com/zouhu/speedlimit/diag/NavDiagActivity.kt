@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.log.CameraTrace
 import com.zouhu.speedlimit.data.nav.NavTrace
 import java.io.File
 import java.text.SimpleDateFormat
@@ -47,10 +48,12 @@ class NavDiagActivity : AppCompatActivity() {
             textSize = 18f
         }
         val share = Button(this).apply { text = "分享日志" }
+        val shareCamera = Button(this).apply { text = "分享 camera trace" }
         text = TextView(this).apply { textSize = 10f }
         val scroll = ScrollView(this).apply { addView(text) }
         root.addView(title)
         root.addView(share)
+        root.addView(shareCamera)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
@@ -58,7 +61,15 @@ class NavDiagActivity : AppCompatActivity() {
         output = File(dir, "nav-diag-$stamp.txt")
         writeReport()
 
-        share.setOnClickListener { shareReport() }
+        share.setOnClickListener { shareFile(output, "分享导航诊断日志") }
+        shareCamera.setOnClickListener {
+            val trace = CameraTrace.currentFile()
+            if (trace == null || !trace.exists()) {
+                text.text = "camera trace 不存在（仅 debug 构建、且已启动巡航后才会生成）\n\n${text.text}"
+            } else {
+                shareFile(trace, "分享 camera_list 采集")
+            }
+        }
     }
 
     private fun writeReport() {
@@ -113,6 +124,9 @@ class NavDiagActivity : AppCompatActivity() {
         appendLine()
         appendLine("===== horizon-diag.log (tail) =====")
         appendLine(readTail(File(dir, "horizon-diag.log")))
+        appendLine()
+        appendLine("===== camera-trace.jsonl (tail, VA-C01) =====")
+        appendLine(readTail(File(dir, "camera-trace.jsonl")))
     }
 
     private fun readTail(file: File): String {
@@ -134,9 +148,9 @@ class NavDiagActivity : AppCompatActivity() {
         else -> "OTHER($reason)"
     }
 
-    private fun shareReport() {
+    private fun shareFile(file: File, title: String) {
         runCatching {
-            val uri = FileProvider.getUriForFile(this, "$packageName.probe.fileprovider", output)
+            val uri = FileProvider.getUriForFile(this, "$packageName.probe.fileprovider", file)
             startActivity(
                 Intent.createChooser(
                     Intent(Intent.ACTION_SEND).apply {
@@ -144,7 +158,7 @@ class NavDiagActivity : AppCompatActivity() {
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     },
-                    "分享导航诊断日志",
+                    title,
                 ),
             )
         }.onFailure {

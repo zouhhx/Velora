@@ -30,6 +30,8 @@ android {
         versionCode 34
         versionName "2.9.2"
         multiDexEnabled true
+        // Compose UI tests for the 320 ms navigation start window (VA-F01/F02).
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         manifestPlaceholders = [baiduMapAk: baiduMapAk]
         buildConfigField "boolean", "BAIDU_MAP_ENABLED", baiduMapAk ? "true" : "false"
@@ -125,4 +127,11 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
+
+    // Instrumented Compose tests (require a connected device/emulator).
+    androidTestImplementation platform('androidx.compose:compose-bom:2024.06.00')
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

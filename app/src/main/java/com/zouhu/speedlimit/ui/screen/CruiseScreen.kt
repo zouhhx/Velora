@@ -71,6 +71,7 @@ import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.nav.NavHud
 import com.zouhu.speedlimit.ui.nav.NavSearchScreen
 import com.zouhu.speedlimit.ui.nav.NavStartGate
+import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import kotlinx.coroutines.Job
@@ -500,25 +501,22 @@ private fun MapChromeHost(
         onDemoChange(enabled)
     }
 
-    LaunchedEffect(pendingStart, showSearch, live) {
-        if (pendingStart == 0) return@LaunchedEffect
-        if (!live || showSearch) {
-            // Re-opening search (or collapsing the map) is a cancellation of the old
-            // intent, not a reason to start the destination the user typed before.
-            cancelPendingStart()
-            return@LaunchedEffect
-        }
-        val token = pendingStart
-        // Let the preview screen's TextureMapView finish onPause/onDestroy before
-        // creating and starting the guide view. G0 only tested one map + guideView.
-        delay(320)
-        if (!startGate.consume(token)) return@LaunchedEffect
-        pendingStart = 0
-        NavTrace.log("NAV", "search closed; starting guide after preview map disposal")
-        if (!navSource.startGuide(simulate = false)) {
-            showSearch = true
-        }
-    }
+    NavStartWindowEffect(
+        pendingStart = pendingStart,
+        live = live,
+        showSearch = showSearch,
+        consume = startGate::consume,
+        onCancel = { cancelPendingStart() },
+        onStart = {
+            pendingStart = 0
+            // Let the preview screen's TextureMapView finish onPause/onDestroy before
+            // creating and starting the guide view. G0 only tested one map + guideView.
+            NavTrace.log("NAV", "search closed; starting guide after preview map disposal")
+            if (!navSource.startGuide(simulate = false)) {
+                showSearch = true
+            }
+        },
+    )
     val initialStatus = remember(viewModel) {
         val s = viewModel.state.value
         MapStatus(

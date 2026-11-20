@@ -8,7 +8,7 @@ package com.zouhu.speedlimit.ui.nav
  * when the delay expires may start a guide. This is deliberately smaller than a
  * navigation state machine.
  */
-internal class NavStartGate {
+class NavStartGate {
     private var nextToken = 0
     var activeToken: Int = 0
         private set

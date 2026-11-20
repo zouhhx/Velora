@@ -18,9 +18,30 @@ interface CruiseRoadApi {
     fun cancelCurrent()
 }
 
+/** One HTTP exchange, as seen by the debug capture. Never contains the request URL/AK. */
+data class CruiseCallTrace(
+    val endpoint: String,
+    val origin: String,
+    val gpsDirection: Int,
+    val speedMps: Double,
+    val pointList: String,
+    val rawBody: String,
+    val response: BaiduResponse,
+)
+
+/**
+ * VA-C01 evidence sink. Implementations must be best-effort; the API wraps every call
+ * in runCatching so a full disk or a broken serializer can never fail a cruise request.
+ */
+interface CruiseTraceSink {
+    fun onHttp(trace: CruiseCallTrace)
+    fun onGps(sample: GpsSample)
+}
+
 class BaiduCruiseApi(
     private val ak: String,
     private val baseUrl: String = "https://api.map.baidu.com",
+    private val trace: CruiseTraceSink? = null,
 ) : CruiseRoadApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -75,7 +96,23 @@ class BaiduCruiseApi(
         try {
             call.execute().use { resp ->
                 val body = resp.body?.string() ?: return BaiduResponse(status = -1)
-                return json.decodeFromString(BaiduResponse.serializer(), body)
+                val parsed = json.decodeFromString(BaiduResponse.serializer(), body)
+                trace?.let { sink ->
+                    runCatching {
+                        sink.onHttp(
+                            CruiseCallTrace(
+                                endpoint = endpoint,
+                                origin = "${cur.latitude},${cur.longitude}",
+                                gpsDirection = cur.bearingDeg.toInt(),
+                                speedMps = cur.speedMps,
+                                pointList = pointList,
+                                rawBody = body,
+                                response = parsed,
+                            ),
+                        )
+                    }
+                }
+                return parsed
             }
         } finally {
             synchronized(callLock) {

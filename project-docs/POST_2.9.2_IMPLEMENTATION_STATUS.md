@@ -6,7 +6,7 @@
 >
 > 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)。通过 `VA-*` 编号逐一对应。
 >
-> 最近更新：2026-11-19。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：2026-11-20（B4 进行中）。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -35,6 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
+| B4 | 进行中（文档 `5021599`） | 文档一致性、C01 采集格式与 debug 记录器、F01/F02 instrumentation 测试 | JVM `140/0/2`；`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（设备 USB 安装受限） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -126,7 +127,51 @@
 
 - VA-C01 保持“尚未开始”。前向过滤需要原始 camera_list、path/link/angle、弯道和平行路样本；在缺少证据前不擅自用 0° 航向或直线距离构造规则，避免漏报。
 
-## 6. 全量 VA 索引（59 条）
+## 6. B4 实际变更（进行中）
+
+### 6.1 起点与范围
+
+- 起点：`main` / HEAD `1a606cb`，工作区干净，134 tests / 0 failures / 2 skipped。
+- 路线沿用既定顺序：C01 → F01/F02 → N05–N08 → P04/P05、M02/M03、S01；I03/O04 保持等待产品决策。
+- 2026-11-20 先做文档一致性修订（`5021599`），只改文档，不改业务语义。
+- 原始审查报告 `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 未修改。
+
+### 6.2 VA-C01 原始 camera_list 采集（进行中）
+
+- 状态：**正在处理（采集能力已就绪，过滤未实现）**。
+- 新增（debug-only，release 不启用）：
+  - `data/log/CameraTrace.kt`：写 `diag/camera-trace.jsonl`；HTTP 响应 + 最多 1 Hz GPS；8 MB 轮转为 `.1`；不接收 URL/AK。
+  - `data/log/CameraTraceJson.kt`：JSONL v1 schema，纯函数，JVM 可测。
+  - `BaiduCruiseApi`：新增 `CruiseTraceSink` / `CruiseCallTrace`，请求成功后写入；调用包 `runCatching`，不影响请求路径。
+  - `BaiduCruiseProvider`：可用 GPS 每秒最多写一行；仍只走原有数据链。
+  - `AppGraph`：仅 debug 构建注入 trace；release 传 null。
+  - `NavDiagActivity`：新增“分享 camera trace”，诊断报告附 tail。
+- 规范与工具：`project-docs/VA_C01_CAMERA_CAPTURE_FORMAT.md`、`tools/camera_trace_analyze.py`。
+- 测试：`CameraTraceJsonTest` 6 条（字段完整性、空 point_list、body 截断、无 AK/URL、未知航向/速度、meta）。
+- 真实执行：`testDebugUnitTest` **140 / 0 failures / 2 skipped**；`assembleDebug` 成功。
+- 未做/未证明：
+  - 没有真实 `camera_list` 样本；前向过滤、阈值、淘汰策略均未实现；
+  - 未在真机验证落盘/分享；
+  - 分析脚本只在合成样本上跑通，未用真实道路数据校准。
+- 收口条件：按规范 §4 跑 S1–S4，导出 `camera-trace.jsonl`，用分析脚本回答规范 §6 的五个问题后，再决定是否实现过滤。
+
+### 6.3 VA-F01/F02 320ms 窗口验证（测试已就绪，执行被设备限制）
+
+- 代码：把 320ms 启动窗口抽成 `ui/nav/NavStartWindow.kt` 的 `NavStartWindowEffect`；`CruiseScreen` 改为调用它。token 生成/消费、`live`/`showSearch` 取消、失败回搜索的语义保持不变。
+- 测试：新增 `app/src/androidTest/.../NavStartWindowTest.kt` 4 条（真机/模拟器 Compose 测试）：
+  1. 等待 A 期间改选 B → 只启动 B；
+  2. 等待期间重开搜索 → 不启动；
+  3. 等待期间开启演示 → 不启动；
+  4. 已消费的 token 不会二次启动。
+- 构建：`assembleDebugAndroidTest` 成功，测试 APK 已生成。
+- **执行结果：未执行成功。** 已连接真机 `M2012K11AC / Android 13`，安装返回
+  `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`（MIUI 未开启“USB 安装”）。
+  因此 F01/F02 **仍不能写成已验证**，也没有任何“测试通过”的记录。
+- 解除条件：手机开发者选项开启“USB 安装 / USB 调试（安全设置）”后执行
+  `gradlew connectedDebugAndroidTest`；届时把真实结果补进本节。
+- 说明：这 4 条测试依赖 Compose `LaunchedEffect` 的取消语义，JVM 单测无法等价覆盖；在设备执行前，不把 `NavStartGate` 的 4 条旧单测当作 UI 验收。
+
+## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
 |---|---|---|---|---|---|
@@ -152,7 +197,7 @@
 | VA-D01 | 当前路限速、点位限速和区间限速共用字段 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7 | 道路/摄像头/区间限速三字段独立；B3 增加失效源不得贡献限速、摄像头、timestamp、confidence 的守卫与测试。HUD/胶囊静态接线已核对，真机 UI 未验证。 |
 | VA-D02 | 跨源拼装没有对象和字段新鲜度一致性 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7 | B3 进一步统一 identitySource、cameraSource、intervalSource，失效源不再混用字段；但真实按字段独立时间戳/新鲜度、route_id/linkId 语义归一化仍未建立，故仍为部分解决。 |
 | VA-D03 | Horizon非测速摄像头可遮掉HTTP测速提醒 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, a33f1e7 | 非测速 Horizon 列表不再遮蔽 HTTP 测速提醒；B3 又加入“失效源不得贡献字段”的守卫，触及同一合并器。仍未真机。 |
-| VA-C01 | HTTP附近摄像头被解释成前方摄像头 | A/P0 | 尚未开始 | — | B3 未实现前向过滤：需先取得经过点前后原始 camera_list、path/link/angle 与弯道/平行路样本，避免凭 0° 航向或直线距离编造过滤规则。 |
+| VA-C01 | HTTP附近摄像头被解释成前方摄像头 | A/P0 | 正在处理 | post-2.9.2 / B4 采集器 | 采集格式 v1 + debug-only `camera-trace.jsonl` + 离线分析脚本已实现；**前向过滤未实现**，需真实 camera_list/轨迹证据后再定规则。 |
 | VA-I01 | 正常HTTP刷新覆盖整段区间累计 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, a33f1e7 | HTTP 刷新按端点身份保留区间累计；startCruise 清空上一行程。B3 新增生命周期测试覆盖迟到响应、restart、短时保持和显式失效。仍缺真实跨 30s 刷新路测。 |
 | VA-I02 | 起终点未配对且跨link长度公式错误 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | 起终点按“最近起点 + 其后最近终点”配对；同 link 用 offset 差，跨 link 用 end.distance - start.distance 线性近似，删除错误的距离求和。新增 2 条测试。弯路/多区间/真实端点语义仍需路测。 |
 | VA-I03 | 区间积分把缺速度/缺测时段当成可计算观测 | A/P0 | 等待产品决策 | — | 需先定缺速度/缺测时段的平均速度策略。 |
@@ -164,8 +209,8 @@
 | VA-G01 | 位置GOOD与道路匹配置信度之间缺少第二道校验 | D/P0 | 尚未开始 | — | 先取证：需原始 path/link/probability/dir/elevated 与真实道路。 |
 | VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 尚未开始 | — |  |
 | VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
-| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7 | NavStartGate 单次 token；B3 增加“重开搜索取消旧意图、新目的地获得新 token”测试。320ms UI 自动操作/真机仍缺。 |
-| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B3 未增加 Compose instrumentation 测试，需真机验证 320ms 窗口。 |
+| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7；B4 测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试（A→B、重开搜索、开演示、只消费一次）。**测试 APK 已构建但未执行**（设备 USB 安装受限），仍不能标为已验证。 |
+| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7；B4 测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，需先解除设备安装限制。 |
 | VA-F03 | Activity停止收集UI状态后MiMo没有新导航输入 | A/P1 | 尚未开始 | — |  |
 | VA-F04 | 偏航成功未显式同步App路线几何 | B/P0 | 尚未开始 | — | 先取证：需 SDK 偏航回调序列与 route hash。 |
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
@@ -176,7 +221,7 @@
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 尚未开始 | — |  |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 尚未开始 | — |  |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5 | B3 新增 9 条测试（ProviderLifecycle 5、IntervalTracker +2、NavStartGate +1、RoadDataMerger +1）；累计 134 tests/0 failures/2 skipped。导航/Compose/真实 SDK 回调仍缺自动化。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条（累计 **140/0/2**）和 4 条 instrumentation（已编译、未执行）。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 尚未开始 | — |  |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
@@ -190,27 +235,31 @@
 | VA-R06 | 收紧“无scope.cancel必然永久泄漏”及disconnect直接永久取消建议 | E/— | 不再适用/已撤回 | — | 原报告已撤回；不重新采用。 |
 | VA-R07 | 排除“没有manager/active=false就代表共享场景已经干净” | E/— | 不再适用/已撤回 | — | 原报告已撤回；不重新采用。 |
 
-## 7. 未处理 / 待决策 / 待验证（摘要）
+## 8. 未处理 / 待决策 / 待验证（摘要）
 
-- **下一批候选**：VA-C01（需原始摄像头列表/方向/道路证据）、VA-I03（缺速度产品口径）、VA-P04/P05（Provider 生命周期与连接代际）、VA-N05–N08（算路归属、回调线程、宿主 detach、TTS 网络取消）、VA-M02/M03/S01（双地图兼容、预览路线、搜索异步出口）。
+- **进行中**：VA-C01（采集器/格式/分析脚本已就绪，等待真实 `camera-trace.jsonl`；过滤未实现）。
+- **下一批候选**：VA-I03（缺速度产品口径）、VA-P04/P05（Provider 生命周期与连接代际）、VA-N05–N08（算路归属、回调线程、宿主 detach、TTS 网络取消）、VA-M02/M03/S01（双地图兼容、预览路线、搜索异步出口）。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
 - **等待产品决策**：VA-I03、VA-O04。
 - **暂缓/已接受**：VA-O03。
 - **已撤回**：VA-R01–R07。
 
-## 8. 新问题
+## 9. 新问题
 
 - B3 未新增 VA 编号。
+- B4 未新增 VA 编号；新增两项工程事实：
+  - debug 构建会写 `diag/camera-trace.jsonl`（C01），文件可经诊断页分享；
+  - `androidTest` 基建已建立（Compose UI test + AndroidJUnitRunner），但当前测试机 `M2012K11AC` 因 MIUI USB 安装限制无法安装测试包。
 - 实现备注：
   - `intervalSpeedLimit` 仍按最近的区间起/终点相机取值，缺少真正 section ID；跨 link/多区间需路测。
   - `VA-N04` 仅补了 600ms verify 的 `guideActive` 守卫；旧 pin/fullView 延迟任务未做完整归属治理。
   - Provider 生命周期测试是 JVM 可控时序，不替代真机网络、SDK 回调和功耗/性能验证。
   - `CruiseRoadApi` 接口、`scope/nowMs/pollIntervalMs` 注入仅作测试接缝，生产默认行为不变。
 
-## 9. 下次核对清单
+## 10. 下次核对清单
 
 - [ ] 对照总报告检查 59 行索引未被遗漏或重复。
 - [ ] 给 B3 的 I02/N01–N03 补真机异常注入和跨 link 区间路测；没有证据前保持“代码已修改，等待验证”。
-- [ ] 设计 VA-C01 的原始 camera_list 采集格式，再决定是否实现前向过滤。
+- [x] 设计 VA-C01 的原始 camera_list 采集格式（v1 已落地，见 `VA_C01_CAMERA_CAPTURE_FORMAT.md`；过滤仍待真实数据）。
 - [ ] 为 F01/F02 增加 Compose UI 自动操作或至少真机 320ms 窗口验证。
 - [ ] 每次提交后更新对应 VA 的 commit、测试与缺口；发版前区分“代码改好”和“主症状消失”。

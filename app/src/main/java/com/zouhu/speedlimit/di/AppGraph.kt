@@ -5,6 +5,7 @@ import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.gateway.GatewayApi
 import com.zouhu.speedlimit.data.gateway.GatewayConfiguration
 import com.zouhu.speedlimit.data.location.LocationRepository
+import com.zouhu.speedlimit.data.log.CameraTrace
 import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
 import com.zouhu.speedlimit.data.settings.SettingsRepository
 import com.zouhu.speedlimit.provider.RemoteProvider
@@ -40,6 +41,9 @@ object AppGraph {
     private fun initialize(context: Context) {
         if (initialized) return
         initialized = true
+        // Debug-only; no-op in release. Kept here so the trace file exists before the
+        // first cruise request and survives provider switches.
+        CameraTrace.init(context.applicationContext)
         scope.launch {
             // Direct-only by product decision: no gateway/remote provider path.
             settingsRepository(context).settings
@@ -102,7 +106,10 @@ object AppGraph {
             return
         }
         android.util.Log.i("VeloraProvider", "direct cruise AK configured")
-        val http = BaiduCruiseProvider(BaiduCruiseApi(ak))
+        // Debug builds only: release never initialises the trace, so passing null here
+        // keeps the production data path byte-for-byte identical.
+        val trace = CameraTrace.takeIf { BuildConfig.DEBUG }
+        val http = BaiduCruiseProvider(BaiduCruiseApi(ak, trace = trace), trace = trace)
         val horizon = BaiduHorizonProvider(ak)
         switchProvider(MergedBaiduProvider(http, horizon))
     }

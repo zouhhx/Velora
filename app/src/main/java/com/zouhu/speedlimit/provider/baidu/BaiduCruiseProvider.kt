@@ -6,6 +6,7 @@ import com.zouhu.speedlimit.data.location.LocationQuality
 import com.zouhu.speedlimit.data.log.JsonlDebugLogger
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CruiseRoadApi
+import com.zouhu.speedlimit.data.map.baidu.CruiseTraceSink
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.domain.engine.IntervalTracker
 import com.zouhu.speedlimit.domain.model.CameraInfo
@@ -32,6 +33,8 @@ class BaiduCruiseProvider(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val pollIntervalMs: Long = 5_000L,
+    /** VA-C01 capture; null in production defaults and in most tests. */
+    private val trace: CruiseTraceSink? = null,
 ) : SpeedLimitProvider {
     private val _roadData = MutableStateFlow(RoadData())
     private val _status = MutableStateFlow(ConnectionStatus.OFFLINE)
@@ -177,6 +180,8 @@ class BaiduCruiseProvider(
             return
         }
         latestGps = sample
+        // Diagnostic only: records at most 1 Hz and never participates in the data path.
+        runCatching { trace?.onGps(sample) }
         synchronized(trackLock) {
             track.add(sample)
             if (track.size > 25) track.removeAt(0)
