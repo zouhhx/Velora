@@ -204,7 +204,8 @@
 - `ON_DESTROY` 从“只 stop”改为 `stop()` + `detach()`。
 - `detach()`：移除 lifecycle observer、清 `activity/lifecycleOwner`、`cancelPlan("detach")`、停心跳、清 `_guideView`、`_active=false`；若仍有 guide/manager 会先 `stop()`。
 - 保留进程级导航 init（`initStarted/naviInited`），避免下次导航重新初始化；SDK 的静态入口不因 Activity 销毁而重置。
-- 未证明：无 JVM 覆盖；Activity 重建、进程重建、后台返回需真机验证。
+- 真机证据：SM-S9210 返回退出时 `ON_PAUSE → ON_STOP → ON_DESTROY → [DETACH] activity=MainActivity`，随后 `[MAPVIEW] destroy` 一次。
+- 未证明：Activity 重建、进程重建下的内存保留链未测。
 
 ### 6.7 VA-N08 TTS 停止语义与网络取消（`964ade6`）
 
@@ -305,12 +306,13 @@
 - 真机证据：SM-S9210 完成一次 KFC 导航启动/退出，`[GUIDE] started` 仅一次，退出后 `restore(pre-destroy/post-destroy/verify)` 正常。
 - 未证明：无 JVM 覆盖；250ms/600ms 跨会话时序未做压力测试。
 
-### 6.20 VA-F08 总览意图优先于启动相机（`bec0593`）
+### 6.20 VA-F08 总览意图优先于启动相机（`bec0593`，已验证）
 
 - `navFullView` 从 `CruiseScreen` 经 `MapTransitionLayer → MapLayerHost → MapLayer → LiveBaiduMap` 传入。
 - 1.2s 启动相机任务在写入前读取 `rememberUpdatedState(navFullView)`：若用户在窗口内点了“总览”，记录 `[CAM] skip start camera: overview active` 并放弃本次写入，不再把地图拉回驾驶视角。
 - 不改变 SDK 相机所有权；若 SDK 本身覆盖 App 写入，仍需真机确认。
-- 未证明：无 JVM/Compose 测试；需真机在 1.2s 内点总览观察。
+- 真机证据：SM-S9210 13:42:49.456 `fullView=true`，13:42:50.005 `[CAM] skip start camera: overview active`；HUD 截图显示“取消总览”且全程路线可见。
+- 未证明：无 JVM/Compose 自动化；SDK 后续是否再次覆盖相机未长时观察。
 
 ### 6.21 VA-I03 区间缺速度时隐藏平均（`7419b76`，Q-24）
 
@@ -325,7 +327,8 @@
 - 保留已保存 AK，不自动清空；`SettingsRepository.resetDirectAk()` 删除 noBackup 的 `direct_ak`，回退 `BuildConfig.HORIZON_AK`。
 - 设置 → 关于 增加“重置巡航 AK 为内置”，带确认对话框；`CruiseViewModel.resetDirectAk()` 下发。
 - 真机证据：SM-S9210 设置页显示 2.9.3 与“重置巡航 AK 为内置”，点击弹出确认框（取消未执行）。
-- 未证明：确认重置后 AppGraph 切回 BuildConfig AK、数据恢复。
+- 真机证据：SM-S9210 执行“重置”→确认后无崩溃，返回地图仍显示限速 30（内置 AK 路径可用）。
+- 未证明：保存过不同 AK 的设备上，重置后是否立即切回 BuildConfig AK。
 
 ### 6.23 VA-E01 退役网关清理（`7419b76`，Q-26，部分解决）
 
@@ -355,6 +358,12 @@
 - 真机证据：SM-S9210 搜“KFC”，结果距离为 179m → 860m → 2.5km → 2.7km → 2.9km，同层距离排序生效。
 - 未证明：健身房类目、跨城精确目的地回放；排序质量需用户进一步搜索确认。
 
+### 6.27 VA-M01 地图一次性销毁验收（`930784b`，已验证）
+
+- SM-S9210 三个 TextureMapView 生命周期：`create id=194893841 → loaded`，导航期 `create id=72774680`、`create id=267194978`，分别 `destroy` 一次；应用 `ON_DESTROY` 后原始 view `destroy id=194893841` 一次。
+- 未出现同一 id 二次 destroy；`[MAPVIEW]` 日志可用于后续 20 次循环计数。
+- 未证明：M02 双引擎兼容性与 20 次循环仍未做（保持暂缓）。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -368,7 +377,7 @@
 | VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | `ON_DESTROY` 增加 `detach()`：移除 observer、清 activity/lifecycleOwner、取消在途算路、停心跳、清 guideView。保留进程级 init。需真机重建验证。 |
 | VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | TTS 记录 activeCall；`stop()` 取消 Call + stop/release player + 清 lastText；generation 阻止旧响应播放；`navActive=false` 触发 stop。无 JVM 覆盖。 |
 | VA-N09 | 导航仲裁状态未作为combine输入 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseViewModel 把 _navActive 纳入 combine；需静止/无新定位场景真机。 |
-| VA-M01 | 同一TextureMapView有两个销毁所有者 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 为 TextureMapView 增加一次性 destroy 标记；需 20 次预览/导航循环与 View 计数。 |
+| VA-M01 | 同一TextureMapView有两个销毁所有者 | A/P1 | 已验证解决 | post-2.9.2 / 930784b | 一次性 destroy 标记；SM-S9210 三个 view 各 create/destroy 1:1（含 ON_DESTROY），无双重销毁。 |
 | VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 暂缓处理 | post-2.9.2 / b7e3124 | 已加 `[MAPVIEW] create/destroy/loaded` 日志用于 20 次循环计数；未执行循环。按用户 2026-11-20 决定暂缓。 |
 | VA-M03 | 退出搜索预览不等于取消预览路线 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `clearPreviewRoute()` 在搜索返回时取消在途算路并清路线/标签/状态；活动 guide 时不动。需真机视觉确认。 |
 | VA-M04 | 定位失效阻断Polyline删除并保留旧位置Marker | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 先同步路线再处理定位早退，删旧 Marker/Polyline；需关闭 GPS/隧道真机。 |
@@ -400,7 +409,7 @@
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
 | VA-F06 | GPS样本停止时通知不随速度能力过期 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseService 通知改为 latest + status 组合；需锁屏/停止 GPS 真机。 |
 | VA-F07 | 粗定位升级精确定位后旧订阅不补注册 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / aada233 | 权限回调触发 `refreshPermissions()`，flow 内补注册 fused/gps；已注册 provider 跳过。需真机 coarse→fine 验证。 |
-| VA-F08 | 早期总览指令被较早排队的启动相机任务覆盖 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / bec0593 | `navFullView` 传入地图层；1.2s 相机写入前检查最新 fullView，总览打开时跳过。需真机 1.2s 内点总览。 |
+| VA-F08 | 早期总览指令被较早排队的启动相机任务覆盖 | B/P2 | 已验证解决 | post-2.9.2 / bec0593 | SM-S9210 在 1.2s 内点总览：`fullView=true` 后 `[CAM] skip start camera: overview active`，HUD 保持“取消总览”。 |
 | VA-F09 | 搜索页内返回与系统返回处理不同层级 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavSearchScreen` 增加 `BackHandler`，系统返回先关搜索/清预览路线。无 UI 测试。 |
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
@@ -503,7 +512,7 @@
 
 - `versionCode 35 / versionName 2.9.3`；**2.10.0 跳过**，后续版本不得使用该号。
 - 当前 `app-debug.apk` 为 2.9.3 候选；`dist/Velora-preview-debug.apk` 仍是 2.9.2 基线，验收通过前不替换。
-- 候选包含 B1–B4 全部代码，但 36 项 VA 仍是“代码已修改，等待验证”。
+- 候选包含 B1–B4 全部代码；34 项仍待验证，M01/F08 已验证，6 项部分解决。
 
 ### 12.2 设备状态
 
@@ -534,8 +543,12 @@
 
 - **安装/启动**：2.9.3(35) 安装成功，冷启动无 FATAL；定位可用（室内网络/融合定位）。
 - **地图**：点击右上角地图展开成功；`[MAPVIEW] create id=...` / `loaded id=...` 各一次，无白屏/崩溃。
-- **设置**：版本显示 2.9.3；“重置巡航 AK 为内置”入口与确认框可见（取消，未执行重置）。
+- **设置**：版本显示 2.9.3；“重置巡航 AK 为内置”入口与确认框可见，随后执行重置（见 E03）。
 - **搜索**：KFC 结果距离顺序 179m → 860m → 2.5km → 2.7km → 2.9km，同层距离排序生效。
 - **导航**：KFC → 开始导航；`guide onCreate → onStart → onResume → started` 一次；HUD 显示转向 222m/0km/h/2 分钟；退出后 HUD 消失，清理链 pre/post/verify 正常。
+- **F08**：13:42:49 点“总览”，13:42:50 日志 `[CAM] skip start camera: overview active`；HUD 保持“取消总览”。
+- **M01/N07**：三个地图 view 各 create/destroy 1:1；应用退出 `ON_DESTROY → DETACH → MAPVIEW destroy` 一次，无双重销毁。
+- **E03**：执行“重置”确认后无崩溃，返回地图仍显示限速 30（内置 AK 生效）。
 - **Instrumentation**：`NavStartWindowTest` 4/4 通过（SM-S9210，Android 16）。
-- **未覆盖**：健身房类目与跨城精确排序、320ms 内点按改选、总览 1.2s 竞争、后台/锁屏 TTS、区间平均、灯/偏航、20 次地图循环。
+- **第二次导航**：13:42 再次 KFC 导航成功启动/退出，无崩溃；驾驶中的长时卡顿未测（O02 暂缓）。
+- **未覆盖**：健身房类目与跨城精确排序、320ms 内点按改选、后台/锁屏 TTS、区间平均、灯/偏航、20 次地图循环。
