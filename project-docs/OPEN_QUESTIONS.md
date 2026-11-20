@@ -141,10 +141,10 @@
 - 待确认：保留为历史分支/zip，还是清理；不要误装 2.9.3 实验包。
 - 关闭条件：用户决定；清理前确认备份。
 
-### Q-15 134 单测之外，UI/SDK 行为如何验证？
+### Q-15 143 单测之外，UI/SDK 行为如何验证？
 
 - Owner：开发/真机
-- 现状：134 tests / 0 failures / 2 live skipped；覆盖纯逻辑（location/lane glyph/interval/traffic light timestamp/protocol/Provider 生命周期），**不覆盖** Compose UI、百度 SDK 实际回调、地图渲染。
+- 现状：143 tests / 0 failures / 2 live skipped；覆盖纯逻辑（location/lane glyph/interval/traffic light timestamp/protocol/Provider 生命周期），**不覆盖** Compose UI、百度 SDK 实际回调、地图渲染。
 - 待确认：是否需要 instrumentation/截图回归；当前以真机验收为主。
 - 关闭条件：确定验证策略；不要把单测绿当成功能验收。
 

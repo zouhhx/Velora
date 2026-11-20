@@ -27,14 +27,14 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 当前分支 | `main` |
 | 基线 tag | **`v2.9.2`** |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前 HEAD | **`1a606cb`**（B3 文档提交，2026-11-19 23:06） |
-| 当前开发批次 | **B1 → B2 → B3 已提交**；B4 进行中（见 `POST_2.9.2_IMPLEMENTATION_STATUS.md`） |
+| 当前 HEAD | **`fb896af`**（B4 N05，2026-11-20） |
+| 当前开发批次 | **B1 → B3 已提交**；B4 进行中（C01 采集器、F01/F02 测试、N05 已提交，见 `POST_2.9.2_IMPLEMENTATION_STATUS.md`） |
 | 2.9.2 代码状态 | **已提交**；工作区干净 |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写） |
 | 工作区 | 干净；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
 | `dist` APK | `dist/Velora-preview-debug.apk`，2.9.2/34（2026-11-18 10:49）；**不含 B1–B3**，仅代表 2.9.2 基线 |
-| 当前可安装包 | `app/build/outputs/apk/debug/app-debug.apk`（2026-11-19 23:01，含 B3）；真机验证请用这个或重新构建 |
-| 当前单测 | **134 / 0 失败 / 2 live skipped** |
+| 当前可安装包 | `app/build/outputs/apk/debug/app-debug.apk`（2026-11-20 09:09，含 B4：C01 采集器/N05）；真机验证请用这个或重新构建 |
+| 当前单测 | **143 / 0 失败 / 2 live skipped**（另有 4 条 instrumentation 已编译未执行） |
 
 > 读文档时先记住：**2.9.2 已提交为 `main` 基线（tag `v2.9.2`）。** 任何“已提交/已合并”的说法以 git tag/commit 为准。
 
@@ -104,7 +104,7 @@ mimo.api.key=...      # MiMo TTS
 ```
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
-- 当前构建：`BUILD SUCCESSFUL`，134 tests / 0 failures / 2 live skipped。
+- 当前构建：`BUILD SUCCESSFUL`，143 tests / 0 failures / 2 live skipped。
 - `dist/` 里的 APK 仍是 2.9.2 基线（不含 B1–B3）；post-2.9.2 批次未发版，验证请安装 `app/build/outputs/apk/debug/app-debug.apk` 或重新 `build.ps1` 后覆盖 `dist/`。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
@@ -139,7 +139,7 @@ mimo.api.key=...      # MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 134 tests / 0 failures / 2 live skipped。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 143 tests / 0 failures / 2 live skipped。
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。

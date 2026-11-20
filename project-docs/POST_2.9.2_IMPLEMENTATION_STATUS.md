@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`） | 文档一致性、C01 采集格式与 debug 记录器、F01/F02 instrumentation 测试、N05 算路归属 | JVM `143/0/2`；`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（设备 USB 安装受限） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`） | 文档一致性、C01 采集格式与 debug 记录器、F01/F02 instrumentation 测试、N05 算路归属 | JVM `143/0/2`；`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（设备 USB 安装受限） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -136,7 +136,7 @@
 - 2026-11-20 先做文档一致性修订（`5021599`），只改文档，不改业务语义。
 - 原始审查报告 `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 未修改。
 
-### 6.2 VA-C01 原始 camera_list 采集（进行中）
+### 6.2 VA-C01 原始 camera_list 采集（进行中，`0f21dc6`）
 
 - 状态：**正在处理（采集能力已就绪，过滤未实现）**。
 - 新增（debug-only，release 不启用）：
@@ -155,7 +155,7 @@
   - 分析脚本只在合成样本上跑通，未用真实道路数据校准。
 - 收口条件：按规范 §4 跑 S1–S4，导出 `camera-trace.jsonl`，用分析脚本回答规范 §6 的五个问题后，再决定是否实现过滤。
 
-### 6.3 VA-F01/F02 320ms 窗口验证（测试已就绪，执行被设备限制）
+### 6.3 VA-F01/F02 320ms 窗口验证（`0f21dc6`，测试就绪、执行被设备限制）
 
 - 代码：把 320ms 启动窗口抽成 `ui/nav/NavStartWindow.kt` 的 `NavStartWindowEffect`；`CruiseScreen` 改为调用它。token 生成/消费、`live`/`showSearch` 取消、失败回搜索的语义保持不变。
 - 测试：新增 `app/src/androidTest/.../NavStartWindowTest.kt` 4 条（真机/模拟器 Compose 测试）：
@@ -171,7 +171,7 @@
   `gradlew connectedDebugAndroidTest`；届时把真实结果补进本节。
 - 说明：这 4 条测试依赖 Compose `LaunchedEffect` 的取消语义，JVM 单测无法等价覆盖；在设备执行前，不把 `NavStartGate` 的 4 条旧单测当作 UI 验收。
 
-### 6.4 VA-N05 算路/选路请求归属
+### 6.4 VA-N05 算路/选路请求归属（`fb896af`）
 
 - 新增 `data/nav/PlanRequestOwner.kt`：单调 token（`begin`/`cancel`/`isCurrent`），纯 JVM 可测，不引入队列或状态机。
 - `BaiduNavSource`：
@@ -195,7 +195,7 @@
 | VA-N02 | guide创建失败缺少场景回滚 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | startGuide 失败统一 failGuideStart()：恢复显示开关/巡航场景、清 App 侧 View/active 标记；不盲调部分初始化 manager 的完整生命周期。SDK onCreate 失败语义需真机。 |
 | VA-N03 | 停止链前序异常会跳过最终destroy | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | stop 保留 manager 句柄直到最终 onDestroy；onPause/onStop/onDestroy 分别 runCatching；removeNaviListener；空 manager 也执行共享场景恢复。静态 SDK 无法 JVM 单测，需真机异常注入。 |
 | VA-N04 | 旧延迟命令可作用于新导航场景 | B/P1 | 部分解决 | post-2.9.2 / 57452d5 | 600ms verify 现在检查 guideActive，避免作用到新会话；旧 pin/fullView 延迟任务和其他跨会话归属尚未完整处理，不标为全部解决。 |
-| VA-N05 | 算路和选路完成结果缺少请求归属 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / B4 | `PlanRequestOwner` token + `removeRequestByHandler` + 700ms 补抓/queued plan 归属 + select 回调校验；3 条 JVM 测试。SDK 取消语义与乱序时序需真机。 |
+| VA-N05 | 算路和选路完成结果缺少请求归属 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / fb896af | `PlanRequestOwner` token + `removeRequestByHandler` + 700ms 补抓/queued plan 归属 + select 回调校验；3 条 JVM 测试。SDK 取消语义与乱序时序需真机。 |
 | VA-N06 | guide回调的状态复合更新与线程边界不完整 | B/P1 | 尚未开始 | — |  |
 | VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 尚未开始 | — |  |
 | VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 尚未开始 | — |  |
@@ -213,7 +213,7 @@
 | VA-D01 | 当前路限速、点位限速和区间限速共用字段 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7 | 道路/摄像头/区间限速三字段独立；B3 增加失效源不得贡献限速、摄像头、timestamp、confidence 的守卫与测试。HUD/胶囊静态接线已核对，真机 UI 未验证。 |
 | VA-D02 | 跨源拼装没有对象和字段新鲜度一致性 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7 | B3 进一步统一 identitySource、cameraSource、intervalSource，失效源不再混用字段；但真实按字段独立时间戳/新鲜度、route_id/linkId 语义归一化仍未建立，故仍为部分解决。 |
 | VA-D03 | Horizon非测速摄像头可遮掉HTTP测速提醒 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, a33f1e7 | 非测速 Horizon 列表不再遮蔽 HTTP 测速提醒；B3 又加入“失效源不得贡献字段”的守卫，触及同一合并器。仍未真机。 |
-| VA-C01 | HTTP附近摄像头被解释成前方摄像头 | A/P0 | 正在处理 | post-2.9.2 / B4 采集器 | 采集格式 v1 + debug-only `camera-trace.jsonl` + 离线分析脚本已实现；**前向过滤未实现**，需真实 camera_list/轨迹证据后再定规则。 |
+| VA-C01 | HTTP附近摄像头被解释成前方摄像头 | A/P0 | 正在处理 | post-2.9.2 / 0f21dc6 | 采集格式 v1 + debug-only `camera-trace.jsonl` + 离线分析脚本已实现；**前向过滤未实现**，需真实 camera_list/轨迹证据后再定规则。 |
 | VA-I01 | 正常HTTP刷新覆盖整段区间累计 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, a33f1e7 | HTTP 刷新按端点身份保留区间累计；startCruise 清空上一行程。B3 新增生命周期测试覆盖迟到响应、restart、短时保持和显式失效。仍缺真实跨 30s 刷新路测。 |
 | VA-I02 | 起终点未配对且跨link长度公式错误 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | 起终点按“最近起点 + 其后最近终点”配对；同 link 用 offset 差，跨 link 用 end.distance - start.distance 线性近似，删除错误的距离求和。新增 2 条测试。弯路/多区间/真实端点语义仍需路测。 |
 | VA-I03 | 区间积分把缺速度/缺测时段当成可计算观测 | A/P0 | 等待产品决策 | — | 需先定缺速度/缺测时段的平均速度策略。 |
@@ -225,8 +225,8 @@
 | VA-G01 | 位置GOOD与道路匹配置信度之间缺少第二道校验 | D/P0 | 尚未开始 | — | 先取证：需原始 path/link/probability/dir/elevated 与真实道路。 |
 | VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 尚未开始 | — |  |
 | VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
-| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7；B4 测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试（A→B、重开搜索、开演示、只消费一次）。**测试 APK 已构建但未执行**（设备 USB 安装受限），仍不能标为已验证。 |
-| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7；B4 测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，需先解除设备安装限制。 |
+| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试（A→B、重开搜索、开演示、只消费一次）。**测试 APK 已构建但未执行**（设备 USB 安装受限），仍不能标为已验证。 |
+| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，需先解除设备安装限制。 |
 | VA-F03 | Activity停止收集UI状态后MiMo没有新导航输入 | A/P1 | 尚未开始 | — |  |
 | VA-F04 | 偏航成功未显式同步App路线几何 | B/P0 | 尚未开始 | — | 先取证：需 SDK 偏航回调序列与 route hash。 |
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
