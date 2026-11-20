@@ -154,6 +154,8 @@ fun MapLayer(
     preview: Boolean = false,
     resetKey: Int = 0,
     navActive: Boolean = false,
+    /** True while the navi HUD is showing the whole-route overview (VA-F08). */
+    navFullView: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
@@ -227,6 +229,7 @@ fun MapLayer(
                 preview = preview,
                 resetKey = resetKey,
                 navActive = navActive,
+                navFullView = navFullView,
                 recenterKey = recenterKey,
                 recenterZoomReset = recenterZoomReset,
                 modifier = Modifier.fillMaxSize(),
@@ -371,6 +374,7 @@ private fun LiveBaiduMap(
     preview: Boolean = false,
     resetKey: Int = 0,
     navActive: Boolean = false,
+    navFullView: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
@@ -381,6 +385,7 @@ private fun LiveBaiduMap(
     val scope = rememberCoroutineScope()
     val currentOnSnapshot by rememberUpdatedState(onSnapshot)
     val currentOnRevealed by rememberUpdatedState(onRevealed)
+    val fullViewNow by rememberUpdatedState(navFullView)
     val markerIcon = remember(colors.mint) {
         BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
     }
@@ -660,6 +665,12 @@ private fun LiveBaiduMap(
     LaunchedEffect(navActive) {
         if (!navActive) return@LaunchedEffect
         delay(1_200)
+        // The user may have opened 总览 inside this window. That is the newer intent;
+        // do not drag the camera back to the driving view (VA-F08).
+        if (fullViewNow) {
+            NavTrace.log("CAM", "skip start camera: overview active")
+            return@LaunchedEffect
+        }
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
         runCatching {

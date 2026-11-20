@@ -114,8 +114,12 @@ class BaiduNavSource : NavSource {
             MapSceneController.setOverviewAutoZoomInterrupted(false)
         } else {
             // Leaving the overview must land on the driving zoom, not the SDK's wide
-            // default — and must stay there.
-            mainHandler.postDelayed({ if (guideActive) MapSceneController.pinNaviView() }, 250L)
+            // default — and must stay there. The task belongs to this guide session;
+            // a stop/start inside 250 ms must not let it pin a newer guide (VA-N04).
+            val session = guideSession
+            mainHandler.postDelayed({
+                if (session == guideSession && guideActive) MapSceneController.pinNaviView()
+            }, 250L)
         }
     }
 
@@ -155,6 +159,10 @@ class BaiduNavSource : NavSource {
     // SDK callbacks arrive on their own threads; these flags/fields are read there.
     @Volatile
     private var guideActive = false
+
+    /** Invalidates delayed guide commands from a previous session (VA-N04). */
+    @Volatile
+    private var guideSession = 0
     @Volatile
     private var guideStarted = false
     @Volatile
@@ -622,6 +630,7 @@ class BaiduNavSource : NavSource {
             MapSceneController.applyNaviDayNight(a, dayNightMode)
 
             guideManager = manager
+            guideSession++
             guideActive = true
             guideStarted = false
             guideResumed = false
@@ -829,8 +838,13 @@ class BaiduNavSource : NavSource {
             // guidance zoom on the shared engine until the process restarted.
             MapSceneController.restoreCruiseScene("post-destroy")
             _sceneRevision.value += 1
+            val session = guideSession
             mainHandler.postDelayed({
-                if (!guideActive) MapSceneController.restoreCruiseScene("verify")
+                // A new guide within 600 ms owns the scene now; the old verify must not
+                // restore cruise over it (VA-N04).
+                if (session == guideSession && !guideActive) {
+                    MapSceneController.restoreCruiseScene("verify")
+                }
             }, 600L)
             _active.value = false
             routeReady = false
