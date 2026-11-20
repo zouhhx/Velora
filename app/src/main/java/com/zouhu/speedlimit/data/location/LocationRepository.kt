@@ -68,6 +68,11 @@ class LocationRepository(context: Context) {
         }
     }
 
+    /** Coarse→fine upgrade: the running flow adds the listeners it previously skipped. */
+    fun refreshPermissions() {
+        source.refreshPermissions()
+    }
+
     fun stop() {
         job?.cancel()
         job = null

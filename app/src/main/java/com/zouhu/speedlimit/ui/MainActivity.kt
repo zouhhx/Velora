@@ -33,6 +33,9 @@ class MainActivity : AppCompatActivity() {
         val granted = res[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             res[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
+            // A coarse→fine upgrade must add the GPS/fused listeners to the running
+            // location flow; starting the service alone did not re-register them (F07).
+            AppGraph.locationRepository(this).refreshPermissions()
             pendingStart = true
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 pendingStart = false

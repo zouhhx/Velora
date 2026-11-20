@@ -14,7 +14,9 @@ import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.LocationSource
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 
 /**
  * Multi-source location.
@@ -35,6 +37,13 @@ import kotlinx.coroutines.flow.callbackFlow
 class MultiSourceLocationSource(context: Context) {
     private val appContext = context.applicationContext
     private val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+
+    /**
+     * Set while [samples] is being collected. A coarse→fine upgrade happens after the
+     * flow already registered what it could, so the missing GPS/fused listener must be
+     * added without tearing the flow down (VA-F07).
+     */
+    private val refreshRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     @SuppressLint("MissingPermission")
     fun samples(): Flow<GpsSample> = callbackFlow {
@@ -90,6 +99,7 @@ class MultiSourceLocationSource(context: Context) {
 
         fun register(provider: String, source: LocationSource, needsFine: Boolean) {
             if (lm.allProviders?.contains(provider) != true) return
+            if (listeners.containsKey(provider)) return
             val granted = if (needsFine) hasFine() else (hasFine() || hasCoarse())
             if (!granted) return
             val listener = object : LocationListener {
@@ -139,17 +149,27 @@ class MultiSourceLocationSource(context: Context) {
         }
 
         // Fused first: on most devices it is the best answer available indoors.
-        if (Build.VERSION.SDK_INT >= 31) register(SEED_FUSED, LocationSource.FUSED, needsFine = true)
-        register(LocationManager.GPS_PROVIDER, LocationSource.GPS, needsFine = true)
-        register(LocationManager.NETWORK_PROVIDER, LocationSource.NETWORK, needsFine = false)
+        val registerAll = {
+            if (Build.VERSION.SDK_INT >= 31) register(SEED_FUSED, LocationSource.FUSED, needsFine = true)
+            register(LocationManager.GPS_PROVIDER, LocationSource.GPS, needsFine = true)
+            register(LocationManager.NETWORK_PROVIDER, LocationSource.NETWORK, needsFine = false)
+        }
+        val refreshJob = launch { refreshRequests.collect { registerAll() } }
+        registerAll()
 
         awaitClose {
+            refreshJob.cancel()
             listeners.values.forEach { listener ->
                 runCatching { lm.removeUpdates(listener) }
             }
             listeners.clear()
             entries.clear()
         }
+    }
+
+    /** Re-run registration after a runtime permission upgrade; no-op before collection. */
+    fun refreshPermissions() {
+        refreshRequests.tryEmit(Unit)
     }
 
     private fun hasFine(): Boolean =
