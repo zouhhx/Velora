@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志 | JVM `144/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝测试包） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志 | JVM `144/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -164,14 +164,18 @@
   3. 等待期间开启演示 → 不启动；
   4. 已消费的 token 不会二次启动。
 - 构建：`assembleDebugAndroidTest` 成功，测试 APK 已生成。
-- **执行结果：仍未执行成功。**
-  - 2026-11-20 09:24：用户解除 MIUI 限制后，主 APK 可 `adb install` 成功，但测试 APK 仍返回
-    `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`。
-  - 已尝试仍失败的三种方式：`-Pandroid.injected.testOnly=false` 重建、改用中性
-    `testApplicationId`、`adb push` + `pm install`。后者同样被 MIUI 拒绝；中性包名已还原。
-  - 结论：当前这台 MIUI 设备**拒绝安装 instrumentation 测试包**（普通 APK 不受影响）。
-  因此 F01/F02 **仍不能写成已验证**，也没有任何“测试通过”的记录。
-- 解除条件：换一台允许安装测试包的设备/模拟器，或在 MIUI 侧放行测试包后执行
+- **执行结果：测试包已能安装，但用例仍无法执行。**
+  - 2026-11-20 09:24：主 APK `adb install` 成功；测试包最初返回
+    `INSTALL_FAILED_USER_RESTRICTED`，唤醒屏幕/解除锁屏后可安装（`Success`）。
+  - 首次运行崩溃：`NoSuchMethodError: forceEnableAppTracing()`，应用内
+    `androidx.tracing:tracing` 为 1.0.0，低于 Compose 测试要求；已提升到 1.2.0。
+  - 之后测试在启动 `ComponentActivity` 时被 MIUI 拦截：
+    `Abort background activity starts from 10290` +
+    `MIUI Permission Denied Activity ... androidx.activity.ComponentActivity`。
+  - 已尝试：唤醒并前台启动 `MainActivity`、`appops set SYSTEM_ALERT_WINDOW/RUN_ANY_IN_BACKGROUND allow`、
+    `testOnly=false`、中性 `testApplicationId`、`pm install`；均未绕过。
+  - 因此 F01/F02 **仍不能写成已验证**；没有任何“测试通过”的记录。
+- 解除条件：换一台允许 instrumentation 启动测试 Activity 的设备/模拟器，或为 MIUI 开启对应的“后台弹出界面”权限后执行
   `gradlew connectedDebugAndroidTest`；届时把真实结果补进本节。
 - 说明：这 4 条测试依赖 Compose `LaunchedEffect` 的取消语义，JVM 单测无法等价覆盖；在设备执行前，不把 `NavStartGate` 的 4 条旧单测当作 UI 验收。
 
@@ -367,7 +371,7 @@
 - B3 未新增 VA 编号。
 - B4 未新增 VA 编号；新增两项工程事实：
   - debug 构建会写 `diag/camera-trace.jsonl`（C01），文件可经诊断页分享；
-  - `androidTest` 基建已建立（Compose UI test + AndroidJUnitRunner），但当前测试机 `M2012K11AC` 拒绝安装 instrumentation 测试包（普通 APK 可装）；`testOnly=false`、中性包名、`pm install` 均失败。
+  - `androidTest` 基建已建立（Compose UI test + AndroidJUnitRunner），但当前测试机 `M2012K11AC` 会拦截 instrumentation 启动 `ComponentActivity`（`Abort background activity starts`）；测试包已能安装，用例仍未执行。
 - 实现备注：
   - `intervalSpeedLimit` 仍按最近的区间起/终点相机取值，缺少真正 section ID；跨 link/多区间需路测。
   - `VA-N04` 仅补了 600ms verify 的 `guideActive` 守卫；旧 pin/fullView 延迟任务未做完整归属治理。
