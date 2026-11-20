@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03 | JVM `154/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03 | JVM `154/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -325,7 +325,7 @@
 - `LocationRepository.refreshPermissions()` 转发；`MainActivity` 在权限回调 granted 时调用（覆盖 coarse→fine 与首次授予）。
 - 未证明：无 JVM 覆盖（LocationManager）；需真机验证“先拒绝精确定位→再授予”后 GPS/fused 是否开始产出。
 
-### 6.18 VA-F03 后台/锁屏导航语音（`f9ece15`）
+### 6.18 VA-F03 后台/锁屏导航语音（`f9ece15`、`ed3c691`）
 
 - 产品决策：导航切后台或锁屏后继续播报（已写入 `DECISIONS_AND_BOUNDARIES.md §2.8`、`PRODUCT_REQUIREMENTS.md §2.8`）。
 - 新增 `NavSpeaker` 接口；`TtsPlayer` 实现它，仍用 application context。
@@ -376,7 +376,7 @@
 | VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
 | VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试。**设备拒绝启动测试 Activity，未执行**；按用户 2026-11-20 决定暂缓，代码保留、不做未验证结论。 |
 | VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，按用户 2026-11-20 决定暂缓。 |
-| VA-F03 | Activity停止收集UI状态后MiMo没有新导航输入 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / f9ece15 | 语音改由 `BaiduNavSource` 观察状态驱动，application context + `NavSpeaker`；UI 不再触发。+5 纯函数测试。锁屏/后台/退出停止需真机。 |
+| VA-F03 | Activity停止收集UI状态后MiMo没有新导航输入 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / f9ece15, ed3c691 | 语音改由 `BaiduNavSource` 观察状态驱动，application context + `NavSpeaker`；UI 不再触发。+5 纯函数测试。锁屏/后台/退出停止需真机。 |
 | VA-F04 | 偏航成功未显式同步App路线几何 | B/P0 | 尚未开始 | — | 先取证：需 SDK 偏航回调序列与 route hash。 |
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
 | VA-F06 | GPS样本停止时通知不随速度能力过期 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseService 通知改为 latest + status 组合；需锁屏/停止 GPS 真机。 |
