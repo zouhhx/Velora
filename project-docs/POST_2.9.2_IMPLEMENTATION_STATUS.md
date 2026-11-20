@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（文档 `5021599`） | 文档一致性、C01 采集格式与 debug 记录器、F01/F02 instrumentation 测试 | JVM `140/0/2`；`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（设备 USB 安装受限） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`） | 文档一致性、C01 采集格式与 debug 记录器、F01/F02 instrumentation 测试、N05 算路归属 | JVM `143/0/2`；`assembleDebugAndroidTest` 成功；**instrumentation 未执行**（设备 USB 安装受限） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -171,6 +171,22 @@
   `gradlew connectedDebugAndroidTest`；届时把真实结果补进本节。
 - 说明：这 4 条测试依赖 Compose `LaunchedEffect` 的取消语义，JVM 单测无法等价覆盖；在设备执行前，不把 `NavStartGate` 的 4 条旧单测当作 UI 验收。
 
+### 6.4 VA-N05 算路/选路请求归属
+
+- 新增 `data/nav/PlanRequestOwner.kt`：单调 token（`begin`/`cancel`/`isCurrent`），纯 JVM 可测，不引入队列或状态机。
+- `BaiduNavSource`：
+  - `plan()` 先 `cancelPlan("new-request")` 再取新 token；旧 handler 用 `removeRequestByHandler` 取消（`runCatching`），同时取消 700ms 重试、清空 `pendingPlan/pendingPlanResult`；
+  - SUCCESS / TO_NAVI / FAILED / CANCELED 分支先校验 token，迟到消息只记 `drop stale plan message`，不再写 `routeReady/route/status`；
+  - 700ms 补抓与 queued plan 执行前都校验 token；
+  - 被新请求取代的旧请求**不回调 false**（superseded 不是 failed），避免旧请求把新请求的状态改成“算路失败”；
+  - `stop()` 调用 `cancelPlan("nav-stop")`，结束会话时丢弃在途算路；
+  - `selectRoute` 的 `onSelectComplete` 校验 `_selectedRouteIndex == index`，慢回调不覆盖后一次选择。
+- 测试：`PlanRequestOwnerTest` 3 条；累计 `testDebugUnitTest` **143 / 0 failures / 2 skipped**。
+- 未证明：
+  - `removeRequestByHandler` 是否真正终止 native 算路未验证（只按 9.0.2 AAR 的 `javap` 签名确认存在）；
+  - 没有 instrumentation/真机覆盖 SUCCESS/TO_NAVI 乱序、旧 handler 迟到回调；
+  - “取消旧请求不回调”要求 UI 由新请求的结果收尾，需真机确认不会停在“规划路线中…”。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -179,7 +195,7 @@
 | VA-N02 | guide创建失败缺少场景回滚 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | startGuide 失败统一 failGuideStart()：恢复显示开关/巡航场景、清 App 侧 View/active 标记；不盲调部分初始化 manager 的完整生命周期。SDK onCreate 失败语义需真机。 |
 | VA-N03 | 停止链前序异常会跳过最终destroy | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | stop 保留 manager 句柄直到最终 onDestroy；onPause/onStop/onDestroy 分别 runCatching；removeNaviListener；空 manager 也执行共享场景恢复。静态 SDK 无法 JVM 单测，需真机异常注入。 |
 | VA-N04 | 旧延迟命令可作用于新导航场景 | B/P1 | 部分解决 | post-2.9.2 / 57452d5 | 600ms verify 现在检查 guideActive，避免作用到新会话；旧 pin/fullView 延迟任务和其他跨会话归属尚未完整处理，不标为全部解决。 |
-| VA-N05 | 算路和选路完成结果缺少请求归属 | B/P1 | 尚未开始 | — |  |
+| VA-N05 | 算路和选路完成结果缺少请求归属 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / B4 | `PlanRequestOwner` token + `removeRequestByHandler` + 700ms 补抓/queued plan 归属 + select 回调校验；3 条 JVM 测试。SDK 取消语义与乱序时序需真机。 |
 | VA-N06 | guide回调的状态复合更新与线程边界不完整 | B/P1 | 尚未开始 | — |  |
 | VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 尚未开始 | — |  |
 | VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 尚未开始 | — |  |
@@ -221,7 +237,7 @@
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 尚未开始 | — |  |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 尚未开始 | — |  |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条（累计 **140/0/2**）和 4 条 instrumentation（已编译、未执行）。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条、`PlanRequestOwnerTest` 3 条（累计 **143/0/2**）和 4 条 instrumentation（已编译、未执行）。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 尚未开始 | — |  |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
@@ -238,7 +254,7 @@
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
 - **进行中**：VA-C01（采集器/格式/分析脚本已就绪，等待真实 `camera-trace.jsonl`；过滤未实现）。
-- **下一批候选**：VA-I03（缺速度产品口径）、VA-P04/P05（Provider 生命周期与连接代际）、VA-N05–N08（算路归属、回调线程、宿主 detach、TTS 网络取消）、VA-M02/M03/S01（双地图兼容、预览路线、搜索异步出口）。
+- **下一批候选**：VA-I03（缺速度产品口径）、VA-P04/P05（Provider 生命周期与连接代际）、VA-N06–N08（回调线程、宿主 detach、TTS 网络取消）、VA-M02/M03/S01（双地图兼容、预览路线、搜索异步出口）。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
 - **等待产品决策**：VA-I03、VA-O04。
 - **暂缓/已接受**：VA-O03。

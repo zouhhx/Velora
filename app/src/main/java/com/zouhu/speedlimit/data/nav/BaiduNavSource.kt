@@ -112,6 +112,11 @@ class BaiduNavSource : NavSource {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** VA-N05: every plan response must match the newest request before writing state. */
+    private val planOwner = PlanRequestOwner()
+    private var planHandler: Handler? = null
+    private var captureRetry: Runnable? = null
+
     private var activity: Activity? = null
     private var lifecycleOwner: LifecycleOwner? = null
     private var lifecycleObserver: LifecycleEventObserver? = null
@@ -235,6 +240,10 @@ class BaiduNavSource : NavSource {
 
     fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
         NavTrace.log("ROUTE", "plan request naviInited=$naviInited uid=${!endUid.isNullOrBlank()}")
+        // A new destination supersedes the old request: drop its handler and its queued
+        // callback instead of letting a late SUCCESS overwrite the new route.
+        cancelPlan("new-request")
+        val generation = planOwner.begin()
         // GPS start is WGS84; Baidu route plan expects bd09. End (POI) is already bd09.
         val (sLat, sLng) = com.zouhu.speedlimit.data.map.baidu.CoordUtil.wgs84ToBd09(start.lat, start.lng)
         val s = BNRoutePlanNode.Builder().name("起点").latitude(sLat).longitude(sLng).build()
@@ -248,6 +257,10 @@ class BaiduNavSource : NavSource {
         _status.value = "算路中…"
         val handler = object : Handler(Looper.getMainLooper()) {
             override fun handleMessage(msg: Message) {
+                if (!planOwner.isCurrent(generation)) {
+                    NavTrace.log("ROUTE", "drop stale plan message what=${msg.what}")
+                    return
+                }
                 when (msg.what) {
                     IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_SUCCESS -> {
                         NavTrace.log("ROUTE", "SUCCESS")
@@ -256,7 +269,7 @@ class BaiduNavSource : NavSource {
                                 "算路成功 ${routePaths.firstOrNull()?.size ?: 0}点 · ${_routeTabs.value.size}条"
                         } else {
                             _status.value = "算路成功，等待路线数据…"
-                            mainHandler.postDelayed({ captureRoute() }, 700)
+                            scheduleCapture(generation)
                         }
                         routeReady = true
                         onResult(true)
@@ -275,34 +288,77 @@ class BaiduNavSource : NavSource {
                         NavTrace.log("ROUTE", "FAILED/CANCELED what=${msg.what}")
                         _status.value = "算路失败 msg=${msg.what}"
                         routeReady = false
+                        planHandler = null
+                        cancelCaptureRetry()
                         onResult(false)
                     }
                 }
             }
         }
+        planHandler = handler
         val doPlan = {
-            val ok = runCatching {
-                BaiduNaviManagerFactory.getRoutePlanManager()
-                    .routePlan(
-                        listOf(s, eb.build()),
-                        IBNRoutePlanManager.RoutePlanPreference.ROUTE_PLAN_PREFERENCE_DEFAULT,
-                        Bundle(),
-                        handler,
-                    )
-            }.onFailure { Log.w(TAG, "routePlan throw: ${it.message}") }.getOrDefault(false)
-            if (!ok) {
-                _status.value = "算路请求失败"
-                onResult(false)
+            if (!planOwner.isCurrent(generation)) {
+                NavTrace.log("ROUTE", "skip stale queued plan")
+            } else {
+                val ok = runCatching {
+                    BaiduNaviManagerFactory.getRoutePlanManager()
+                        .routePlan(
+                            listOf(s, eb.build()),
+                            IBNRoutePlanManager.RoutePlanPreference.ROUTE_PLAN_PREFERENCE_DEFAULT,
+                            Bundle(),
+                            handler,
+                        )
+                }.onFailure { Log.w(TAG, "routePlan throw: ${it.message}") }.getOrDefault(false)
+                if (!ok) {
+                    _status.value = "算路请求失败"
+                    planHandler = null
+                    onResult(false)
+                }
             }
         }
         // routePlan only works after navi initSuccess; queue until then.
         if (naviInited) {
             doPlan()
         } else {
-            pendingPlan?.let { pendingPlanResult?.invoke(false) }
+            // A newer request already cleared the previous queued plan in cancelPlan();
+            // dropping its callback is correct (superseded is not a failure).
             pendingPlan = doPlan
             pendingPlanResult = onResult
         }
+    }
+
+    /**
+     * Drop the in-flight plan handler and its 700 ms retry. The callback is intentionally
+     * not invoked: this request was superseded or cancelled, not failed.
+     */
+    private fun cancelPlan(reason: String) {
+        planOwner.cancel()
+        planHandler?.let { handler ->
+            runCatching {
+                BaiduNaviManagerFactory.getRoutePlanManager().removeRequestByHandler(handler)
+            }.onFailure {
+                NavTrace.log("ROUTE", "removeRequestByHandler threw ${it.javaClass.simpleName}")
+            }
+        }
+        planHandler = null
+        cancelCaptureRetry()
+        pendingPlan = null
+        pendingPlanResult = null
+        NavTrace.log("ROUTE", "plan cancelled: $reason")
+    }
+
+    private fun scheduleCapture(generation: Int) {
+        cancelCaptureRetry()
+        val retry = Runnable {
+            if (planOwner.isCurrent(generation)) captureRoute()
+        }
+        captureRetry = retry
+        mainHandler.postDelayed(retry, 700)
+    }
+
+    private fun cancelCaptureRetry() {
+        captureRetry?.let { mainHandler.removeCallbacks(it) }
+        captureRetry = null
     }
 
     /**
@@ -325,6 +381,12 @@ class BaiduNavSource : NavSource {
         val listener = object : IBNRoutePlanManager.SelectRouteListener {
             override fun onSelectComplete() {
                 mainHandler.post {
+                    // A later tap may already have selected another tab; never let the
+                    // slower callback overwrite the newer choice (VA-N05).
+                    if (_selectedRouteIndex.value != index) {
+                        NavTrace.log("ROUTE", "drop stale select callback index=$index")
+                        return@post
+                    }
                     routePaths.getOrNull(index)?.let { points ->
                         _state.value = _state.value.copy(route = points)
                     }
@@ -624,6 +686,8 @@ class BaiduNavSource : NavSource {
         stopping = true
         try {
             NavTrace.log("GUIDE", "stop requested active=$guideActive")
+            // Any route plan still in flight belongs to the session that is ending.
+            cancelPlan("nav-stop")
             stopHeartbeat()
             val manager = guideManager
             val view = _guideView.value
