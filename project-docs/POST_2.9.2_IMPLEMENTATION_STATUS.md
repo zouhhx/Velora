@@ -155,7 +155,7 @@
   - 分析脚本只在合成样本上跑通，未用真实道路数据校准。
 - 收口条件：按规范 §4 跑 S1–S4，导出 `camera-trace.jsonl`，用分析脚本回答规范 §6 的五个问题后，再决定是否实现过滤。
 
-### 6.3 VA-F01/F02 320ms 窗口验证（`0f21dc6`，测试就绪、执行被设备限制）
+### 6.3 VA-F01/F02 320ms 窗口验证（`0f21dc6`，暂缓；测试就绪、执行被设备限制）
 
 - 代码：把 320ms 启动窗口抽成 `ui/nav/NavStartWindow.kt` 的 `NavStartWindowEffect`；`CruiseScreen` 改为调用它。token 生成/消费、`live`/`showSearch` 取消、失败回搜索的语义保持不变。
 - 测试：新增 `app/src/androidTest/.../NavStartWindowTest.kt` 4 条（真机/模拟器 Compose 测试）：
@@ -284,7 +284,7 @@
 - `publish/runCity/runSearch/finish/done` 全部检查 `disposed` 与序号。
 - 未证明：无 Compose/UI 测试；百度 SDK 是否把旧响应派给新 listener 仍未核实（报告已列为 SDK 运行语义）。
 
-### 6.12 VA-M02 双地图兼容性：先补证据，不下结论（`b7e3124`）
+### 6.12 VA-M02 双地图兼容性：先补证据，不下结论（`b7e3124`，暂缓）
 
 - 在 `MapScreen` 增加 `[MAPVIEW] create/destroy/loaded id=...` 日志：
   - `destroyMapOnce()` 只在一次性 CAS 成功后记录；
@@ -307,7 +307,7 @@
 | VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | TTS 记录 activeCall；`stop()` 取消 Call + stop/release player + 清 lastText；generation 阻止旧响应播放；`navActive=false` 触发 stop。无 JVM 覆盖。 |
 | VA-N09 | 导航仲裁状态未作为combine输入 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseViewModel 把 _navActive 纳入 combine；需静止/无新定位场景真机。 |
 | VA-M01 | 同一TextureMapView有两个销毁所有者 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 为 TextureMapView 增加一次性 destroy 标记；需 20 次预览/导航循环与 View 计数。 |
-| VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 等待设备或真实道路验证 | post-2.9.2 / b7e3124 | 已加 `[MAPVIEW] create/destroy/loaded` 日志用于 20 次循环计数；未执行循环，不判断兼容性。 |
+| VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 暂缓处理 | post-2.9.2 / b7e3124 | 已加 `[MAPVIEW] create/destroy/loaded` 日志用于 20 次循环计数；未执行循环。按用户 2026-11-20 决定暂缓。 |
 | VA-M03 | 退出搜索预览不等于取消预览路线 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `clearPreviewRoute()` 在搜索返回时取消在途算路并清路线/标签/状态；活动 guide 时不动。需真机视觉确认。 |
 | VA-M04 | 定位失效阻断Polyline删除并保留旧位置Marker | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 先同步路线再处理定位早退，删旧 Marker/Polyline；需关闭 GPS/隧道真机。 |
 | VA-S01 | 搜索序号和销毁没有覆盖全部异步出口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `disposed` + 空查询/输入即失效 + onDispose 移除超时并销毁前置位；所有异步出口校验。SDK 旧响应派发语义仍需运行验证。 |
@@ -331,8 +331,8 @@
 | VA-G01 | 位置GOOD与道路匹配置信度之间缺少第二道校验 | D/P0 | 尚未开始 | — | 先取证：需原始 path/link/probability/dir/elevated 与真实道路。 |
 | VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 尚未开始 | — |  |
 | VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
-| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试（A→B、重开搜索、开演示、只消费一次）。**测试 APK 已构建但未执行**（设备 USB 安装受限），仍不能标为已验证。 |
-| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，需先解除设备安装限制。 |
+| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试。**设备拒绝启动测试 Activity，未执行**；按用户 2026-11-20 决定暂缓，代码保留、不做未验证结论。 |
+| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，按用户 2026-11-20 决定暂缓。 |
 | VA-F03 | Activity停止收集UI状态后MiMo没有新导航输入 | A/P1 | 尚未开始 | — |  |
 | VA-F04 | 偏航成功未显式同步App路线几何 | B/P0 | 尚未开始 | — | 先取证：需 SDK 偏航回调序列与 route hash。 |
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
@@ -345,8 +345,8 @@
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 尚未开始 | — |  |
 | VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条、`PlanRequestOwnerTest` 3 条、`MergedBaiduProviderCloseTest` 1 条（累计 **144/0/2**）和 4 条 instrumentation（已编译、未执行）；N06–N08/P05/M03/S01 无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 尚未开始 | — |  |
-| VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
-| VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 等待设备或真实道路验证 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
+| VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 暂缓处理 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
+| VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 暂缓处理 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
 | VA-O03 | 导航显示开关与默认比例尺未达到用户预期 | C/P2 | 暂缓处理 | — | 部分结果用户已接受；当前不作为数据链首批。 |
 | VA-O04 | 搜索排序的近处优先未符合用户反馈 | C/P2 | 等待产品决策 | — | 需先定距离/相关度与跨城保留策略。 |
 | VA-R01 | 撤回“双View必然错误，应直接合并地图” | E/— | 不再适用/已撤回 | — | 原报告已撤回；不重新采用。 |
@@ -359,11 +359,11 @@
 
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
-- **暂缓（外部条件）**：VA-C01（采集器/格式/分析脚本已交付，等待真实 `camera-trace.jsonl`；过滤未实现）。
+- **暂缓（设备/道路）**：VA-C01（采集器已交付）、VA-F01/F02（测试已编译、设备拒绝启动测试 Activity）、VA-M02（证据日志已加）、VA-O01/O02。
 - **下一批候选**：VA-L02/L03（灯时间锚点）、VA-G02/G03（定位字段/时间）、VA-F03/F04/F07–F11（后台/权限/返回/恢复）、VA-E01/E03（维护债/旧 AK）。VA-I03/O04 等待产品口径；VA-M02/O01/O02 等待设备。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
 - **等待产品决策**：VA-I03、VA-O04。
-- **暂缓/已接受**：VA-O03（用户接受现状）、VA-C01（等待路测数据）。
+- **暂缓/已接受**：VA-O03（用户接受现状）；其余见上一条。
 - **已撤回**：VA-R01–R07。
 
 ## 9. 新问题
