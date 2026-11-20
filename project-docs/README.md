@@ -1,7 +1,7 @@
 # Velora 项目文档
 
 > 本目录是 **Velora 2.9.2 的长期项目知识库**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-11-19 19:25**。
+> 最后核对时间：**2026-11-20 09:00**（补入 post-2.9.2 的 B1–B3 实施结果）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -23,21 +23,24 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | **2.9.2 / versionCode 34** |
+| 当前版本 | **2.9.2 / versionCode 34**（post-2.9.2 批次未发版、未 bump） |
 | 当前分支 | `main` |
 | 基线 tag | **`v2.9.2`** |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 2.9.2 代码状态 | **已提交**；工作区应为干净状态 |
+| 当前 HEAD | **`1a606cb`**（B3 文档提交，2026-11-19 23:06） |
+| 当前开发批次 | **B1 → B2 → B3 已提交**；B4 进行中（见 `POST_2.9.2_IMPLEMENTATION_STATUS.md`） |
+| 2.9.2 代码状态 | **已提交**；工作区干净 |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写） |
-| 工作区 | 已提交；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
-| 当前 APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB（2026-11-18 10:49）；MD5 `7ff14ca15dc3084948fbe42ec0db9360`，SHA256 `f984166f22742736ce9cf5ec06901356c3fc9c05487fe952086bd014cb5858cd` |
-| 当前单测 | **113 / 0 失败 / 2 live skipped** |
+| 工作区 | 干净；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
+| `dist` APK | `dist/Velora-preview-debug.apk`，2.9.2/34（2026-11-18 10:49）；**不含 B1–B3**，仅代表 2.9.2 基线 |
+| 当前可安装包 | `app/build/outputs/apk/debug/app-debug.apk`（2026-11-19 23:01，含 B3）；真机验证请用这个或重新构建 |
+| 当前单测 | **134 / 0 失败 / 2 live skipped** |
 
 > 读文档时先记住：**2.9.2 已提交为 `main` 基线（tag `v2.9.2`）。** 任何“已提交/已合并”的说法以 git tag/commit 为准。
 
 ### 2.1 2026-11-19 真机结论（当前阶段）
 
-用户已给出一轮 2.9.2 真机结论，当前进入 **“冻结修补、只做报告”** 阶段：
+用户已给出一轮 2.9.2 真机结论，据此对 **2.9.2 导航显示项** 进入 **“冻结修补、只做报告”**（不代表整个项目停止开发）：
 
 | 项 | 结果 |
 |---|---|
@@ -52,7 +55,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 车信车道 | ⛔ 商业收费，用户不再讨论/不采购 |
 | 个性化地图 | ⏸ 未排期，用户认可当前样式 |
 
-> 用户表示导航“有点想放弃”；这不是正式删除导航的决议，但当前**不修 Bug、只记录**。详见 `BUG_TRACKER.md` §0 / `HANDOFF.md` §4。
+> 用户表示导航“有点想放弃”；这不是正式删除导航的决议。**冻结范围**只覆盖上表的 2.9.2 导航显示/搜索排序问题；post-2.9.2 的 VA 审查修复（B1 起）已由用户另行授权并持续推进。详见 `BUG_TRACKER.md` §0 / `HANDOFF.md` §4。
 
 ## 3. 技术栈
 
@@ -101,7 +104,8 @@ mimo.api.key=...      # MiMo TTS
 ```
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
-- 当前构建：`BUILD SUCCESSFUL`，113 tests / 0 failures / 2 live skipped。
+- 当前构建：`BUILD SUCCESSFUL`，134 tests / 0 failures / 2 live skipped。
+- `dist/` 里的 APK 仍是 2.9.2 基线（不含 B1–B3）；post-2.9.2 批次未发版，验证请安装 `app/build/outputs/apk/debug/app-debug.apk` 或重新 `build.ps1` 后覆盖 `dist/`。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
 - 当前分支没有 remote；仓库只有本机副本。
@@ -135,7 +139,7 @@ mimo.api.key=...      # MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 113 tests / 0 failures / 2 live skipped。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 134 tests / 0 failures / 2 live skipped。
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。

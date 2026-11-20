@@ -78,15 +78,19 @@ AppGraph (direct-only)
 | `BaiduHorizonProvider` | 超视距 WebSocket + lamp `static_lamp_search`/`dynamic_lamp_search` | position/link/限速/坡度/曲率/warning、相机、WS 红绿灯、lamp 多方向红绿灯 |
 | `BaiduCruiseProvider` | HTTP 小客车巡航 `detection`/`refresh` | `camera_list`、区间相机、`link_info`/限速；移动时每 30s 刷新，距离每 GPS 帧本地重算 |
 
-`MergedBaiduProvider` 合并优先级（`RoadDataMerger.merge`）：
+`MergedBaiduProvider` 合并规则（`RoadDataMerger.merge`，post-2.9.2 / B3 之后）：
 
-- `speedLimit`：horizon 优先，http 兜底；
-- `cameras`：horizon 有相机则用 horizon，否则 http；
+- 先看 `isValid`：**失效源不得贡献** roadId/pathId/限速/相机/区间/时间戳/置信度；
+- `speedLimit`：只表示当前道路限速；horizon 有真实道路限速则用，http 兜底（HTTP 当前没有道路限速字段，所以通常是 `null`，**不再用摄像头限速填充**）；
+- `cameras`：horizon **含测速相机**时用 horizon，否则用 http（只看列表非空会把 HTTP 测速点整表遮掉）；
+- `cameraSpeedLimit`：跟随所选相机源；`intervalSpeedLimit`：跟随所选区间源；
 - `lanes`：horizon 有则用 horizon，否则 http；
 - `trafficLight`：horizon 优先，http 兜底；
 - `interval`：horizon 非 NONE 优先，否则 http；
-- `cameraAhead/cameraType/distance`：跟随所选相机源；
-- `confidence/timestamp/valid`：取较大/OR。
+- `cameraAhead/cameraType/distance`：跟随所选相机源（同一台相机同时提供类型/距离/自身限速）；
+- `confidence/timestamp`：仅在有效源之间取较大；`isValid = horizon || http`。
+
+> 这段是 B1–B3 修改后的真实行为；`DECISIONS_AND_BOUNDARIES.md §2.7` 记录了对应的产品语义。
 
 ### 3.3 UI 状态
 
@@ -105,6 +109,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `roadUsable = status.cruiseData && !navActive`；
 - 限速/相机/车道/红绿灯只在 `roadUsable` 时展示；
 - `cameraAhead = status.cruiseData && road.cameraAhead && distance ≤ 800m`（区间 INSIDE 强制保持）；
+- `LimitSign`/超速判定用 `road.speedLimit`；`CameraCapsule` 用 `state.cameraLimit`（来自 `road.cameraSpeedLimit`）；区间平均用 `road.intervalSpeedLimit`；
 - `OverSpeedDetector.classify(speed, limit, cameraAhead, interval.phase, threshold)`；
 - 进入 SEVERE 且 soundEnabled 且非导航 → `BeepPlayer`。
 
