@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28 | JVM `137/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21 | JVM `143/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -386,6 +386,13 @@
 - 测试：`LocationQualityTest` +1（缺精度：可显示地图、不可喂道路数据、不可显示速度）。
 - 仍缺：缺航向（bearing）仍上传 0°，未纳入本次决策；目标机缺字段频率未统计。
 
+### 6.26 VA-O04 搜索排序（`850d91a`，Q-21）
+
+- 新增 `SearchRanking`：T0 名称完全匹配、T1 名称包含完整查询、T2 查询包含名称、T3 类别/模糊；同层按距离升序，未知距离最后，上限 30。
+- `NavSearchScreen` 的 `remoteFirst` 启发式被替换；本地/全国结果先按 uid 去重，再统一排序；城市兜底同样走 `SearchRanking`。
+- 测试：`SearchRankingTest` 6 条（跨城精确优先、类别距离、完整匹配优先、未知距离、去重、上限）。
+- 未证明：未做真机“健身房/充电”回放；排序质量需用户实际搜索确认。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -436,12 +443,12 @@
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 部分解决 | post-2.9.2 / 7419b76 | Q-26：删除网关实现与 22 条测试；保留迁移与兼容字段；NoOpProvider 占位。 |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除，累计 **137/0/2**和 4 条 instrumentation（已编译、未执行）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除、`SearchRankingTest` +6，累计 **143/0/2**和 4 条 instrumentation（已编译、未执行）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-25：保留旧 AK；设置→关于新增重置入口（确认框），删除 noBackup 键回退 BuildConfig。需真机确认切源。 |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 暂缓处理 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 暂缓处理 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
 | VA-O03 | 导航显示开关与默认比例尺未达到用户预期 | C/P2 | 暂缓处理 | — | 部分结果用户已接受；当前不作为数据链首批。 |
-| VA-O04 | 搜索排序的近处优先未符合用户反馈 | C/P2 | 等待产品决策 | — | 需先定距离/相关度与跨城保留策略。 |
+| VA-O04 | 搜索排序的近处优先未符合用户反馈 | C/P2 | 代码已修改，等待验证 | post-2.9.2 / 850d91a | Q-21：相关度分层（T0–T3）+ 层内距离；跨城精确仍优先；+6 测试。需真机回放“健身房/充电”。 |
 | VA-R01 | 撤回“双View必然错误，应直接合并地图” | E/— | 不再适用/已撤回 | — | 原报告已撤回；不重新采用。 |
 | VA-R02 | 撤回“所有不可用定位都立即清空道路数据” | E/— | 不再适用/已撤回 | — | 原报告已撤回；不重新采用。 |
 | VA-R03 | 撤回“必须完整sessionId状态机/SDK无取消只能排队” | E/— | 不再适用/已撤回 | — | 原报告已撤回；不重新采用。 |
@@ -453,9 +460,9 @@
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
 - **暂缓（设备/道路）**：VA-C01（采集器已交付）、VA-F01/F02（测试已编译、设备拒绝启动测试 Activity）、VA-M02（证据日志已加）、VA-O01/O02。
-- **下一批候选**：VA-G01/G03（定位/绑路，需原始数据）、VA-F04/F10（偏航/生命周期，需 SDK/真机证据）、VA-L01（需原始灯数据）；VA-O04 等待产品口径。C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
+- **下一批重点**：2.9.3 验收（§12）；VA-G01/G03、VA-F04/F10、VA-L01 继续等原始数据/真机证据。C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
-- **等待产品决策**：VA-O04。
+- **等待产品决策**：无（O04 已决策实施）。
 - **暂缓/已接受**：VA-O03（用户接受现状）；其余见上一条。
 - **已撤回**：VA-R01–R07。
 
@@ -502,9 +509,9 @@
 | VA-L02 灯时间戳 | 缺失/远未来时间戳隐藏；+2 测试 | 不同方向各自 timestamp 仍取首条；需原始响应 | 暂缓（数据） |
 | VA-E02 测试覆盖 | 154 JVM 测试；4 条 instrumentation 已编译 | Compose/SDK 回调无可执行回归；MIUI 拒绝测试 Activity | 持续补测，不单独立项 |
 
-### 11.3 等待产品决策（1 条）
+### 11.3 等待产品决策（0 条）
 
-- **VA-O04**：搜索排序（距离优先/相关度/混合、跨城保留）。见 `OPEN_QUESTIONS.md Q-21`。
+- 无。O04 已于 2026-11-20 决策并实施（§6.26）。
 
 > I03、E01、E03、G02 已于 2026-11-20 关闭决策并实施；见 §6.21–§6.25。
 
@@ -526,3 +533,36 @@
 - Q-21 搜索排序（O04）——仍未决
 
 > Q-24、Q-25、Q-26、Q-27、Q-28 已于 2026-11-20 决策并实施；保留在 `OPEN_QUESTIONS.md` 作为历史记录。
+
+
+## 12. 2.9.3 (35) 发布候选与验收（2026-11-20）
+
+### 12.1 版本与产物
+
+- `versionCode 35 / versionName 2.9.3`；**2.10.0 跳过**，后续版本不得使用该号。
+- 当前 `app-debug.apk` 为 2.9.3 候选；`dist/Velora-preview-debug.apk` 仍是 2.9.2 基线，验收通过前不替换。
+- 候选包含 B1–B4 全部代码，但 36 项 VA 仍是“代码已修改，等待验证”。
+
+### 12.2 设备状态
+
+- 三星 Galaxy S24 已连接 Windows（MTP 可见：`SAMSUNG Mobile USB Composite Device`），但 `adb devices` 为空，设备管理器无 ADB Interface → USB 调试未开启或未授权。
+- 因此本轮**未能执行** instrumentation；4 条 Compose 测试与室内手工验收待设备就绪。
+
+### 12.3 室内可验收（不路测）
+
+- 安装/冷启动/权限拒绝与 coarse→fine 升级（F07/Q28）。
+- 地图展开/收起循环、`[MAPVIEW] create/destroy` 计数（M01/M02）。
+- 搜索“健身房/充电”排序、预览→系统返回、旧结果不回填（O04/F09/M03/S01）。
+- 设置→关于“重置巡航 AK 为内置”（E03）。
+- 若室内可算路：导航启动/退出 ×3、A→B 320ms 改选、1.2s 内点总览（F01/F02/N04/F08）。
+
+### 12.4 必须路测
+
+- 后台/锁屏 TTS 持续播报与退出即停（F03/N08/Q27）。
+- 区间平均覆盖率隐藏（I03/Q24）。
+- 灯/路口、偏航重算、20 次地图循环（L01/L02/F04/M02/O01/O02）。
+
+### 12.5 完成标准
+
+- 每个验收项更新对应 VA 状态；未执行/未通过保持“代码已修改”或“暂缓”。
+- 验收通过后再替换 `dist/`、更新 README 的候选包路径与 commit，并打 tag。
