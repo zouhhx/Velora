@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志 | JVM `144/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11 | JVM `149/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -293,6 +293,31 @@
 - 这些日志用于报告 §10.6 建议的“20 次预览/导航循环”计数，不改变地图行为。
 - 仍为“等待设备或真实道路验证”：尚未执行循环，也没有白屏/GL/内存结论。
 
+### 6.13 VA-L02 灯时间戳缺失/未来值（`98947fd`，部分解决）
+
+- `LampDynamicClient`：Baidu 未给 `timestamp` 时不再用手机 `now` 兜底，改为 `0L`（“龄期未知”）。
+- `TrafficLightResolver.resolve()`：`timestampMs <= 0` 直接返回 null（隐藏灯）；`now` 早于时间戳超过 60s 视为不可信并隐藏；60s 内的小偏差仍按 0 龄处理。
+- 测试：`TrafficLightResolverTest` +2（缺失时间戳、远未来时间戳）。
+- 仍缺：不同方向条目各自的 timestamp 仍取首条；需原始响应/离线 fixture 才能定义方向级龄期，不在本轮编造。
+
+### 6.14 VA-L03 导航灯的 HUD 时间锚点（`98947fd`）
+
+- `NavUiState.NavTrafficLight` 增加 `receivedAtMs`；`BaiduNavSource` 回调时写入，`SimNavSource` 每帧写入。
+- 新增 `navTrafficLightInfo()`：HUD 用 `receivedAtMs` 作为 `TrafficLightInfo.timestampMs`，不再在每次重组时取 `System.currentTimeMillis()`；`distanceM` 改为 0（仅作胶囊范围门控，不再是伪造的 100m）。
+- 测试：`NavTrafficLightInfoTest` 3 条（锚点稳定、未知倒计时、空灯）。
+- 仍缺：真实导航灯交付本身在当前设备上未达成（用户已接受缺失）；倒计时视觉稳定性需真机。
+
+### 6.15 VA-F09 搜索页返回层级（`98947fd`）
+
+- `NavSearchScreen` 增加 `BackHandler { onBack() }`：系统返回先关闭搜索/清预览路线，不再穿透到外层去收起地图而把搜索页留在原位。
+- 未证明：无 Compose UI 测试；与设置/演示叠加时的顺序需真机点按。
+
+### 6.16 VA-F11 TTS 失败不再被去重（`98947fd`）
+
+- `TtsPlayer.speak()` 不再在请求前写 `lastText`；只有 `MediaPlayer` 成功 `start()` 后才记录。
+- 网络失败/解码失败/播放失败时保留可重试性；`stop()` 仍清空 `lastText`。
+- 未证明：无 JVM 覆盖（MediaPlayer/真实网络）；联网恢复、后台语音（F03）仍是独立问题。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -326,8 +351,8 @@
 | VA-I04 | NONE配合区间终点被显示为0m后进入区间 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b, 5290ed6, 57452d5 | 区间文案由 phase 驱动；phase=NONE 不再显示“进入区间 0m”。B3 区间字段拆分后图标/文案一致性仍需真机。 |
 | VA-I05 | 最近普通摄像头可隐藏活动区间 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, 5290ed6, 57452d5 | 活动区间不再依赖最近摄像头类型；平均判定改用 intervalSpeedLimit。B3 起跨 link 长度改为距离差。仍需真机视觉与路测。 |
 | VA-L01 | 灯候选和缓存不足以证明属于眼前路口 | D/P0 | 尚未开始 | — | 先取证：需 static/dynamic 原始候选、路口视频与 link/方向。 |
-| VA-L02 | 缺失或不一致时间戳使巡航灯无法可靠判龄 | B/P1 | 尚未开始 | — |  |
-| VA-L03 | 导航灯在HUD重组时重建时间锚点与固定距离 | A/P1 | 尚未开始 | — |  |
+| VA-L02 | 缺失或不一致时间戳使巡航灯无法可靠判龄 | B/P1 | 部分解决 | post-2.9.2 / 98947fd | 缺失/远未来时间戳不再用本地 now 兜底，Resolve 直接隐藏；+2 测试。不同方向各自 timestamp 仍取首条，需原始响应。 |
+| VA-L03 | 导航灯在HUD重组时重建时间锚点与固定距离 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavTrafficLight.receivedAtMs` 作为稳定锚点；HUD 不再每次重组取 now，距离改为 0 门控值；+3 测试。真实灯交付/视觉需真机。 |
 | VA-G01 | 位置GOOD与道路匹配置信度之间缺少第二道校验 | D/P0 | 尚未开始 | — | 先取证：需原始 path/link/probability/dir/elevated 与真实道路。 |
 | VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 尚未开始 | — |  |
 | VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
@@ -339,11 +364,11 @@
 | VA-F06 | GPS样本停止时通知不随速度能力过期 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseService 通知改为 latest + status 组合；需锁屏/停止 GPS 真机。 |
 | VA-F07 | 粗定位升级精确定位后旧订阅不补注册 | B/P2 | 尚未开始 | — |  |
 | VA-F08 | 早期总览指令被较早排队的启动相机任务覆盖 | B/P2 | 尚未开始 | — |  |
-| VA-F09 | 搜索页内返回与系统返回处理不同层级 | A/P2 | 尚未开始 | — |  |
+| VA-F09 | 搜索页内返回与系统返回处理不同层级 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavSearchScreen` 增加 `BackHandler`，系统返回先关搜索/清预览路线。无 UI 测试。 |
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
-| VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 尚未开始 | — |  |
+| VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 尚未开始 | — |  |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条、`PlanRequestOwnerTest` 3 条、`MergedBaiduProviderCloseTest` 1 条（累计 **144/0/2**）和 4 条 instrumentation（已编译、未执行）；N06–N08/P05/M03/S01 无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6 条、`PlanRequestOwnerTest` 3 条、`MergedBaiduProviderCloseTest` 1 条、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3 条（累计 **149/0/2**）和 4 条 instrumentation（已编译、未执行）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 尚未开始 | — |  |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 暂缓处理 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 暂缓处理 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
@@ -360,7 +385,7 @@
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
 - **暂缓（设备/道路）**：VA-C01（采集器已交付）、VA-F01/F02（测试已编译、设备拒绝启动测试 Activity）、VA-M02（证据日志已加）、VA-O01/O02。
-- **下一批候选**：VA-L02/L03（灯时间锚点）、VA-G02/G03（定位字段/时间）、VA-F03/F04/F07–F11（后台/权限/返回/恢复）、VA-E01/E03（维护债/旧 AK）。VA-I03/O04 等待产品口径；VA-M02/O01/O02 等待设备。
+- **下一批候选**：VA-G02/G03（定位字段/时间）、VA-F03/F04/F07/F08/F10（后台/偏航/权限/恢复）、VA-E01/E03（维护债/旧 AK）；VA-L01 需原始灯数据。VA-I03/O04 等待产品口径；C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
 - **等待产品决策**：VA-I03、VA-O04。
 - **暂缓/已接受**：VA-O03（用户接受现状）；其余见上一条。
