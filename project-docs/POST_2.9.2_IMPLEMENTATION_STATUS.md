@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志 | JVM `144/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝测试包） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志 | JVM `144/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝测试包） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -213,7 +213,7 @@
 - `CruiseScreen` 在 `navActive=false` 时调用 `tts.stop()`，把“导航结束”与音频终止绑定。
 - 未证明：无 JVM 覆盖（MediaPlayer/真实网络）；锁屏、后台、快速进出导航的听感需真机。
 
-### 6.8 VA-P04 MergedProvider 的终结边界
+（`b7e3124`）
 
 - `SpeedLimitProvider` 增加默认 `close()`；`disconnect()` 保持“可重连”，`close()` 表示永久终结。
 - `MergedBaiduProvider.close()`：置 `closed`、stop/disconnect 子 Provider、取消内部 `scope`；`connect/startCruise/updateLocation` 在 closed 后直接返回。
@@ -221,20 +221,20 @@
 - 测试：`MergedBaiduProviderCloseTest` 1 条（disconnect 后仍合并；close 后不再合并；close 后 startCruise 不再下发）。
 - 未证明：真实 AK 切换路径（设置页已无输入）与 heap 保留链未验证。
 
-### 6.9 VA-P05 Horizon 连接回调的 socket 代际
+（`b7e3124`）
 
 - 新增 `socketGeneration`；每次 `openSocketLocked()` 递增并创建带代际的 `SocketListener(generation)`。
 - `onAuthenticated/onEvent/onClosed/onFailure` 先校验 `generation == socketGeneration`，旧连接的认证/事件/关闭不会清空或替换新快照。
 - `stopCruise()` 也递增代际，已在队列中的旧回调立即失效。
 - 未证明：无 WebSocket 集成测试；旧连接在途认证/消息跨重连的真实时序需真机日志。
 
-### 6.10 VA-M03 退出搜索预览时取消预览路线
+（`b7e3124`）
 
 - 新增 `BaiduNavSource.clearPreviewRoute()`：仅在无活动 guide 时执行；取消在途算路，清 `routePaths/routeTabs/selectedIndex/_state` 与状态文案。
 - `CruiseScreen` 的搜索页 `onBack` 调用它；开始导航（`onStartNav`）不清，保证真实导航路线不被抹掉。
 - 未证明：无 Compose UI 测试；“返回后地图立即无路线”需真机视觉确认。
 
-### 6.11 VA-S01 搜索异步出口
+（`b7e3124`）
 
 - 新增 `disposed`（`AtomicBoolean`）：`onDispose` 先置位、递增 `searchSeq`、`removeCallbacksAndMessages(null)`，再销毁 `GeoCoder/PoiSearch/SuggestionSearch`。
 - 空查询立即递增 `searchSeq` 并移除超时任务，旧查询回调不能再回填列表。
@@ -242,7 +242,45 @@
 - `publish/runCity/runSearch/finish/done` 全部检查 `disposed` 与序号。
 - 未证明：无 Compose/UI 测试；百度 SDK 是否把旧响应派给新 listener 仍未核实（报告已列为 SDK 运行语义）。
 
-### 6.12 VA-M02 双地图兼容性：先补证据，不下结论
+（`b7e3124`）
+
+- 在 `MapScreen` 增加 `[MAPVIEW] create/destroy/loaded id=...` 日志：
+  - `destroyMapOnce()` 只在一次性 CAS 成功后记录；
+  - `TextureMapView` 创建时记录；
+  - `onMapLoaded` 记录首次加载。
+- 这些日志用于报告 §10.6 建议的“20 次预览/导航循环”计数，不改变地图行为。
+- 仍为“等待设备或真实道路验证”：尚未执行循环，也没有白屏/GL/内存结论。
+
+### 6.8 VA-P04 MergedProvider 的终结边界（`b7e3124`）
+
+- `SpeedLimitProvider` 增加默认 `close()`；`disconnect()` 保持“可重连”，`close()` 表示永久终结。
+- `MergedBaiduProvider.close()`：置 `closed`、stop/disconnect 子 Provider、取消内部 `scope`；`connect/startCruise/updateLocation` 在 closed 后直接返回。
+- `AppGraph.switchProvider()` 在替换旧 Provider 时调用 `old.close()`，旧的两个 `combine` collector 不再跨 AK 切换存活。
+- 测试：`MergedBaiduProviderCloseTest` 1 条（disconnect 后仍合并；close 后不再合并；close 后 startCruise 不再下发）。
+- 未证明：真实 AK 切换路径（设置页已无输入）与 heap 保留链未验证。
+
+### 6.9 VA-P05 Horizon 连接回调的 socket 代际（`b7e3124`）
+
+- 新增 `socketGeneration`；每次 `openSocketLocked()` 递增并创建带代际的 `SocketListener(generation)`。
+- `onAuthenticated/onEvent/onClosed/onFailure` 先校验 `generation == socketGeneration`，旧连接的认证/事件/关闭不会清空或替换新快照。
+- `stopCruise()` 也递增代际，已在队列中的旧回调立即失效。
+- 未证明：无 WebSocket 集成测试；旧连接在途认证/消息跨重连的真实时序需真机日志。
+
+### 6.10 VA-M03 退出搜索预览时取消预览路线（`b7e3124`）
+
+- 新增 `BaiduNavSource.clearPreviewRoute()`：仅在无活动 guide 时执行；取消在途算路，清 `routePaths/routeTabs/selectedIndex/_state` 与状态文案。
+- `CruiseScreen` 的搜索页 `onBack` 调用它；开始导航（`onStartNav`）不清，保证真实导航路线不被抹掉。
+- 未证明：无 Compose UI 测试；“返回后地图立即无路线”需真机视觉确认。
+
+### 6.11 VA-S01 搜索异步出口（`b7e3124`）
+
+- 新增 `disposed`（`AtomicBoolean`）：`onDispose` 先置位、递增 `searchSeq`、`removeCallbacksAndMessages(null)`，再销毁 `GeoCoder/PoiSearch/SuggestionSearch`。
+- 空查询立即递增 `searchSeq` 并移除超时任务，旧查询回调不能再回填列表。
+- 非空查询在 300ms 防抖**之前**递增序号，输入新词时旧结果立即失效。
+- `publish/runCity/runSearch/finish/done` 全部检查 `disposed` 与序号。
+- 未证明：无 Compose/UI 测试；百度 SDK 是否把旧响应派给新 listener 仍未核实（报告已列为 SDK 运行语义）。
+
+### 6.12 VA-M02 双地图兼容性：先补证据，不下结论（`b7e3124`）
 
 - 在 `MapScreen` 增加 `[MAPVIEW] create/destroy/loaded id=...` 日志：
   - `destroyMapOnce()` 只在一次性 CAS 成功后记录；
@@ -265,15 +303,15 @@
 | VA-N08 | TTS停止语义与网络取消未绑定导航结束 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | TTS 记录 activeCall；`stop()` 取消 Call + stop/release player + 清 lastText；generation 阻止旧响应播放；`navActive=false` 触发 stop。无 JVM 覆盖。 |
 | VA-N09 | 导航仲裁状态未作为combine输入 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseViewModel 把 _navActive 纳入 combine；需静止/无新定位场景真机。 |
 | VA-M01 | 同一TextureMapView有两个销毁所有者 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 为 TextureMapView 增加一次性 destroy 标记；需 20 次预览/导航循环与 View 计数。 |
-| VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 等待设备或真实道路验证 | post-2.9.2 / B4 | 已加 `[MAPVIEW] create/destroy/loaded` 日志用于 20 次循环计数；未执行循环，不判断兼容性。 |
-| VA-M03 | 退出搜索预览不等于取消预览路线 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / B4 | `clearPreviewRoute()` 在搜索返回时取消在途算路并清路线/标签/状态；活动 guide 时不动。需真机视觉确认。 |
+| VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 等待设备或真实道路验证 | post-2.9.2 / b7e3124 | 已加 `[MAPVIEW] create/destroy/loaded` 日志用于 20 次循环计数；未执行循环，不判断兼容性。 |
+| VA-M03 | 退出搜索预览不等于取消预览路线 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `clearPreviewRoute()` 在搜索返回时取消在途算路并清路线/标签/状态；活动 guide 时不动。需真机视觉确认。 |
 | VA-M04 | 定位失效阻断Polyline删除并保留旧位置Marker | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 先同步路线再处理定位早退，删旧 Marker/Polyline；需关闭 GPS/隧道真机。 |
-| VA-S01 | 搜索序号和销毁没有覆盖全部异步出口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / B4 | `disposed` + 空查询/输入即失效 + onDispose 移除超时并销毁前置位；所有异步出口校验。SDK 旧响应派发语义仍需运行验证。 |
+| VA-S01 | 搜索序号和销毁没有覆盖全部异步出口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `disposed` + 空查询/输入即失效 + onDispose 移除超时并销毁前置位；所有异步出口校验。SDK 旧响应派发语义仍需运行验证。 |
 | VA-P01 | HTTP旧道路与轨迹缺少完整失效语义 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, 5290ed6, a33f1e7 | B1/B2 完成 start/stop、空样本、超 5s、网络取消与迟到响应拒收；B3 新增 5 条 Provider 生命周期测试覆盖 stop 后迟到响应、stop→restart、短定位中断、显式 reset、字段保持。未真机。 |
 | VA-P02 | 取消HTTP协程不阻止在途同步请求回写 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7 | 真实 OkHttp Call 取消 + run/data generation；B3 用可控 FakeApi 验证“取消/停止后响应仍返回”与 restart 旧响应不覆盖新会话。 |
 | VA-P03 | HTTP响应与GPS重算的读改写可能互相覆盖 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7 | roadLock 串行化 HTTP 提交与 GPS 重算；B3 测试覆盖 GPS 重算后 cameraSpeedLimit/intervalSpeedLimit 不丢失。仍缺多并发 instrumentation 压力测试。 |
-| VA-P04 | MergedProvider内部collector没有明确终结边界 | B/P3 | 代码已修改，等待验证 | post-2.9.2 / B4 | `close()` 终止 collector scope，`disconnect()` 保持可重连；AppGraph 替换 Provider 时 close；1 条 JVM 测试。真实 AK 切换/heap 未验证。 |
-| VA-P05 | Horizon连接回调未核对socket代际 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / B4 | `socketGeneration` + 每 socket 独立 listener；认证/事件/关闭/失败均校验代际；stop 也递增。无 WS 测试，需真机重连日志。 |
+| VA-P04 | MergedProvider内部collector没有明确终结边界 | B/P3 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `close()` 终止 collector scope，`disconnect()` 保持可重连；AppGraph 替换 Provider 时 close；1 条 JVM 测试。真实 AK 切换/heap 未验证。 |
+| VA-P05 | Horizon连接回调未核对socket代际 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `socketGeneration` + 每 socket 独立 listener；认证/事件/关闭/失败均校验代际；stop 也递增。无 WS 测试，需真机重连日志。 |
 | VA-D01 | 当前路限速、点位限速和区间限速共用字段 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 5290ed6, a33f1e7 | 道路/摄像头/区间限速三字段独立；B3 增加失效源不得贡献限速、摄像头、timestamp、confidence 的守卫与测试。HUD/胶囊静态接线已核对，真机 UI 未验证。 |
 | VA-D02 | 跨源拼装没有对象和字段新鲜度一致性 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7 | B3 进一步统一 identitySource、cameraSource、intervalSource，失效源不再混用字段；但真实按字段独立时间戳/新鲜度、route_id/linkId 语义归一化仍未建立，故仍为部分解决。 |
 | VA-D03 | Horizon非测速摄像头可遮掉HTTP测速提醒 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, a33f1e7 | 非测速 Horizon 列表不再遮蔽 HTTP 测速提醒；B3 又加入“失效源不得贡献字段”的守卫，触及同一合并器。仍未真机。 |
