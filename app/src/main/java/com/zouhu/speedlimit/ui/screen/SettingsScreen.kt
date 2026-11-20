@@ -22,10 +22,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,9 +64,11 @@ fun SettingsScreen(
     onTts: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onDayNight: (String) -> Unit,
+    onResetDirectAk: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
+    var confirmResetAk by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -189,9 +198,37 @@ fun SettingsScreen(
                     Text("Velora", color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(BuildConfig.VERSION_NAME, color = colors.muted, fontSize = 12.5.sp)
                 }
+                // Q-25: a saved AK from an older install can silently override the
+                // built-in one; this is the visible way back without clearing app data.
+                Text(
+                    "重置巡航 AK 为内置",
+                    color = colors.muted,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { confirmResetAk = true }
+                        .padding(top = 12.dp),
+                )
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (confirmResetAk) {
+        AlertDialog(
+            onDismissRequest = { confirmResetAk = false },
+            title = { Text("重置巡航 AK") },
+            text = { Text("将清除本机保存的巡航 AK，改用当前安装包内置的 AK。此操作不可撤销。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetAk = false
+                    onResetDirectAk()
+                }) { Text("重置") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetAk = false }) { Text("取消") }
+            },
+        )
     }
 }
 

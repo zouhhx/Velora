@@ -34,9 +34,6 @@ object LocationQuality {
     /** Fallback when the platform does not report speed accuracy. */
     const val SPEED_FALLBACK_ACCURACY_M = 50f
 
-    /** Network fixes never carry speed/bearing, but they are perfect for "where am I". */
-    private const val DEFAULT_NETWORK_ACCURACY_M = 500f
-    private const val DEFAULT_SATELLITE_ACCURACY_M = 30f
 
     fun ageMs(sample: GpsSample, nowElapsedNanos: Long, nowWallMs: Long): Long {
         if (sample.elapsedRealtimeNanos > 0L && nowElapsedNanos > 0L) {
@@ -52,11 +49,6 @@ object LocationQuality {
     fun accuracyOf(sample: GpsSample): Float? =
         sample.accuracyM.takeIf { it.isFinite() && it > 0f }
 
-    private fun assumedAccuracy(sample: GpsSample): Float =
-        accuracyOf(sample) ?: when (sample.source) {
-            LocationSource.NETWORK -> DEFAULT_NETWORK_ACCURACY_M
-            else -> DEFAULT_SATELLITE_ACCURACY_M
-        }
 
     fun tierOf(sample: GpsSample, nowElapsedNanos: Long, nowWallMs: Long): LocationTier {
         if (!sample.hasPosition) return LocationTier.NONE
@@ -64,7 +56,10 @@ object LocationQuality {
         // A mocked fix may draw a map, but must never drive road data or a speed reading.
         if (sample.isMock) return LocationTier.APPROXIMATE
         if (sample.source == LocationSource.NETWORK) return LocationTier.APPROXIMATE
-        return if (assumedAccuracy(sample) > GOOD_ACCURACY_M) {
+        // VA-G02 / Q-28: an unreported accuracy is unknown, not a good 30 m guess.
+        // Unknown precision may draw the map but must not drive road data.
+        val accuracy = accuracyOf(sample) ?: return LocationTier.APPROXIMATE
+        return if (accuracy > GOOD_ACCURACY_M) {
             LocationTier.APPROXIMATE
         } else {
             LocationTier.GOOD
@@ -88,7 +83,7 @@ object LocationQuality {
         return if (sample.hasSpeedAccuracy && sample.speedAccuracyMps.isFinite()) {
             sample.speedAccuracyMps <= SPEED_ACCURACY_LIMIT_MPS
         } else {
-            assumedAccuracy(sample) <= SPEED_FALLBACK_ACCURACY_M
+            (accuracyOf(sample) ?: return false) <= SPEED_FALLBACK_ACCURACY_M
         }
     }
 }

@@ -4,6 +4,8 @@ import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.IntervalSnapshot
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IntervalEngineTest {
@@ -47,5 +49,33 @@ class IntervalEngineTest {
     @Test fun noneStaysNone() {
         val s = IntervalSnapshot(phase = IntervalPhase.NONE)
         assertEquals(IntervalPhase.NONE, IntervalEngine.advance(s, 10.0, 1.0, 500.0).phase)
+    }
+
+    @Test fun missingSpeedTimeIsNotCountedAsValid() {
+        val s = IntervalSnapshot(
+            phase = IntervalPhase.INSIDE,
+            traveledM = 100.0,
+            elapsedS = 10.0,
+            avgKmh = 36.0,
+            lengthM = 1000.0,
+            validSpeedS = 6.0,
+        )
+        val next = IntervalEngine.advance(s, speedMps = 10.0, dtS = 1.0, lengthM = 1000.0, hasSpeed = false)
+
+        assertEquals(11.0, next.elapsedS, 0.001)
+        assertEquals(6.0, next.validSpeedS, 0.001)
+        assertEquals(100.0, next.traveledM, 0.001)
+    }
+
+    @Test fun averageIsHiddenBelowCoverageThreshold() {
+        val low = IntervalSnapshot(
+            phase = IntervalPhase.INSIDE,
+            elapsedS = 10.0,
+            lengthM = 1000.0,
+            validSpeedS = 6.0,
+        )
+        val passing = low.copy(validSpeedS = 7.0)
+        assertFalse(IntervalEngine.hasReliableAverage(low))
+        assertTrue(IntervalEngine.hasReliableAverage(passing))
     }
 }

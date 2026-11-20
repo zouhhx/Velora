@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** VA-F03: the instruction text is now produced outside Compose. */
+/** VA-F03 / Q-27: instruction cues are produced outside Compose and deduped by node. */
 class NavVoiceTextTest {
 
     @Test
@@ -16,23 +16,37 @@ class NavVoiceTextTest {
             arrived = true,
             turn = NavTurn(120, "仙林大道", NavManeuver.RIGHT),
         )
-        assertEquals("已到达目的地", navVoiceMessage(nav))
+        assertEquals("已到达目的地", navVoiceCue(nav)?.text)
     }
 
     @Test
     fun `reroute is spoken without distances`() {
-        assertEquals("偏航，正在重新规划路线", navVoiceMessage(NavUiState().copy(reroute = true)))
+        assertEquals("偏航，正在重新规划路线", navVoiceCue(NavUiState().copy(reroute = true))?.text)
     }
 
     @Test
-    fun `turn message keeps distance road and maneuver`() {
-        val nav = NavUiState().copy(turn = NavTurn(300, "仙林大道", NavManeuver.RIGHT))
-        assertEquals("前方300米右转进入仙林大道", navVoiceMessage(nav))
+    fun `turn uses the fixed distance node`() {
+        val nav = NavUiState().copy(turn = NavTurn(480, "仙林大道", NavManeuver.RIGHT))
+        val cue = navVoiceCue(nav)
+        assertEquals("前方300米右转进入仙林大道", cue?.text)
+        assertEquals("turn|RIGHT|仙林大道|300", cue?.key)
+    }
+
+    @Test
+    fun `distance changes inside one node do not produce a new cue`() {
+        val a = NavUiState().copy(turn = NavTurn(480, "仙林大道", NavManeuver.RIGHT))
+        val b = NavUiState().copy(turn = NavTurn(430, "仙林大道", NavManeuver.RIGHT))
+        assertEquals(navVoiceCue(a), navVoiceCue(b))
+    }
+
+    @Test
+    fun `far turn is silent until the first node`() {
+        assertNull(navVoiceCue(NavUiState().copy(turn = NavTurn(5_000, "仙林大道", NavManeuver.RIGHT))))
     }
 
     @Test
     fun `idle state has nothing to say`() {
-        assertNull(navVoiceMessage(NavUiState()))
+        assertNull(navVoiceCue(NavUiState()))
     }
 
     @Test

@@ -262,6 +262,7 @@ class BaiduCruiseProvider(
                     cameras = cameras,
                     speedMps = gps.speedMps,
                     dtS = dtS,
+                    hasSpeed = gps.hasSpeed,
                 )
                 if (current.interval.phase == IntervalPhase.INSIDE && next.phase == IntervalPhase.NONE) {
                     // The end camera may stay in the list for a while; do not immediately

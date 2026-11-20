@@ -37,7 +37,7 @@ import com.zouhu.speedlimit.domain.model.NavTurn
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.domain.model.TrafficLightState
 import com.zouhu.speedlimit.data.tts.NavSpeaker
-import com.zouhu.speedlimit.data.tts.navVoiceMessage
+import com.zouhu.speedlimit.data.tts.navVoiceCue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -186,13 +186,13 @@ class BaiduNavSource : NavSource {
         this.speaker = speaker
         voiceJob?.cancel()
         voiceJob = voiceScope.launch {
-            _state.map { navVoiceMessage(it) }
+            _state.map { navVoiceCue(it) }
                 .distinctUntilChanged()
-                .collectLatest { msg ->
-                    if (msg == null) return@collectLatest
+                .collectLatest { cue ->
+                    if (cue == null) return@collectLatest
                     // A new instruction supersedes the previous one; do not talk over it.
                     runCatching { speaker.stop() }
-                    runCatching { speaker.speak(msg, enabled()) }
+                    runCatching { speaker.speak(cue.text, enabled()) }
                 }
         }
     }

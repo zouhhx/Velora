@@ -133,4 +133,13 @@ class LocationQualityTest {
             LocationQuality.tierOf(s, 0L, nowWall),
         )
     }
+
+    @Test
+    fun `missing accuracy is approximate and never drives road data`() {
+        val s = gps().copy(accuracyM = 0f, hasAccuracy = false)
+        assertEquals(LocationTier.APPROXIMATE, tier(s))
+        assertTrue(LocationQuality.canShowMap(s, nowElapsed, nowWall))
+        assertFalse(LocationQuality.canFeedRoadData(s, nowElapsed, nowWall))
+        assertFalse(LocationQuality.canShowSpeed(s, nowElapsed, nowWall))
+    }
 }

@@ -482,6 +482,7 @@ private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
         onTts = viewModel::setTtsEnabled,
         onKeepScreenOn = viewModel::setKeepScreenOn,
         onDayNight = viewModel::setDayNightMode,
+        onResetDirectAk = viewModel::resetDirectAk,
         onClose = onClose,
     )
 }
@@ -637,7 +638,11 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                     // absence of the element *is* the status — no "unknown" wording.
                     if (state.showSpeed) GaugeWithSign(state, gaugeSize, signSize)
                     Spacer(Modifier.width(avgGap))
-                    AnimatedVisibility(visible = inside, enter = avgEnter, exit = avgExit) {
+                    AnimatedVisibility(
+                        visible = inside && state.intervalAvgVisible,
+                        enter = avgEnter,
+                        exit = avgExit,
+                    ) {
                         IntervalAvgCircle(
                             state.interval.avgKmh.roundToInt(), state.intervalAvg, state.limit,
                             diameter = avgSize,
@@ -647,7 +652,7 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
             } else {
                 if (state.showSpeed) GaugeWithSign(state, gaugeSize, signSize)
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = inside,
+                    visible = inside && state.intervalAvgVisible,
                     enter = avgEnter,
                     exit = avgExit,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),

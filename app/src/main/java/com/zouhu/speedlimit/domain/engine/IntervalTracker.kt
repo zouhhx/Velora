@@ -23,6 +23,7 @@ object IntervalTracker {
         cameras: List<CameraInfo>,
         speedMps: Double,
         dtS: Double,
+        hasSpeed: Boolean = true,
     ): IntervalSnapshot {
         val dt = dtS.coerceIn(0.0, 5.0)
         val pair = selectIntervalPair(cameras)
@@ -57,6 +58,7 @@ object IntervalTracker {
                     speedMps,
                     dt,
                     length,
+                    hasSpeed = hasSpeed,
                 )
                 if (next.phase == IntervalPhase.INSIDE && next.lengthM <= 1.0 && end != null) {
                     next = next.copy(lengthM = next.traveledM + end.distanceM.coerceAtLeast(0.0))
@@ -75,12 +77,15 @@ object IntervalTracker {
                 }
                 if (length <= 1.0) {
                     // No end camera yet: keep accumulating so the average circle still works.
-                    val traveled = current.traveledM + speedMps.coerceAtLeast(0.0) * dt
+                    val travel = if (hasSpeed) speedMps.coerceAtLeast(0.0) * dt else 0.0
+                    val traveled = current.traveledM + travel
                     val elapsed = current.elapsedS + dt
+                    val valid = current.validSpeedS + if (hasSpeed) dt else 0.0
                     current.copy(
                         traveledM = traveled,
                         elapsedS = elapsed,
                         avgKmh = if (elapsed > 0.0) traveled / elapsed * 3.6 else 0.0,
+                        validSpeedS = valid,
                     )
                 } else {
                     val next = IntervalEngine.advance(
@@ -88,6 +93,7 @@ object IntervalTracker {
                         speedMps,
                         dt,
                         length,
+                        hasSpeed = hasSpeed,
                     )
                     if (next.phase == IntervalPhase.INSIDE && end != null && end.distanceM <= 5.0) {
                         IntervalSnapshot()

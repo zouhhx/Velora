@@ -48,6 +48,8 @@ data class CruiseUiState(
     val trafficLight: TrafficLightInfo? = null,
     val interval: IntervalSnapshot = IntervalSnapshot(),
     val intervalAvg: OverSpeedState = OverSpeedState.NORMAL,
+    /** False when too much of the section had no speed sample (VA-I03/Q-24). */
+    val intervalAvgVisible: Boolean = false,
     val thresholdPct: Int = 10,
     val soundEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
@@ -143,6 +145,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         // not the current road limit and not a nearby point camera's limit.
         val intervalLimit = if (intervalPhase != IntervalPhase.NONE) road.intervalSpeedLimit else null
         val avg = IntervalEngine.averageState(road.interval.avgKmh, intervalLimit, th)
+        val avgVisible = inside && IntervalEngine.hasReliableAverage(road.interval)
         return CruiseUiState(
             speedKmh = speed.roundToInt(),
             limit = limit,
@@ -156,6 +159,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             trafficLight = if (roadUsable) road.trafficLight else null,
             interval = if (status.cruiseData) road.interval else IntervalSnapshot(),
             intervalAvg = avg,
+            intervalAvgVisible = avgVisible,
             thresholdPct = th,
             soundEnabled = settings.soundEnabled,
             ttsEnabled = settings.ttsEnabled,
@@ -178,6 +182,8 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { settingsRepo.setKeepScreenOn(v) } }
     fun setDayNightMode(v: String) { viewModelScope.launch { settingsRepo.setDayNightMode(v) } }
     fun setDirectAk(v: String) { viewModelScope.launch { settingsRepo.setDirectAk(v) } }
+
+    fun resetDirectAk() { viewModelScope.launch { settingsRepo.resetDirectAk() } }
 
     override fun onCleared() {
         beepPlayer.release()

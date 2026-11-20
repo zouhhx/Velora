@@ -2,13 +2,11 @@ package com.zouhu.speedlimit.di
 
 import android.content.Context
 import com.zouhu.speedlimit.BuildConfig
-import com.zouhu.speedlimit.data.gateway.GatewayApi
-import com.zouhu.speedlimit.data.gateway.GatewayConfiguration
 import com.zouhu.speedlimit.data.location.LocationRepository
 import com.zouhu.speedlimit.data.log.CameraTrace
 import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
 import com.zouhu.speedlimit.data.settings.SettingsRepository
-import com.zouhu.speedlimit.provider.RemoteProvider
+import com.zouhu.speedlimit.provider.NoOpProvider
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import com.zouhu.speedlimit.provider.baidu.BaiduCruiseProvider
 import com.zouhu.speedlimit.provider.baidu.BaiduHorizonProvider
@@ -22,7 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 object AppGraph {
-    val providerFlow = MutableStateFlow<SpeedLimitProvider>(RemoteProvider(null))
+    val providerFlow = MutableStateFlow<SpeedLimitProvider>(NoOpProvider())
     val provider: SpeedLimitProvider get() = providerFlow.value
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var locationRepo: LocationRepository? = null
@@ -105,7 +103,7 @@ object AppGraph {
     fun useDirect(ak: String) {
         if (ak.isBlank()) {
             android.util.Log.w("VeloraProvider", "cruise AK is empty; limits/lanes/lights disabled")
-            switchProvider(RemoteProvider(null))
+            switchProvider(NoOpProvider())
             return
         }
         android.util.Log.i("VeloraProvider", "direct cruise AK configured")
@@ -117,10 +115,4 @@ object AppGraph {
         switchProvider(MergedBaiduProvider(http, horizon))
     }
 
-    fun useRemote(url: String, token: String) {
-        val api = if (GatewayConfiguration.isValid(url, token, BuildConfig.DEBUG)) {
-            GatewayApi(url, token, allowLocalHttp = BuildConfig.DEBUG)
-        } else null
-        switchProvider(RemoteProvider(api))
-    }
 }

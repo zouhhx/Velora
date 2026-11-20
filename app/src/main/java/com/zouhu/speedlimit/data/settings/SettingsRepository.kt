@@ -103,6 +103,9 @@ class SettingsRepository(context: Context) {
     suspend fun setGatewayUrl(v: String) { ds.edit { it[Keys.URL] = v } }
     suspend fun setGatewayToken(v: String) { auth.edit { it[Keys.TOKEN] = v } }
     suspend fun setDirectAk(v: String) { auth.edit { it[Keys.DIRECT_AK] = v } }
+
+    /** Q-25: drop the saved AK so the build's HORIZON_AK becomes effective again. */
+    suspend fun resetDirectAk() { auth.edit { it.remove(Keys.DIRECT_AK) } }
     suspend fun setDebugLog(v: Boolean) { ds.edit { it[Keys.LOG] = v } }
     suspend fun setDayNightMode(v: String) {
         require(v in DAY_NIGHT_MODES)
