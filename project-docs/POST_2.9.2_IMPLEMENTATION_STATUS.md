@@ -148,7 +148,7 @@
   - `NavDiagActivity`：新增“分享 camera trace”，诊断报告附 tail。
 - 规范与工具：`project-docs/VA_C01_CAMERA_CAPTURE_FORMAT.md`、`tools/camera_trace_analyze.py`。
 - 测试：`CameraTraceJsonTest` 6 条（字段完整性、空 point_list、body 截断、无 AK/URL、未知航向/速度、meta）。
-- 真实执行：`testDebugUnitTest` **140 / 0 failures / 2 skipped**；`assembleDebug` 成功。
+- 真实执行：C01 提交时 `testDebugUnitTest` **140 / 0 failures / 2 skipped**，`assembleDebug` 成功；加入 N05 后累计 **143 / 0 / 2**（见 §6.4）。
 - 未做/未证明：
   - 没有真实 `camera_list` 样本；前向过滤、阈值、淘汰策略均未实现；
   - 未在真机验证落盘/分享；
