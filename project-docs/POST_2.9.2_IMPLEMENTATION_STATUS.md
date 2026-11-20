@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11 | JVM `149/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07 | JVM `149/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -318,6 +318,13 @@
 - 网络失败/解码失败/播放失败时保留可重试性；`stop()` 仍清空 `lastText`。
 - 未证明：无 JVM 覆盖（MediaPlayer/真实网络）；联网恢复、后台语音（F03）仍是独立问题。
 
+### 6.17 VA-F07 权限升级后的定位订阅（`aada233`）
+
+- `MultiSourceLocationSource` 增加 `refreshRequests`（容量 1 的 SharedFlow）；`samples()` 内串行消费，重新执行 fused/gps/network 注册。
+- `register()` 增加“已注册则跳过”，避免重复调用造成同一 provider 多个 listener。
+- `LocationRepository.refreshPermissions()` 转发；`MainActivity` 在权限回调 granted 时调用（覆盖 coarse→fine 与首次授予）。
+- 未证明：无 JVM 覆盖（LocationManager）；需真机验证“先拒绝精确定位→再授予”后 GPS/fused 是否开始产出。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -362,7 +369,7 @@
 | VA-F04 | 偏航成功未显式同步App路线几何 | B/P0 | 尚未开始 | — | 先取证：需 SDK 偏航回调序列与 route hash。 |
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
 | VA-F06 | GPS样本停止时通知不随速度能力过期 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseService 通知改为 latest + status 组合；需锁屏/停止 GPS 真机。 |
-| VA-F07 | 粗定位升级精确定位后旧订阅不补注册 | B/P2 | 尚未开始 | — |  |
+| VA-F07 | 粗定位升级精确定位后旧订阅不补注册 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / aada233 | 权限回调触发 `refreshPermissions()`，flow 内补注册 fused/gps；已注册 provider 跳过。需真机 coarse→fine 验证。 |
 | VA-F08 | 早期总览指令被较早排队的启动相机任务覆盖 | B/P2 | 尚未开始 | — |  |
 | VA-F09 | 搜索页内返回与系统返回处理不同层级 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavSearchScreen` 增加 `BackHandler`，系统返回先关搜索/清预览路线。无 UI 测试。 |
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
@@ -385,7 +392,7 @@
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
 - **暂缓（设备/道路）**：VA-C01（采集器已交付）、VA-F01/F02（测试已编译、设备拒绝启动测试 Activity）、VA-M02（证据日志已加）、VA-O01/O02。
-- **下一批候选**：VA-G02/G03（定位字段/时间）、VA-F03/F04/F07/F08/F10（后台/偏航/权限/恢复）、VA-E01/E03（维护债/旧 AK）；VA-L01 需原始灯数据。VA-I03/O04 等待产品口径；C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
+- **下一批候选**：VA-G02/G03（定位字段/时间）、VA-F03/F04/F08/F10（后台/偏航/恢复）、VA-E01/E03（维护债/旧 AK）；VA-L01 需原始灯数据。VA-I03/O04 等待产品口径；C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
 - **等待产品决策**：VA-I03、VA-O04。
 - **暂缓/已接受**：VA-O03（用户接受现状）；其余见上一条。
