@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03 | JVM `154/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08 | JVM `154/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -337,6 +337,21 @@
 - 未证明：无真机听感；锁屏/后台、开关切换、退出导航停止四项均未验证；Doze/厂商后台策略下的 MiMo 可用性未测。
 - 遗留：播报仍按导航状态变化触发，未做距离阈值去抖；转向距离频繁变化时可能频繁打断/重播，需真机听感后再决定是否加阈值策略（不在本轮擅自改产品节奏）。
 
+### 6.19 VA-N04 延迟导航命令的会话归属（`bec0593`，补全）
+
+- `BaiduNavSource` 增加 `guideSession`；`startGuide` 成功建立 guide 时递增。
+- `setFullView(false)` 的 250ms `pinNaviView` 任务捕获 session，执行时要求 `session == guideSession && guideActive`。
+- `stop()` 的 600ms `restoreCruiseScene("verify")` 捕获 session，新 guide 启动后旧 verify 不再把新会话恢复成巡航场景。
+- `startWhenLaidOut` 原本已用 `_guideView.value === view` 做身份校验，未改。
+- 未证明：无 JVM 覆盖（Handler/SDK）；250ms/600ms 跨会话时序需真机日志。
+
+### 6.20 VA-F08 总览意图优先于启动相机（`bec0593`）
+
+- `navFullView` 从 `CruiseScreen` 经 `MapTransitionLayer → MapLayerHost → MapLayer → LiveBaiduMap` 传入。
+- 1.2s 启动相机任务在写入前读取 `rememberUpdatedState(navFullView)`：若用户在窗口内点了“总览”，记录 `[CAM] skip start camera: overview active` 并放弃本次写入，不再把地图拉回驾驶视角。
+- 不改变 SDK 相机所有权；若 SDK 本身覆盖 App 写入，仍需真机确认。
+- 未证明：无 JVM/Compose 测试；需真机在 1.2s 内点总览观察。
+
 ## 7. 全量 VA 索引（59 条）
 
 | VA | 原报告标题 | 原判 | 当前状态 | 版本/提交 | 说明 |
@@ -344,7 +359,7 @@
 | VA-N01 | 初始化失败后的请求可能永久等待 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | init 失败/同步异常复位 initStarted、naviInited、pendingPlan，并回调 pendingPlanResult(false)；下一次显式 attach/plan 可重试，不做自动无限重试。SDK 重初始化语义需真机。 |
 | VA-N02 | guide创建失败缺少场景回滚 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | startGuide 失败统一 failGuideStart()：恢复显示开关/巡航场景、清 App 侧 View/active 标记；不盲调部分初始化 manager 的完整生命周期。SDK onCreate 失败语义需真机。 |
 | VA-N03 | 停止链前序异常会跳过最终destroy | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5 | stop 保留 manager 句柄直到最终 onDestroy；onPause/onStop/onDestroy 分别 runCatching；removeNaviListener；空 manager 也执行共享场景恢复。静态 SDK 无法 JVM 单测，需真机异常注入。 |
-| VA-N04 | 旧延迟命令可作用于新导航场景 | B/P1 | 部分解决 | post-2.9.2 / 57452d5 | 600ms verify 现在检查 guideActive，避免作用到新会话；旧 pin/fullView 延迟任务和其他跨会话归属尚未完整处理，不标为全部解决。 |
+| VA-N04 | 旧延迟命令可作用于新导航场景 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / 57452d5, bec0593 | `guideSession` 绑定 250ms pin 与 600ms verify；新 guide 使旧延迟任务失效。startWhenLaidOut 原有 view 身份校验。需真机验证跨会话时序。 |
 | VA-N05 | 算路和选路完成结果缺少请求归属 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / fb896af | `PlanRequestOwner` token + `removeRequestByHandler` + 700ms 补抓/queued plan 归属 + select 回调校验；3 条 JVM 测试。SDK 取消语义与乱序时序需真机。 |
 | VA-N06 | guide回调的状态复合更新与线程边界不完整 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | `StateFlow.update` 原子复合更新；关键字段 `@Volatile`；`guardedActive` 丢弃会话结束后的迟到回调；日夜改主线程。无 JVM 覆盖，线程分布需真机。 |
 | VA-N07 | 宿主销毁后缺少显式detach边界 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 964ade6 | `ON_DESTROY` 增加 `detach()`：移除 observer、清 activity/lifecycleOwner、取消在途算路、停心跳、清 guideView。保留进程级 init。需真机重建验证。 |
@@ -382,7 +397,7 @@
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
 | VA-F06 | GPS样本停止时通知不随速度能力过期 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseService 通知改为 latest + status 组合；需锁屏/停止 GPS 真机。 |
 | VA-F07 | 粗定位升级精确定位后旧订阅不补注册 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / aada233 | 权限回调触发 `refreshPermissions()`，flow 内补注册 fused/gps；已注册 provider 跳过。需真机 coarse→fine 验证。 |
-| VA-F08 | 早期总览指令被较早排队的启动相机任务覆盖 | B/P2 | 尚未开始 | — |  |
+| VA-F08 | 早期总览指令被较早排队的启动相机任务覆盖 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / bec0593 | `navFullView` 传入地图层；1.2s 相机写入前检查最新 fullView，总览打开时跳过。需真机 1.2s 内点总览。 |
 | VA-F09 | 搜索页内返回与系统返回处理不同层级 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavSearchScreen` 增加 `BackHandler`，系统返回先关搜索/清预览路线。无 UI 测试。 |
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
@@ -404,7 +419,7 @@
 ## 8. 未处理 / 待决策 / 待验证（摘要）
 
 - **暂缓（设备/道路）**：VA-C01（采集器已交付）、VA-F01/F02（测试已编译、设备拒绝启动测试 Activity）、VA-M02（证据日志已加）、VA-O01/O02。
-- **下一批候选**：VA-G02/G03（定位字段/时间）、VA-F03/F04/F08/F10（后台/偏航/恢复）、VA-E01/E03（维护债/旧 AK）；VA-L01 需原始灯数据。VA-I03/O04 等待产品口径；C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
+- **下一批候选**：VA-G01/G02/G03（定位/绑路，需原始数据）、VA-F04/F10（偏航/生命周期，需 SDK/真机证据）、VA-L01（需原始灯数据）；VA-E01/E03、VA-I03/O04、NEW-01 等待产品/迁移决策。VA-I03/O04 等待产品口径；C01/F01/F02/M02/O01/O02/O03 按设备/道路条件暂缓。
 - **仍需真机/道路**：B1/B2/B3 所有“代码已修改，等待验证”项；VA-O01/O02；VA-C01、I02、L01、G01/G02/G03、F04/F07/F08/F10。
 - **等待产品决策**：VA-I03、VA-O04。
 - **暂缓/已接受**：VA-O03（用户接受现状）；其余见上一条。
@@ -429,3 +444,55 @@
 - [x] 设计 VA-C01 的原始 camera_list 采集格式（v1 已落地，见 `VA_C01_CAMERA_CAPTURE_FORMAT.md`；过滤仍待真实数据）。
 - [ ] 为 F01/F02 增加 Compose UI 自动操作或至少真机 320ms 窗口验证。
 - [ ] 每次提交后更新对应 VA 的 commit、测试与缺口；发版前区分“代码改好”和“主症状消失”。
+
+## 11. 剩余 VA 全面评估（2026-11-20，HEAD 之后）
+
+> 范围：59 条中除“已撤回 7”外的全部记录。结论按“证据是否足以独立实施”分类，不按编号顺序。原始审查报告未修改。
+
+### 11.1 尚未开始（8 条）
+
+| VA | 当前证据 | 实施价值/风险 | 前置条件 | 本轮决定 |
+|---|---|---|---|---|
+| VA-L01 灯候选/路口身份 | 代码只能证明候选选择逻辑；缺 static/dynamic 原始 link、每方向 timestamp、路口视频 | 高（错路口灯会误导通行），但无原始数据时任何“归属规则”都是猜 | 原始灯响应 + 路口录像 + link/方向 | 暂缓（数据） |
+| VA-G01 绑路置信度 | 代码确认 confidence 未参与展示门控；缺 path/link/probability/dir/elevated 与真实道路 | 高（主辅路/匝道误绑），阈值无依据 | 原始匹配回包 + 道路对照 | 暂缓（数据） |
+| VA-G02 缺航向/精度 | 代码确认 `hasBearing=false` 仍上传 0、非 NETWORK 缺精度默认 30m；缺目标机缺字段频率与百度对 0° 的语义 | 中高；贸然禁用会丢数据，贸然放行会错绑 | 目标机统计 + 百度请求语义 | 暂缓（证据） |
+| VA-G03 旧点新时间 | 代码确认 `sendLoc` 用 now 覆盖 loc.ts；缺采样/上传/回包/展示四时间对照 | 中高；改时间语义可能影响 horizon 会话保活 | 原始时间戳日志 | 暂缓（证据） |
+| VA-F04 偏航几何 | 代码确认 `onYawingSuccess` 只清 reroute；缺 SDK 是否复用原 plan Handler/route hash | P0 但需先取证；直接改折线可能和 SDK 新线冲突 | 偏航回调序列 + route hash | 暂缓（证据） |
+| VA-F10 guide 启动与 RESUMED | 代码确认布局 Runnable 只查附着/尺寸/view 身份；C 类需运行验证 | 中；在错误生命周期调用 onStart/onResume 的 SDK 后果未知 | 真机生命周期日志 | 暂缓（设备） |
+| VA-E01 退役网关/死入口 | 代码事实充分（direct-only；`useRemote` 不在活动路径） | 低（维护债）；删除涉及旧设置迁移与测试删减 | 迁移策略需确认 | 待产品/迁移决策 |
+| VA-E03 旧 directAk 覆盖 | 代码确认 noBackup 旧值优先于 BuildConfig | 中（个别设备无限速）；清除旧值可能误删用户有效 AK | 迁移/重置策略需确认 | 待产品决策 |
+
+### 11.2 部分解决（3 条）
+
+| VA | 已完成 | 仍缺 | 本轮决定 |
+|---|---|---|---|
+| VA-D02 跨源字段新鲜度 | 失效源不贡献字段；identity/camera/interval 来源统一 | 按字段独立 timestamp、route_id/linkId 语义归一化；需源冲突真实样本 | 暂缓（数据） |
+| VA-L02 灯时间戳 | 缺失/远未来时间戳隐藏；+2 测试 | 不同方向各自 timestamp 仍取首条；需原始响应 | 暂缓（数据） |
+| VA-E02 测试覆盖 | 154 JVM 测试；4 条 instrumentation 已编译 | Compose/SDK 回调无可执行回归；MIUI 拒绝测试 Activity | 持续补测，不单独立项 |
+
+### 11.3 等待产品决策（2 条）
+
+- **VA-I03**：区间缺速度/缺测时段的平均速度策略（继续累计/隐藏/按 0）。见 `OPEN_QUESTIONS.md Q-24`。
+- **VA-O04**：搜索排序（距离优先/相关度/混合、跨城保留）。见 `OPEN_QUESTIONS.md Q-21`。
+
+### 11.4 暂缓（7 条，设备/道路）
+
+`C01`（采集器已交付）、`F01/F02`（instrumentation 被 MIUI 拦截）、`M02`（证据日志已加）、`O01/O02`、`O03`（用户接受现状）。
+
+### 11.5 新发现的技术债（不属于原 59 条）
+
+| 编号 | 问题 | 证据/影响 | 建议 |
+|---|---|---|---|
+| NEW-01 | 导航播报节奏无距离阈值去抖 | F03 改为状态驱动后，转向距离变化会触发新文案并停止旧音频；可能频繁打断 | 需产品定播报节点（1km/500m/300m/100m 等），见 Q-27 |
+| NEW-02 | B1–B4 未 bump versionCode，`dist` APK 仍是 2.9.2 | 代码状态只能靠 commit 区分；设备装错包会验错版本 | 发版前统一 bump、重打 `dist` 并记录 commit |
+| NEW-03 | instrumentation 依赖设备允许后台启动测试 Activity | MIUI 上 4 条 Compose 测试无法执行，回归不可重复 | 换测试设备/模拟器，或接受 JVM+真机手工两层 |
+| NEW-04 | 延迟任务 token 逻辑分散（`PlanRequestOwner`、`guideSession`、`NavStartGate`） | 维护时容易漏一处；当前各自局部正确 | E01 类清理时再评估是否抽公共小工具，不为统一而重构 |
+
+### 11.6 产品/迁移待确认
+
+- Q-24 区间缺速度策略（I03）
+- Q-21 搜索排序（O04）
+- Q-25 旧 `directAk` 迁移（E03）
+- Q-26 退役网关清理范围（E01）
+- Q-27 播报节点（NEW-01）
+- Q-28 缺精度/缺航向时是否允许 GOOD（G02）
