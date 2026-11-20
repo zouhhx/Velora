@@ -59,6 +59,7 @@ import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.search.SearchHistoryStore
 import com.zouhu.speedlimit.data.search.SearchPlace
 import com.zouhu.speedlimit.data.search.distanceMeters
+import com.zouhu.speedlimit.data.search.SearchRanking
 import com.zouhu.speedlimit.data.search.formatDistance
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.ui.CruiseUiState
@@ -71,7 +72,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val POI_PAGE_SIZE = 20
 private const val NEARBY_RADIUS_M = 5_000
 /** Local hits first, then nationwide completions; enough to scroll without flooding. */
-private const val MERGED_LIMIT = 30
 /** Safety net: publish whatever arrived if one API never calls back. */
 private const val SEARCH_TIMEOUT_MS = 2_500L
 
@@ -164,7 +164,7 @@ fun NavSearchScreen(
                 if (seq != searchSeq) return
                 val places = result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
                 NavTrace.log("SEARCH", "city q=$q city=$inCity n=${places.size}")
-                publish(seq, places)
+                publish(seq, SearchRanking.rank(q, places, emptyList()))
             }
 
             override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
@@ -205,23 +205,14 @@ fun NavSearchScreen(
             if (disposed.get() || settled || seq != searchSeq) return
             settled = true
             val localList = local.distinctBy { keyOf(it) }
-            val localKeys = localList.map { keyOf(it) }.toSet()
-            val remoteList = remote.filterNot { keyOf(it) in localKeys }
-
-            // Does the nearby pass actually answer this query? "上海外滩" in Nanjing
-            // returns 上海路 POIs — local noise, not an answer. In that case the
-            // nationwide hits must come first, otherwise the destination the user typed
-            // is buried under unrelated local results.
-            fun answersQuery(p: SearchPlace) = p.name.contains(q) || q.contains(p.name)
-            val localAnswers = localList.any { answersQuery(it) }
-            val remoteFirst = !localAnswers && remoteList.isNotEmpty()
-
-            val ordered = if (remoteFirst) remoteList + localList else localList + remoteList
-            val places = ordered.take(MERGED_LIMIT)
+            val remoteList = remote.distinctBy { keyOf(it) }
+            // Q-21/O04: relevance tier, then distance inside the tier. Cross-city exact
+            // destinations stay first; nearby category hits are no longer pushed behind
+            // a farther same-category result.
+            val places = SearchRanking.rank(q, localList, remoteList)
             NavTrace.log(
                 "SEARCH",
-                "merge q=$q local=${localList.size} remote=${remoteList.size} " +
-                    "remoteFirst=$remoteFirst total=${places.size}",
+                "merge q=$q local=${localList.size} remote=${remoteList.size} total=${places.size}",
             )
             if (places.isNotEmpty()) {
                 publish(seq, places)
