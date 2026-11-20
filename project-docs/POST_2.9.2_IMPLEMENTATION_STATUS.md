@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21 | JVM `143/0/2`；`assembleDebug` 成功；**instrumentation 未执行**（MIUI 拒绝后台启动测试 Activity） | 未执行 |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21 | JVM `143/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -155,7 +155,7 @@
   - 分析脚本只在合成样本上跑通，未用真实道路数据校准。
 - 收口条件：按规范 §4 跑 S1–S4，导出 `camera-trace.jsonl`，用分析脚本回答规范 §6 的五个问题后，再决定是否实现过滤。
 
-### 6.3 VA-F01/F02 320ms 窗口验证（`0f21dc6`，暂缓；测试就绪、执行被设备限制）
+### 6.3 VA-F01/F02 320ms 窗口验证（`0f21dc6`，部分解决；SM-S9210 4/4 通过）
 
 - 代码：把 320ms 启动窗口抽成 `ui/nav/NavStartWindow.kt` 的 `NavStartWindowEffect`；`CruiseScreen` 改为调用它。token 生成/消费、`live`/`showSearch` 取消、失败回搜索的语义保持不变。
 - 测试：新增 `app/src/androidTest/.../NavStartWindowTest.kt` 4 条（真机/模拟器 Compose 测试）：
@@ -164,20 +164,16 @@
   3. 等待期间开启演示 → 不启动；
   4. 已消费的 token 不会二次启动。
 - 构建：`assembleDebugAndroidTest` 成功，测试 APK 已生成。
-- **执行结果：测试包已能安装，但用例仍无法执行。**
-  - 2026-11-20 09:24：主 APK `adb install` 成功；测试包最初返回
-    `INSTALL_FAILED_USER_RESTRICTED`，唤醒屏幕/解除锁屏后可安装（`Success`）。
-  - 首次运行崩溃：`NoSuchMethodError: forceEnableAppTracing()`，应用内
-    `androidx.tracing:tracing` 为 1.0.0，低于 Compose 测试要求；已提升到 1.2.0。
-  - 之后测试在启动 `ComponentActivity` 时被 MIUI 拦截：
-    `Abort background activity starts from 10290` +
-    `MIUI Permission Denied Activity ... androidx.activity.ComponentActivity`。
-  - 已尝试：唤醒并前台启动 `MainActivity`、`appops set SYSTEM_ALERT_WINDOW/RUN_ANY_IN_BACKGROUND allow`、
-    `testOnly=false`、中性 `testApplicationId`、`pm install`；均未绕过。
-  - 因此 F01/F02 **仍不能写成已验证**；没有任何“测试通过”的记录。
-- 解除条件：换一台允许 instrumentation 启动测试 Activity 的设备/模拟器，或为 MIUI 开启对应的“后台弹出界面”权限后执行
-  `gradlew connectedDebugAndroidTest`；届时把真实结果补进本节。
-- 说明：这 4 条测试依赖 Compose `LaunchedEffect` 的取消语义，JVM 单测无法等价覆盖；在设备执行前，不把 `NavStartGate` 的 4 条旧单测当作 UI 验收。
+- **执行结果：三星 SM-S9210 / Android 16 上 4/4 通过。**
+  - 2026-11-20 13:27 开启 USB 调试后，`ANDROID_SERIAL=RFCX91GXL5Z gradlew connectedDebugAndroidTest`：
+    `Starting 4 tests ... 4/4 completed (0 skipped) (0 failed)`，BUILD SUCCESSFUL。
+  - 通过项：`onlyTheLatestDestinationStartsWithinTheWindow`、`reopeningSearchCancelsThePendingStart`、
+    `enablingDemoCancelsThePendingStart`、`aConsumedTokenCannotStartTwice`。
+  - 真实导航集成：室内算路 KFC→开始导航，`[NAV] search closed; starting guide` 只出现一次，
+    `[GUIDE] started addMap=false` 后心跳正常；退出后 600ms verify 正常，无二次启动。
+- **状态：部分解决。** 生产 `NavStartWindowEffect` 的 320ms 窗口语义已在真机验证；
+  完整“点按 A→B 改选”的 UI 流程未自动化，仍保留该缺口。
+- 说明：这 4 条测试依赖 Compose `LaunchedEffect` 的取消语义，JVM 单测无法等价覆盖。
 
 ### 6.4 VA-N05 算路/选路请求归属（`fb896af`）
 
@@ -216,44 +212,6 @@
 - 新增 `generation` 令牌：`speak()` 在 IO 返回后、写文件后、主线程播放前都校验；导航结束后旧响应不再播放。
 - `CruiseScreen` 在 `navActive=false` 时调用 `tts.stop()`，把“导航结束”与音频终止绑定。
 - 未证明：无 JVM 覆盖（MediaPlayer/真实网络）；锁屏、后台、快速进出导航的听感需真机。
-
-（`b7e3124`）
-
-- `SpeedLimitProvider` 增加默认 `close()`；`disconnect()` 保持“可重连”，`close()` 表示永久终结。
-- `MergedBaiduProvider.close()`：置 `closed`、stop/disconnect 子 Provider、取消内部 `scope`；`connect/startCruise/updateLocation` 在 closed 后直接返回。
-- `AppGraph.switchProvider()` 在替换旧 Provider 时调用 `old.close()`，旧的两个 `combine` collector 不再跨 AK 切换存活。
-- 测试：`MergedBaiduProviderCloseTest` 1 条（disconnect 后仍合并；close 后不再合并；close 后 startCruise 不再下发）。
-- 未证明：真实 AK 切换路径（设置页已无输入）与 heap 保留链未验证。
-
-（`b7e3124`）
-
-- 新增 `socketGeneration`；每次 `openSocketLocked()` 递增并创建带代际的 `SocketListener(generation)`。
-- `onAuthenticated/onEvent/onClosed/onFailure` 先校验 `generation == socketGeneration`，旧连接的认证/事件/关闭不会清空或替换新快照。
-- `stopCruise()` 也递增代际，已在队列中的旧回调立即失效。
-- 未证明：无 WebSocket 集成测试；旧连接在途认证/消息跨重连的真实时序需真机日志。
-
-（`b7e3124`）
-
-- 新增 `BaiduNavSource.clearPreviewRoute()`：仅在无活动 guide 时执行；取消在途算路，清 `routePaths/routeTabs/selectedIndex/_state` 与状态文案。
-- `CruiseScreen` 的搜索页 `onBack` 调用它；开始导航（`onStartNav`）不清，保证真实导航路线不被抹掉。
-- 未证明：无 Compose UI 测试；“返回后地图立即无路线”需真机视觉确认。
-
-（`b7e3124`）
-
-- 新增 `disposed`（`AtomicBoolean`）：`onDispose` 先置位、递增 `searchSeq`、`removeCallbacksAndMessages(null)`，再销毁 `GeoCoder/PoiSearch/SuggestionSearch`。
-- 空查询立即递增 `searchSeq` 并移除超时任务，旧查询回调不能再回填列表。
-- 非空查询在 300ms 防抖**之前**递增序号，输入新词时旧结果立即失效。
-- `publish/runCity/runSearch/finish/done` 全部检查 `disposed` 与序号。
-- 未证明：无 Compose/UI 测试；百度 SDK 是否把旧响应派给新 listener 仍未核实（报告已列为 SDK 运行语义）。
-
-（`b7e3124`）
-
-- 在 `MapScreen` 增加 `[MAPVIEW] create/destroy/loaded id=...` 日志：
-  - `destroyMapOnce()` 只在一次性 CAS 成功后记录；
-  - `TextureMapView` 创建时记录；
-  - `onMapLoaded` 记录首次加载。
-- 这些日志用于报告 §10.6 建议的“20 次预览/导航循环”计数，不改变地图行为。
-- 仍为“等待设备或真实道路验证”：尚未执行循环，也没有白屏/GL/内存结论。
 
 ### 6.8 VA-P04 MergedProvider 的终结边界（`b7e3124`）
 
@@ -310,7 +268,8 @@
 ### 6.15 VA-F09 搜索页返回层级（`98947fd`）
 
 - `NavSearchScreen` 增加 `BackHandler { onBack() }`：系统返回先关闭搜索/清预览路线，不再穿透到外层去收起地图而把搜索页留在原位。
-- 未证明：无 Compose UI 测试；与设置/演示叠加时的顺序需真机点按。
+- 真机证据：SM-S9210 打开搜索页后按系统返回，搜索关闭、地图保留；预览路线清理未测（未选点）。
+- 未证明：与设置/演示叠加时的顺序、已选路线后的清理。
 
 ### 6.16 VA-F11 TTS 失败不再被去重（`98947fd`）
 
@@ -343,7 +302,8 @@
 - `setFullView(false)` 的 250ms `pinNaviView` 任务捕获 session，执行时要求 `session == guideSession && guideActive`。
 - `stop()` 的 600ms `restoreCruiseScene("verify")` 捕获 session，新 guide 启动后旧 verify 不再把新会话恢复成巡航场景。
 - `startWhenLaidOut` 原本已用 `_guideView.value === view` 做身份校验，未改。
-- 未证明：无 JVM 覆盖（Handler/SDK）；250ms/600ms 跨会话时序需真机日志。
+- 真机证据：SM-S9210 完成一次 KFC 导航启动/退出，`[GUIDE] started` 仅一次，退出后 `restore(pre-destroy/post-destroy/verify)` 正常。
+- 未证明：无 JVM 覆盖；250ms/600ms 跨会话时序未做压力测试。
 
 ### 6.20 VA-F08 总览意图优先于启动相机（`bec0593`）
 
@@ -364,7 +324,8 @@
 
 - 保留已保存 AK，不自动清空；`SettingsRepository.resetDirectAk()` 删除 noBackup 的 `direct_ak`，回退 `BuildConfig.HORIZON_AK`。
 - 设置 → 关于 增加“重置巡航 AK 为内置”，带确认对话框；`CruiseViewModel.resetDirectAk()` 下发。
-- 未证明：无 UI 自动化；需真机确认重置后 AppGraph 重新切 Provider、数据恢复。
+- 真机证据：SM-S9210 设置页显示 2.9.3 与“重置巡航 AK 为内置”，点击弹出确认框（取消未执行）。
+- 未证明：确认重置后 AppGraph 切回 BuildConfig AK、数据恢复。
 
 ### 6.23 VA-E01 退役网关清理（`7419b76`，Q-26，部分解决）
 
@@ -391,7 +352,8 @@
 - 新增 `SearchRanking`：T0 名称完全匹配、T1 名称包含完整查询、T2 查询包含名称、T3 类别/模糊；同层按距离升序，未知距离最后，上限 30。
 - `NavSearchScreen` 的 `remoteFirst` 启发式被替换；本地/全国结果先按 uid 去重，再统一排序；城市兜底同样走 `SearchRanking`。
 - 测试：`SearchRankingTest` 6 条（跨城精确优先、类别距离、完整匹配优先、未知距离、去重、上限）。
-- 未证明：未做真机“健身房/充电”回放；排序质量需用户实际搜索确认。
+- 真机证据：SM-S9210 搜“KFC”，结果距离为 179m → 860m → 2.5km → 2.7km → 2.9km，同层距离排序生效。
+- 未证明：健身房类目、跨城精确目的地回放；排序质量需用户进一步搜索确认。
 
 ## 7. 全量 VA 索引（59 条）
 
@@ -431,8 +393,8 @@
 | VA-G01 | 位置GOOD与道路匹配置信度之间缺少第二道校验 | D/P0 | 尚未开始 | — | 先取证：需原始 path/link/probability/dir/elevated 与真实道路。 |
 | VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-28：缺 accuracy 一律 APPROXIMATE；删除 30m 默认。+1 测试。缺 bearing 未处理。 |
 | VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
-| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect` 并新增 4 条 instrumentation 测试。**设备拒绝启动测试 Activity，未执行**；按用户 2026-11-20 决定暂缓，代码保留、不做未验证结论。 |
-| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 暂缓处理 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；测试待跑 | 演示与 pendingStart 互斥；HUD/系统返回同时清理 demo 与真实 guide。B4 的 Compose 测试未执行，按用户 2026-11-20 决定暂缓。 |
+| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；SM-S9210 4/4 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect`，4 条 instrumentation 于 SM-S9210 4/4 通过；真实导航启动一次。完整 A→B 点按流程未自动化，故为部分解决。 |
+| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；SM-S9210 4/4 | 演示与 pendingStart 互斥；SM-S9210 4/4 通过“开演示取消 pending”测试；真实导航启动/退出各一次。 |
 | VA-F03 | Activity停止收集UI状态后MiMo没有新导航输入 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / f9ece15, ed3c691 | 语音改由 `BaiduNavSource` 观察状态驱动，application context + `NavSpeaker`；UI 不再触发。+5 纯函数测试。锁屏/后台/退出停止需真机。 |
 | VA-F04 | 偏航成功未显式同步App路线几何 | B/P0 | 尚未开始 | — | 先取证：需 SDK 偏航回调序列与 route hash。 |
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
@@ -443,7 +405,7 @@
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 部分解决 | post-2.9.2 / 7419b76 | Q-26：删除网关实现与 22 条测试；保留迁移与兼容字段；NoOpProvider 占位。 |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除、`SearchRankingTest` +6，累计 **143/0/2**和 4 条 instrumentation（已编译、未执行）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除、`SearchRankingTest` +6，累计 **143/0/2**；4 条 instrumentation（SM-S9210 4/4 通过）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-25：保留旧 AK；设置→关于新增重置入口（确认框），删除 noBackup 键回退 BuildConfig。需真机确认切源。 |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 暂缓处理 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 暂缓处理 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
@@ -545,8 +507,8 @@
 
 ### 12.2 设备状态
 
-- 三星 Galaxy S24 已连接 Windows（MTP 可见：`SAMSUNG Mobile USB Composite Device`），但 `adb devices` 为空，设备管理器无 ADB Interface → USB 调试未开启或未授权。
-- 因此本轮**未能执行** instrumentation；4 条 Compose 测试与室内手工验收待设备就绪。
+- 三星 Galaxy S24（SM-S9210 / Android 16）已授权 adb（`RFCX91GXL5Z`）。
+- 2026-11-20 13:27 起完成 2.9.3 安装、室内手工验收与 instrumentation 4/4。
 
 ### 12.3 室内可验收（不路测）
 
@@ -566,3 +528,14 @@
 
 - 每个验收项更新对应 VA 状态；未执行/未通过保持“代码已修改”或“暂缓”。
 - 验收通过后再替换 `dist/`、更新 README 的候选包路径与 commit，并打 tag。
+
+
+### 12.6 2026-11-20 室内验收记录（SM-S9210 / Android 16）
+
+- **安装/启动**：2.9.3(35) 安装成功，冷启动无 FATAL；定位可用（室内网络/融合定位）。
+- **地图**：点击右上角地图展开成功；`[MAPVIEW] create id=...` / `loaded id=...` 各一次，无白屏/崩溃。
+- **设置**：版本显示 2.9.3；“重置巡航 AK 为内置”入口与确认框可见（取消，未执行重置）。
+- **搜索**：KFC 结果距离顺序 179m → 860m → 2.5km → 2.7km → 2.9km，同层距离排序生效。
+- **导航**：KFC → 开始导航；`guide onCreate → onStart → onResume → started` 一次；HUD 显示转向 222m/0km/h/2 分钟；退出后 HUD 消失，清理链 pre/post/verify 正常。
+- **Instrumentation**：`NavStartWindowTest` 4/4 通过（SM-S9210，Android 16）。
+- **未覆盖**：健身房类目与跨城精确排序、320ms 内点按改选、总览 1.2s 竞争、后台/锁屏 TTS、区间平均、灯/偏航、20 次地图循环。
