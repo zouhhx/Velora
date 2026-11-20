@@ -229,11 +229,12 @@
 - `stopCruise()` 也递增代际，已在队列中的旧回调立即失效。
 - 未证明：无 WebSocket 集成测试；旧连接在途认证/消息跨重连的真实时序需真机日志。
 
-### 6.10 VA-M03 退出搜索预览时取消预览路线（`b7e3124`）
+### 6.10 VA-M03 退出搜索预览时取消预览路线（`b7e3124`，已验证）
 
 - 新增 `BaiduNavSource.clearPreviewRoute()`：仅在无活动 guide 时执行；取消在途算路，清 `routePaths/routeTabs/selectedIndex/_state` 与状态文案。
 - `CruiseScreen` 的搜索页 `onBack` 调用它；开始导航（`onStartNav`）不清，保证真实导航路线不被抹掉。
-- 未证明：无 Compose UI 测试；“返回后地图立即无路线”需真机视觉确认。
+- 真机证据：SM-S9210 选 KFC 生成 34 点预览路线后按系统返回：`[ROUTE] clear preview route` + `plan cancelled: preview-cancelled`，截图确认蓝色路线消失、限速 30 保留、搜索关闭。
+- 未证明：无 Compose 自动化；已开始导航时不应清理的路径未重复验证。
 
 ### 6.11 VA-S01 搜索异步出口（`b7e3124`）
 
@@ -379,7 +380,7 @@
 | VA-N09 | 导航仲裁状态未作为combine输入 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | CruiseViewModel 把 _navActive 纳入 combine；需静止/无新定位场景真机。 |
 | VA-M01 | 同一TextureMapView有两个销毁所有者 | A/P1 | 已验证解决 | post-2.9.2 / 930784b | 一次性 destroy 标记；SM-S9210 三个 view 各 create/destroy 1:1（含 ON_DESTROY），无双重销毁。 |
 | VA-M02 | 双地图预览与共享native引擎的实际兼容性 | C/P2 | 暂缓处理 | post-2.9.2 / b7e3124 | 已加 `[MAPVIEW] create/destroy/loaded` 日志用于 20 次循环计数；未执行循环。按用户 2026-11-20 决定暂缓。 |
-| VA-M03 | 退出搜索预览不等于取消预览路线 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `clearPreviewRoute()` 在搜索返回时取消在途算路并清路线/标签/状态；活动 guide 时不动。需真机视觉确认。 |
+| VA-M03 | 退出搜索预览不等于取消预览路线 | A/P2 | 已验证解决 | post-2.9.2 / b7e3124 | SM-S9210：预览 34 点路线后返回，日志 clear preview route + plan cancelled，路线消失、限速/地图保留。 |
 | VA-M04 | 定位失效阻断Polyline删除并保留旧位置Marker | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 930784b | MapScreen 先同步路线再处理定位早退，删旧 Marker/Polyline；需关闭 GPS/隧道真机。 |
 | VA-S01 | 搜索序号和销毁没有覆盖全部异步出口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / b7e3124 | `disposed` + 空查询/输入即失效 + onDispose 移除超时并销毁前置位；所有异步出口校验。SDK 旧响应派发语义仍需运行验证。 |
 | VA-P01 | HTTP旧道路与轨迹缺少完整失效语义 | A/P0 | 代码已修改，等待验证 | post-2.9.2 / 930784b, 5290ed6, a33f1e7 | B1/B2 完成 start/stop、空样本、超 5s、网络取消与迟到响应拒收；B3 新增 5 条 Provider 生命周期测试覆盖 stop 后迟到响应、stop→restart、短定位中断、显式 reset、字段保持。未真机。 |
@@ -546,6 +547,7 @@
 - **设置**：版本显示 2.9.3；“重置巡航 AK 为内置”入口与确认框可见，随后执行重置（见 E03）。
 - **搜索**：KFC 结果距离顺序 179m → 860m → 2.5km → 2.7km → 2.9km，同层距离排序生效。
 - **导航**：KFC → 开始导航；`guide onCreate → onStart → onResume → started` 一次；HUD 显示转向 222m/0km/h/2 分钟；退出后 HUD 消失，清理链 pre/post/verify 正常。
+- **M03**：KFC 预览路线后系统返回，日志 `clear preview route` + `plan cancelled: preview-cancelled`，截图路线消失。
 - **F08**：13:42:49 点“总览”，13:42:50 日志 `[CAM] skip start camera: overview active`；HUD 保持“取消总览”。
 - **M01/N07**：三个地图 view 各 create/destroy 1:1；应用退出 `ON_DESTROY → DETACH → MAPVIEW destroy` 一次，无双重销毁。
 - **E03**：执行“重置”确认后无崩溃，返回地图仍显示限速 30（内置 AK 生效）。
