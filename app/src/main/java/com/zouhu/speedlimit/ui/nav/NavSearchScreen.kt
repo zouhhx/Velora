@@ -64,6 +64,7 @@ import com.zouhu.speedlimit.ui.CruiseUiState
 import com.zouhu.speedlimit.ui.screen.MapLayer
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** One page is 20 POIs; nearby search is sorted by distance so page 0 is the near set. */
 private const val POI_PAGE_SIZE = 20
@@ -89,6 +90,7 @@ fun NavSearchScreen(
     var status by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<SearchPlace?>(null) }
     var searchSeq by remember { mutableStateOf(0) }
+    val disposed = remember { AtomicBoolean(false) }
     val history = remember { SearchHistoryStore(context) }
     val searchHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var recent by remember { mutableStateOf(history.load()) }
@@ -104,6 +106,11 @@ fun NavSearchScreen(
     DisposableEffect(Unit) {
         onDispose {
             NavTrace.log("MAP", "search preview dispose")
+            // Invalidate every async exit before destroying the SDK objects: a pending
+            // 2.5 s timeout or a late result must not touch a destroyed searcher (VA-S01).
+            disposed.set(true)
+            searchSeq += 1
+            searchHandler.removeCallbacksAndMessages(null)
             geo.destroy()
             poi.destroy()
             suggestion.destroy()
@@ -132,7 +139,7 @@ fun NavSearchScreen(
     }
 
     fun publish(seq: Int, places: List<SearchPlace>) {
-        if (seq != searchSeq) return
+        if (disposed.get() || seq != searchSeq) return
         results = places
         status = if (places.isEmpty()) "无结果，换个关键词" else ""
     }
@@ -143,6 +150,7 @@ fun NavSearchScreen(
      * City-scoped POI search. Only used when the merged pass found nothing at all.
      */
     fun runCity(q: String, inCity: String, center: LatLng?, seq: Int) {
+        if (disposed.get() || seq != searchSeq) return
         if (inCity.isBlank()) {
             publish(seq, emptyList())
             return
@@ -183,13 +191,14 @@ fun NavSearchScreen(
      * list regardless of what the local pass returns.
      */
     fun runSearch(q: String, center: LatLng?, inCity: String, seq: Int) {
+        if (disposed.get() || seq != searchSeq) return
         val local = mutableListOf<SearchPlace>()
         val remote = mutableListOf<SearchPlace>()
         var pending = if (center != null) 2 else 1
         var settled = false
 
         fun finish() {
-            if (settled || seq != searchSeq) return
+            if (disposed.get() || settled || seq != searchSeq) return
             settled = true
             val localList = local.distinctBy { keyOf(it) }
             val localKeys = localList.map { keyOf(it) }.toSet()
@@ -220,6 +229,7 @@ fun NavSearchScreen(
         }
 
         fun done() {
+            if (disposed.get()) return
             pending -= 1
             if (pending <= 0) finish()
         }
@@ -333,14 +343,21 @@ fun NavSearchScreen(
 
     LaunchedEffect(query, city, cruise.hasPosition) {
         if (query.isBlank()) {
+            // Clearing the box is an async exit too: invalidate the previous query so
+            // its in-flight callbacks cannot refill the list (VA-S01).
+            searchSeq += 1
+            searchHandler.removeCallbacksAndMessages(null)
             results = emptyList()
             status = ""
             return@LaunchedEffect
         }
-        delay(300)
-        val q = query
+        // Invalidate immediately, not after the 300 ms debounce, so typing a new query
+        // cannot be overwritten by the previous query's results.
         val seq = searchSeq + 1
         searchSeq = seq
+        searchHandler.removeCallbacksAndMessages(null)
+        delay(300)
+        val q = query
         val center = if (cruise.hasPosition) {
             val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
             LatLng(bdLat, bdLng)

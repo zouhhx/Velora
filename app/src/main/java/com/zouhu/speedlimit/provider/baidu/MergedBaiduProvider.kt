@@ -10,6 +10,7 @@ import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -95,6 +96,10 @@ class MergedBaiduProvider(
 ) : SpeedLimitProvider {
     private val road = MutableStateFlow(RoadData())
     private val status = MutableStateFlow(ConnectionStatus.OFFLINE)
+
+    /** Permanent: once closed the merge collectors are cancelled and never restarted. */
+    @Volatile
+    private var closed = false
     override val connectionStatus: StateFlow<ConnectionStatus> = status
     override fun observeRoadData(): StateFlow<RoadData> = road
 
@@ -112,6 +117,7 @@ class MergedBaiduProvider(
     }
 
     override fun connect() {
+        if (closed) return
         http.connect()
         horizon.connect()
     }
@@ -122,6 +128,7 @@ class MergedBaiduProvider(
     }
 
     override fun startCruise() {
+        if (closed) return
         http.startCruise()
         horizon.startCruise()
     }
@@ -132,7 +139,21 @@ class MergedBaiduProvider(
     }
 
     override fun updateLocation(sample: GpsSample) {
+        if (closed) return
         http.updateLocation(sample)
         horizon.updateLocation(sample)
+    }
+
+    /**
+     * Called when AppGraph replaces this provider, not when the network drops. The old
+     * code only disconnected the children; the two `combine` collectors kept the merged
+     * object (and both providers) alive for every AK switch (VA-P04).
+     */
+    override fun close() {
+        if (closed) return
+        closed = true
+        runCatching { stopCruise() }
+        runCatching { disconnect() }
+        scope.cancel()
     }
 }

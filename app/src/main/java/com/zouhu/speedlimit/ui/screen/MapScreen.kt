@@ -420,6 +420,8 @@ private fun LiveBaiduMap(
     val mapDestroyed = remember { AtomicBoolean(false) }
     fun destroyMapOnce(view: TextureMapView) {
         if (mapDestroyed.compareAndSet(false, true)) {
+            // VA-M02 evidence: one create/destroy pair per view id, no double teardown.
+            NavTrace.log("MAPVIEW", "destroy id=${System.identityHashCode(view)}")
             runCatching {
                 view.onPause()
                 view.onDestroy()
@@ -821,6 +823,7 @@ private fun LiveBaiduMap(
                 }
             }
             val view = TextureMapView(ctx)
+            NavTrace.log("MAPVIEW", "create id=${System.identityHashCode(view)}")
             createdView[0] = view
             guard.addView(
                 view,
@@ -832,6 +835,9 @@ private fun LiveBaiduMap(
             view.apply {
                 val mapView = this
                 onCreate(ctx, null)
+                map.setOnMapLoadedCallback {
+                    NavTrace.log("MAPVIEW", "loaded id=${System.identityHashCode(view)}")
+                }
                 // A re-created map starts at the SDK default centre (Beijing); park it on
                 // the car immediately instead of waiting for the reveal effects.
                 mapTarget(latitude, longitude)?.let { target ->

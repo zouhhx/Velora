@@ -54,6 +54,9 @@ class BaiduHorizonProvider(
     private var connected = false
     private var running = false
     private var socket: BaiduHorizonClient? = null
+
+    /** Identifies the current socket; callbacks from an older one are dropped (VA-P05). */
+    private var socketGeneration = 0
     private var authenticated = false
     private var reconnectJob: Job? = null
     private var locJob: Job? = null
@@ -155,6 +158,8 @@ class BaiduHorizonProvider(
 
     override fun stopCruise() = synchronized(lock) {
         running = false
+        // Invalidate every in-flight callback, including one already queued on OkHttp.
+        socketGeneration++
         connected = false
         authenticated = false
         socket?.close()
@@ -190,13 +195,15 @@ class BaiduHorizonProvider(
 
     private fun openSocketLocked() {
         socket?.close()
-        socket = BaiduHorizonClient(ak, entityId, listener, clock = clock).also { it.open() }
+        socketGeneration++
+        socket = BaiduHorizonClient(ak, entityId, SocketListener(socketGeneration), clock = clock)
+            .also { it.open() }
     }
 
-    private val listener = object : BaiduHorizonClient.Listener {
+    private inner class SocketListener(private val generation: Int) : BaiduHorizonClient.Listener {
         override fun onAuthenticated() {
             synchronized(lock) {
-                if (!running) return
+                if (!running || generation != socketGeneration) return
                 authenticated = true
                 backoffMs = 2_000L
                 status.value = ConnectionStatus.CONNECTING
@@ -206,7 +213,7 @@ class BaiduHorizonProvider(
         }
 
         override fun onEvent(event: HorizonEvent) = synchronized(lock) {
-            if (!running) return
+            if (!running || generation != socketGeneration) return
             when (event) {
                 is HorizonEvent.Position -> onPositionLocked(event)
                 is HorizonEvent.Links -> onLinksLocked(event)
@@ -218,7 +225,7 @@ class BaiduHorizonProvider(
         }
 
         override fun onClosed(code: Int, reason: String) = synchronized(lock) {
-            if (!running) return
+            if (!running || generation != socketGeneration) return
             Log.w(TAG, "horizon closed code=$code reason=$reason")
             authenticated = false
             socket = null
@@ -229,7 +236,7 @@ class BaiduHorizonProvider(
         }
 
         override fun onFailure(error: Throwable) = synchronized(lock) {
-            if (!running) return
+            if (!running || generation != socketGeneration) return
             Log.w(TAG, "horizon failure: ${error.message}")
             authenticated = false
             socket = null

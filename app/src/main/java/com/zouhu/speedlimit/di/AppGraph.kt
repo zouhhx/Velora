@@ -95,6 +95,9 @@ object AppGraph {
         if (old === next) return
         old.stopCruise()
         old.disconnect()
+        // `disconnect` stays reconnectable; `close` terminates the merged collectors so
+        // an AK switch does not leak the previous provider pair (VA-P04).
+        old.close()
         providerFlow.value = next
         if (active) startProvider()
     }

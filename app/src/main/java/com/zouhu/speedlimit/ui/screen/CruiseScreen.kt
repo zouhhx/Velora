@@ -604,6 +604,7 @@ private fun MapChromeHost(
                 },
                 onBack = {
                     cancelPendingStart()
+                    navSource.clearPreviewRoute()
                     showSearch = false
                 },
             )

@@ -399,6 +399,23 @@ class BaiduNavSource : NavSource {
      * Route tabs are real choices, not decoration. Selection updates the preview
      * immediately and asks the navi engine to switch its active route.
      */
+    /**
+     * Dismissing the search preview must also drop the previewed route from the shared
+     * map (VA-M03). This is not a navigation stop: it refuses to touch an active guide.
+     * Any in-flight plan is cancelled so a late SUCCESS cannot restore the line.
+     */
+    fun clearPreviewRoute() {
+        if (guideActive || guideManager != null) return
+        NavTrace.log("ROUTE", "clear preview route")
+        cancelPlan("preview-cancelled")
+        routeReady = false
+        routePaths = emptyList()
+        _routeTabs.value = emptyList()
+        _selectedRouteIndex.value = 0
+        _state.value = NavUiState()
+        _status.value = ""
+    }
+
     fun selectRoute(index: Int) {
         if (index !in _routeTabs.value.indices) return
         NavTrace.log("ROUTE", "selectRoute index=$index tabs=${_routeTabs.value.size} guideActive=$guideActive")
