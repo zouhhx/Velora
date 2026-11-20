@@ -16,6 +16,9 @@ import org.junit.runner.RunWith
  * These tests drive the *production* [NavStartWindowEffect] with a controlled clock.
  * They are instrumentation tests because the behaviour depends on Compose's
  * LaunchedEffect cancellation, which a JVM test cannot reproduce.
+ *
+ * Note: while `autoAdvance` is false, `waitForIdle()` can block on the pending frame.
+ * Every state change is therefore followed by `advanceTimeByFrame()` instead.
  */
 @RunWith(AndroidJUnit4::class)
 class NavStartWindowTest {
@@ -59,26 +62,24 @@ class NavStartWindowTest {
                 },
             )
         }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
     }
 
     @Test
     fun onlyTheLatestDestinationStartsWithinTheWindow() {
         val harness = Harness()
-        rule.mainClock.autoAdvance = false
         setContent(harness)
-        rule.waitForIdle()
 
         harness.request("A")
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(100)
-        rule.waitForIdle()
         assertEquals(emptyList<String>(), harness.started)
 
         // The user picks B before A's 320 ms elapse; A must never start.
         harness.request("B")
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(400)
-        rule.waitForIdle()
 
         assertEquals(listOf("B"), harness.started)
         assertEquals(0, harness.pending)
@@ -87,18 +88,15 @@ class NavStartWindowTest {
     @Test
     fun reopeningSearchCancelsThePendingStart() {
         val harness = Harness()
-        rule.mainClock.autoAdvance = false
         setContent(harness)
-        rule.waitForIdle()
 
         harness.request("A")
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(100)
 
         harness.showSearch = true
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(600)
-        rule.waitForIdle()
 
         assertEquals(emptyList<String>(), harness.started)
         assertEquals(0, harness.pending)
@@ -107,18 +105,15 @@ class NavStartWindowTest {
     @Test
     fun enablingDemoCancelsThePendingStart() {
         val harness = Harness()
-        rule.mainClock.autoAdvance = false
         setContent(harness)
-        rule.waitForIdle()
 
         harness.request("A")
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(120)
 
         harness.startDemo()
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(600)
-        rule.waitForIdle()
 
         assertEquals(emptyList<String>(), harness.started)
         assertEquals(0, harness.pending)
@@ -127,16 +122,12 @@ class NavStartWindowTest {
     @Test
     fun aConsumedTokenCannotStartTwice() {
         val harness = Harness()
-        rule.mainClock.autoAdvance = false
         setContent(harness)
-        rule.waitForIdle()
 
         harness.request("A")
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(400)
-        rule.waitForIdle()
         rule.mainClock.advanceTimeBy(1_000)
-        rule.waitForIdle()
 
         assertEquals(listOf("A"), harness.started)
     }
