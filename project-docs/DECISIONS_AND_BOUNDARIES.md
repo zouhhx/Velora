@@ -255,5 +255,6 @@
 - 现状：APK 的 zip 条目已 16 KB 对齐；6 个 arm64 原生库中 5 个 `PT_LOAD p_align=0x4000`，唯一不达标的是百度导航库 `libapp_BaiduNaviApplib.so`（`0x1000`，4 KB）。其余“未对齐”提示是 Android 16 兼容模式对话框的汇总展示。
 - **临时策略**：`compileSdk 36` + `AndroidManifest` 的 `android:pageSizeCompat="enabled"`，让 Android 16 以兼容模式运行并抑制启动警告对话框。targetSdk 仍为 34，不引入 Android 16 行为变更。
 - **不是真正修复**：兼容模式仍有性能/稳定性代价；真正的 16 KB 支持需要百度提供 `libapp_BaiduNaviApplib.so` 的 16 KB 对齐版本。百度导航 SDK 更新日志提到 v7.2.5“导航 so 适配 16k”，但当前 Maven `BaiduMapSDK_Map-Navi:9.0.2` 内该库仍是 4 KB，不能据此宣称已适配。
+- **版本对比（2026-11-21）**：2.9.2 与 2.9.3 的 `libapp_BaiduNaviApplib.so` SHA-256 完全相同（`f5505ead…`），6 个 arm64 原生库哈希全部一致，zip 方式/`extractNativeLibs`/依赖版本（`carnavi:9.0.2`）也相同。该 4 KB 库不是 2.9.3 引入；警告差异只能来自运行环境/安装历史，不能归因于 2.9.3 的 native 变更。
 - 校验工具：`tools/check_16kb_alignment.py <apk>`；当前会明确报告该库不达标，升级百度 SDK 后应立即重跑。
 - 验证要求：在 16 KB 页设备上安装并启动，确认不再弹兼容性对话框、导航/地图 native 功能正常；未验证前只能写“兼容模式已配置”。

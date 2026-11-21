@@ -20,7 +20,7 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 | 基线 tag | `v2.9.2` |
 | 2.9.2 代码基线 commit | `bbdc2a6` |
 | 当前 HEAD | `850d91a`（B4 O04 + 2.9.3；文档另提交） |
-| 16 KB 兼容 | 百度 `libapp_BaiduNaviApplib.so` 仍 4 KB；已用 `pageSizeCompat=enabled` 兼容，真正修复等 SDK |
+| 16 KB 兼容 | 2.9.2/2.9.3 该库 SHA-256 相同（非 2.9.3 引入）；已用 `pageSizeCompat=enabled` 兼容，真正修复等 SDK |
 | 工作区 | 干净；无暂存、无未跟踪、无 stash |
 | remote | 无 |
 | `dist` APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB；**不含 B1–B3**；MD5 `7ff14ca15dc3084948fbe42ec0db9360` |

@@ -499,7 +499,7 @@
 | NEW-02 | B1–B4 未 bump versionCode，`dist` APK 仍是 2.9.2 | 代码状态只能靠 commit 区分；设备装错包会验错版本 | 发版前统一 bump、重打 `dist` 并记录 commit |
 | NEW-03 | instrumentation 依赖设备允许后台启动测试 Activity | MIUI 上 4 条 Compose 测试无法执行，回归不可重复 | 换测试设备/模拟器，或接受 JVM+真机手工两层 |
 | NEW-04 | 延迟任务 token 逻辑分散（`PlanRequestOwner`、`guideSession`、`NavStartGate`） | 维护时容易漏一处；当前各自局部正确 | E01 类清理时再评估是否抽公共小工具，不为统一而重构 |
-| NEW-05 | 百度导航库 `libapp_BaiduNaviApplib.so` 仅 4 KB ELF 对齐，Android 16 显示 16 KB 兼容性警告 | 其余 5 个 arm64 库均 16 KB；zip 条目已对齐；该库来自 `BaiduMapSDK_Map-Navi:9.0.2`，Maven 无更新版本 | 已加 `pageSizeCompat="enabled"` + compileSdk 36 抑制警告；真正修复等百度 SDK；`tools/check_16kb_alignment.py` 监控 |
+| NEW-05 | 百度导航库 `libapp_BaiduNaviApplib.so` 仅 4 KB ELF 对齐，Android 16 显示 16 KB 兼容性警告 | 2.9.2 与 2.9.3 的该库 SHA-256 完全相同（`f5505ead…`），全部 6 个原生库哈希一致；来源 `BaiduMapSDK_Map-Navi:9.0.2 → carnavi:9.0.2`，非 2.9.3 引入 | 已加 `pageSizeCompat="enabled"` + compileSdk 36 抑制警告；真正修复等百度 SDK；`tools/check_16kb_alignment.py` 监控 |
 
 ### 11.6 产品/迁移待确认
 
@@ -559,7 +559,26 @@
 
 ## 13. 16 KB 页大小兼容（NEW-05，2026-11-21）
 
-### 13.1 诊断
+### 13.1 2.9.2 与 2.9.3 对比（2026-11-21 补充）
+
+| 项目 | 2.9.2（`dist/Velora-preview-debug.apk`） | 2.9.3（13:25 候选，警告发生时） |
+|---|---|---|
+| 是否含 `libapp_BaiduNaviApplib.so` | 是 | 是 |
+| 文件大小 | 32,693,128 B | 32,693,128 B |
+| SHA-256 | `f5505eada46cb7a4fc1f42c4b045c66972fbbd090622f0822a181cf186958c85` | 同左 |
+| ELF `PT_LOAD p_align` | `0x1000 / 0x1000 / 0x1000` | 同左 |
+| zip 存储方式 | Stored，`zipalign -P 16` OK | 同左 |
+| `extractNativeLibs` | false | false |
+| 其他 5 个 arm64 库 | 全部 `0x4000`，哈希与 2.9.3 一致 | 同左 |
+| 依赖来源 | `BaiduMapSDK_Map-Navi:9.0.2 → carnavi:9.0.2` | 同左 |
+| 警告 | 用户反馈“正常” | 出现 16 KB 兼容性对话框 |
+
+- **结论：2.9.3 没有引入该库的任何变化。** 6 个 arm64 原生库在两版中 SHA-256 全部相同；zip 方法、`extractNativeLibs`、依赖版本也相同。
+- 警告出现时（11-20 13:25 构建）`compileSdk` 仍是 34，`pageSizeCompat` 尚未加入，因此 compileSdk/属性不是触发原因。
+- 更可能的原因是**运行环境与安装历史**：2.9.2 未在同一台 Android 16 设备上启动过，或系统对话框此前已按安装/版本提示并被关闭；更新到 2.9.3 后重新触发。设备当前断开，无法读取 `firstInstallTime/lastUpdateTime` 进一步确认，先按“环境差异，非版本差异”记录，不写成已证明。
+- 这解释了为什么 2.9.3 的库检查会失败，但“2.9.2 正常、2.9.3 警告”不能归因于 2.9.3 的 native 变更。
+
+### 13.2 诊断
 
 - 设备：SM-S9210 / Android 16 首次启动弹出“Android 应用兼容性 / 16 KB 对齐”对话框。
 - APK zip：`zipalign -c -P 16` 全部 arm64 `.so` OK。
@@ -568,14 +587,14 @@
   - `libapp_BaiduNaviApplib.so` = `0x1000`（4 KB），是唯一不达标库。
 - 结论：不是打包配置问题，是百度预编译导航库自身对齐问题；对话框把同 APK 的库一并列出，但只有该库真正失败。
 
-### 13.2 已实施的临时兼容
+### 13.3 已实施的临时兼容
 
 - `app/build.gradle`：`compileSdk 36`（targetSdk 仍 34）。
 - `AndroidManifest.xml`：`android:pageSizeCompat="enabled"`（枚举值，不是布尔）。
 - 新增 `tools/check_16kb_alignment.py`：扫描 APK 内 arm64 `.so` 的 `PT_LOAD p_align`，当前输出 1 个 4 KB 库并以退出码 1 提示。
 - 未证明：设备已断开，未复验“启动不再弹框”；也未验证 16 KB 页设备上的导航稳定性。
 
-### 13.3 真正修复的前置条件
+### 13.4 真正修复的前置条件
 
 - 百度发布 16 KB 对齐的 `libapp_BaiduNaviApplib.so`（更新日志称导航 SDK v7.2.5 已适配，但 Maven 9.0.2 内的库仍是 4 KB；不能仅凭日志宣称已修复）。
 - 升级后用 `tools/check_16kb_alignment.py` 确认全部 OK，再移除 `pageSizeCompat` 并做真机回归。
