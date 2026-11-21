@@ -20,7 +20,7 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 | 基线 tag | `v2.9.2` |
 | 2.9.2 代码基线 commit | `bbdc2a6` |
 | 当前 HEAD | `850d91a`（B4 O04 + 2.9.3；文档另提交） |
-| 16 KB 兼容 | 2.9.2/2.9.3 该库 SHA-256 相同（非 2.9.3 引入）；已用 `pageSizeCompat=enabled` 兼容；专项结束，等百度 SDK |
+| 16 KB 兼容 | 2.9.2/2.9.3 库相同；非调试包 `pageSizeCompat` 已复验不弹框，调试包仍显示开发者警告；设备 PAGE_SIZE=4096，真正 16 KB 未测 |
 | Lint | `lintDebug` 0 errors；3 条已知 `Aligned16KB` warning 保留监控 |
 | 工作区 | 干净；无暂存、无未跟踪、无 stash |
 | remote | 无 |
