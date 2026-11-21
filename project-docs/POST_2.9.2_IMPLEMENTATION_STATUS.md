@@ -577,6 +577,7 @@
 - 警告出现时（11-20 13:25 构建）`compileSdk` 仍是 34，`pageSizeCompat` 尚未加入，因此 compileSdk/属性不是触发原因。
 - 更可能的原因是**运行环境与安装历史**：2.9.2 未在同一台 Android 16 设备上启动过，或系统对话框此前已按安装/版本提示并被关闭；更新到 2.9.3 后重新触发。设备当前断开，无法读取 `firstInstallTime/lastUpdateTime` 进一步确认，先按“环境差异，非版本差异”记录，不写成已证明。
 - 这解释了为什么 2.9.3 的库检查会失败，但“2.9.2 正常、2.9.3 警告”不能归因于 2.9.3 的 native 变更。
+- **2026-11-21 用户接受该结论，16 KB 专项调查结束**；保留 `pageSizeCompat` 临时兼容，等百度 SDK 更新后再复验。
 
 ### 13.2 诊断
 
@@ -598,3 +599,12 @@
 
 - 百度发布 16 KB 对齐的 `libapp_BaiduNaviApplib.so`（更新日志称导航 SDK v7.2.5 已适配，但 Maven 9.0.2 内的库仍是 4 KB；不能仅凭日志宣称已修复）。
 - 升级后用 `tools/check_16kb_alignment.py` 确认全部 OK，再移除 `pageSizeCompat` 并做真机回归。
+
+
+## 14. Lint 清理（2026-11-21）
+
+- `:app:lintDebug` 原有 **1 个 MissingPermission、1 个 NewApi** 错误：
+  - `HorizonDiagActivity.start()` 增加显式 `ACCESS_FINE_LOCATION` 检查，再请求定位更新；
+  - 移除 `values/themes.xml` 的 `android:windowLightNavigationBar`（API 27，minSdk 26；该属性默认 false，删除不改变深色主题表现）。
+- 复跑结果：**0 errors**；剩余 54 条均为 warning/hint，其中 3 条是已知的 `Aligned16KB`（百度 `carnavi:9.0.2`），保留可见作为 SDK 更新监控。
+- JVM `143/0/2`；`assembleDebug` 成功。

@@ -125,6 +125,14 @@ class HorizonDiagActivity : AppCompatActivity() {
     }
 
     private fun start() {
+        // onCreate/onRequestPermissionsResult already gate this, but keep the check
+        // next to the call so the permission requirement is explicit and lint-clean.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            log("PERM", "location denied")
+            return
+        }
         val entity = "diag-" + UUID.randomUUID()
         client = BaiduHorizonClient(BuildConfig.HORIZON_AK, entity, listener).also { it.open() }
         lm = getSystemService(LocationManager::class.java)
