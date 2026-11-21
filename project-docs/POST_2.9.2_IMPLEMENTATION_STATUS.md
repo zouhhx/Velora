@@ -612,3 +612,13 @@
   - 移除 `values/themes.xml` 的 `android:windowLightNavigationBar`（API 27，minSdk 26；该属性默认 false，删除不改变深色主题表现）。
 - 复跑结果：**0 errors**；剩余 54 条均为 warning/hint，其中 3 条是已知的 `Aligned16KB`（百度 `carnavi:9.0.2`），保留可见作为 SDK 更新监控。
 - JVM `143/0/2`；`assembleDebug` 成功。
+
+
+## 15. 日志采集边界（2026-11-21 澄清）
+
+- **不需要打开“导航诊断/导出日志”界面才会记录。** 正常主页启动后日志已经在写。
+- `diag/nav-trace.log`：`MainActivity.onCreate → NavTrace.init()` 时创建并持续追加；当前实现未按 `BuildConfig.DEBUG` 门控，debug/release 都会写。导航生命周期、心跳、地图 create/destroy、`DETACH` 等都在这里。
+- `diag/camera-trace.jsonl`：仅 debug 构建；`AppGraph.initialize()` 初始化，巡航开始后按 HTTP 响应和每秒 GPS 写入，8 MB 轮转。release 不生成。
+- `diag/horizon-diag.log`：只有打开“超视距路测诊断”Activity 时才由该页面自己的 Horizon/Lamp 探测写入；退出页面即停止，和主巡航日志无关。
+- `NavDiagActivity`（导航诊断/导出日志）只**读取/打包**已有文件，不启动记录；`HorizonDiagActivity` 才会启动自己的探测。
+- 路测建议：用 debug 包正常导航即可；回来后在诊断页分享 `nav-trace.log` / `camera-trace.jsonl`。如需干净会话，先在文件管理器/ADB 删除 `diag` 下旧文件，再按时间过滤。
