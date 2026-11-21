@@ -21,7 +21,7 @@ if (localProps.exists()) {
 
 android {
     namespace 'com.zouhu.speedlimit'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.zouhu.speedlimit"
