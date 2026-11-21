@@ -622,3 +622,34 @@
 - `diag/horizon-diag.log`：只有打开“超视距路测诊断”Activity 时才由该页面自己的 Horizon/Lamp 探测写入；退出页面即停止，和主巡航日志无关。
 - `NavDiagActivity`（导航诊断/导出日志）只**读取/打包**已有文件，不启动记录；`HorizonDiagActivity` 才会启动自己的探测。
 - 路测建议：用 debug 包正常导航即可；回来后在诊断页分享 `nav-trace.log` / `camera-trace.jsonl`。如需干净会话，先在文件管理器/ADB 删除 `diag` 下旧文件，再按时间过滤。
+
+
+## 16. 地图叠加层与导航状态恢复（MAP-01–06，2026-11-21）
+
+> 独立验收清单：`MAP_RESTORE_ACCEPTANCE.md`。不是新 VA，不改 59 条计数；用于补上 2.9.3 道路验收中缺失的一组真实导航退出/重进场景。
+
+### 16.1 代码检查与加固（`93ce6f2`）
+
+- **已有机制**：`stop()` 重置 `_state=NavUiState()`；`MapSceneController.restoreCruiseScene()` 在 pre/post/verify 三次关闭车标、route layer、终点节点，恢复 `layerMode=BROWSE_MAP`、`setMap2DLook(true)`、`STYLE_MAP_DAY`；`MapScreen` 的 `resetKey` 再设 `MAP_TYPE_NORMAL`、buildings=false、overlook/rotate=0。
+- **本轮补的缺口**：
+  1. `applyNaviDisplaySettings(true)` 原先只在 `onCreate` 前调用；日志 `result=null` 说明 guider 尚未就绪，候选路线可能未被隐藏。现在 `onStart` 成功后重设，`selectRoute` 激活时也重设。
+  2. `stop()` 额外清空 `routePaths/_routeTabs/_selectedRouteIndex`，避免退出后重新打开搜索时旧候选路线复现。
+  3. `MapScreen` 的 `resetKey` effect 增加 `navActive` 守卫：退出后 2 秒内重进导航时，旧 reset 不会把新会话拉回主页视角/2D。
+- **明确不混用**：M03 只覆盖搜索预览返回；N06/N07 是回调线程/宿主 detach；都不能替代本组视觉验收。
+
+### 16.2 当前状态
+
+| 项 | 状态 | 证据/缺口 |
+|---|---|---|
+| MAP-01 白底 2D | 代码完整，部分验证 | 2026-11-20 退出日志 `map2d=true mapDay=true layerMode=0->0`；需 2.9.3 正式截图 |
+| MAP-02 叠加清理 | 代码加固，待路测 | state 重置 + route layer/终点/车标关闭；候选路线字段已清 |
+| MAP-03 主页/小地图同步 | 架构上共用同一个 TextureMapView | 需视觉确认 |
+| MAP-04 候选路线 | 已修，待真机 | `onStart` 后重设 onlyMainRoute；需日志 result 非 null + 截图 |
+| MAP-05 立即重进 | 已修，待真机 | reset 守卫 `[MAP] reset skipped: nav active`；需 2 秒内重进 |
+| MAP-06 连续 3 次 | 部分证据 | 2 次会话 map create/destroy 1:1；需 3 次循环 |
+
+### 16.3 验收要求
+
+- 按 `MAP_RESTORE_ACCEPTANCE.md` 执行 MAP-01–06，逐项截图并记录时间。
+- 未通过/未执行项保持“代码已修改，等待验证”，不得用 M03/N06/N07 代替。
+- 通过后再更新 §16.2 与 59 条中相关的 N03/N04/M01/M03/O01/O02 状态。
