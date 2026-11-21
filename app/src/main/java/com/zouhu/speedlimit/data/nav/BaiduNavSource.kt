@@ -483,6 +483,9 @@ class BaiduNavSource : NavSource {
         if (guideActive) {
             runCatching { guideManager?.selectRoute(index) }
                 .onFailure { Log.w(TAG, "guide selectRoute failed: ${it.message}") }
+            // Selecting a tab must also drop the other candidate layers, not just swap
+            // the app-drawn polyline.
+            applyNaviDisplaySettings(true)
             return
         }
         val listener = object : IBNRoutePlanManager.SelectRouteListener {
@@ -729,6 +732,10 @@ class BaiduNavSource : NavSource {
                 // onStart is when the SDK re-applies its own auto day/night decision;
                 // assert the user's choice again after it.
                 activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
+                // BNRouteGuider is not available before onCreate; the pre-start call can
+                // no-op (result=null), leaving alternative routes on the shared engine.
+                // Re-assert once the guide is actually running.
+                applyNaviDisplaySettings(true)
                 // Belt and braces: some builds still enter overview on the first frame.
                 runCatching { manager.fullView(false) }
                 update { it.copy(fullView = false) }
@@ -851,6 +858,11 @@ class BaiduNavSource : NavSource {
             pendingPlan = null
             pendingPlanResult = null
             _state.value = NavUiState()
+            // Route tabs/paths are per-destination UI state; do not let them reappear
+            // in the next search session after a real navigation ends.
+            routePaths = emptyList()
+            _routeTabs.value = emptyList()
+            _selectedRouteIndex.value = 0
             // The next guide may start with the same speed/limit as the previous one;
             // keeping these two values would make onSpeedUpdate drop the first update.
             lastSpeed = Int.MIN_VALUE

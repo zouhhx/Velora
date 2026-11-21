@@ -386,6 +386,7 @@ private fun LiveBaiduMap(
     val currentOnSnapshot by rememberUpdatedState(onSnapshot)
     val currentOnRevealed by rememberUpdatedState(onRevealed)
     val fullViewNow by rememberUpdatedState(navFullView)
+    val navActiveNow by rememberUpdatedState(navActive)
     val markerIcon = remember(colors.mint) {
         BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
     }
@@ -705,6 +706,12 @@ private fun LiveBaiduMap(
     // navigation session so the home and expanded map return to the flat 2D style.
     LaunchedEffect(resetKey) {
         if (resetKey == 0) return@LaunchedEffect
+        // A new guide can start before this reset effect runs. Never let the old
+        // session's reset pull the map back to the home camera over the new guide.
+        if (navActiveNow) {
+            NavTrace.log("MAP", "reset skipped: nav active")
+            return@LaunchedEffect
+        }
         val view = mapHolder[0] ?: return@LaunchedEffect
         val target = mapTarget(latitude, longitude) ?: return@LaunchedEffect
         lastFollowed[0] = null
