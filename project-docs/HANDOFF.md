@@ -76,10 +76,18 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 - **2.10.0 实验源码**：`D:/1/archive/Velora-2.10.0-navactivity/`，实验性、已弃用、不用于后续开发。
 - **零百加速旧项目**：`D:/1/archive/SpeedMeter-accel-zero100/`，已过期、目前不需要。
 - **2.9.2 日志与代码冲突**：导航原生红绿灯/只显主路线/`gradle.properties` 三处；代码优先，见 OPEN_QUESTIONS。
-- **旧 `directAk`**：DataStore 可能保存旧 AK，设置页已无输入；个别设备可能无限速。
+- **旧 `directAk`**：DataStore 可能保存旧 AK；Q-25 已保留旧值并增加“重置巡航 AK 为内置”入口，待真机验证切源。
 - **APK 密钥**：BuildConfig 含 HORIZON_AK/MiMo key；不能外发。
-- **搜索排序**：跨城可用，但附近结果被远城/泛相关结果压后；当前未修。
+- **搜索排序**：Q-21/O04 已改为相关度分层 + 层内距离，待真机回放“健身房/充电”。
 - **第二次导航卡顿**：同一 App 会话内退出后再导航会严重卡顿，重启 App 恢复；疑似 native 引擎/路线/GL 资源未彻底释放，未定位、未修。
+
+### 日志采集边界（2026-11-21）
+
+- 正常主页启动即记录，**不需要打开诊断界面**。
+- `nav-trace.log`：`MainActivity.onCreate` 起写，debug/release 都写。
+- `camera-trace.jsonl`：仅 debug，巡航开始后写 HTTP/GPS，8 MB 轮转。
+- `horizon-diag.log`：仅“超视距路测诊断”页面打开时写，退出即停。
+- “导航诊断/导出日志”只读取/打包，不启动记录。
 
 ## 7. 建议的下一步（分两条线）
 
