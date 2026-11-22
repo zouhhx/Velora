@@ -1,7 +1,7 @@
 # Velora 项目文档
 
 > 本目录是 **Velora 2.9.2 的长期项目知识库**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-11-20 09:00**（补入 post-2.9.2 的 B1–B3 实施结果）。
+> 最后核对时间：**2026-11-22 14:55**（2.9.3 封版）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -28,15 +28,15 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 当前分支 | `main` |
 | 基线 tag | **`v2.9.2`** |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前 HEAD | **`6146e14`**（2.9.3 候选；地图模式/配额修复，2026-11-22） |
-| 当前开发批次 | **B1 → B4 已提交**；B4 进行中（C01 采集器、F01/F02 测试、N05–N08、P04/P05、M02 证据、M03/S01、L02/L03/F09/F11/F07/F03/N04/F08、Q24–Q28、Q21，见 `POST_2.9.2_IMPLEMENTATION_STATUS.md`） |
+| 当前 HEAD | **`6146e14`**（2.9.3 代码；封版文档另提交，tag `v2.9.3`） |
+| 当前开发批次 | **B1 → B4 已完成，2.9.3 封版**；MAP-02/MAP-05 已验证，MAP-01/04 按 SDK 边界关闭 |
 | 2.9.2 代码状态 | **已提交**；工作区干净 |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写）；**2.10.0 不再作为后续版本号** |
 | 工作区 | 干净；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
-| `dist` APK | `dist/Velora-preview-debug.apk`，2.9.2/34（2026-11-18 10:49）；**不含 B1–B3**，仅代表 2.9.2 基线 |
-| 当前可安装包 | `app/build/outputs/apk/debug/app-debug.apk`（2026-11-20 13:25，2.9.3 候选，含 B1–B4）；`dist/` 仍是 2.9.2，验收后再替换 |
+| `dist` APK | `dist/Velora-preview-debug.apk`，**2.9.3/35 封版**；SHA-256 `0a4f7ab8bceed2cd1ef03efaf9f0276fb515f98a202a04d175e552de81ad2768` |
+| 当前可安装包 | `dist/Velora-preview-debug.apk`（2.9.3/35 封版）；开发输出 `app/build/outputs/apk/debug/app-debug.apk` 同源 |
 | 当前单测 | **151 / 0 失败 / 2 live skipped**；instrumentation 4/4；M01/M03/F08 室内已验证；`lintDebug` 0 errors |
-| 待道路验收 | `MAP_RESTORE_ACCEPTANCE.md`（MAP-01/03/06：底图 POI/手势、小地图同步、连续循环；MAP-02/05 已验证，MAP-04 因 SDK 9.0.2 关闭） |
+| 地图验收记录 | `MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-01/04 已按 SDK 边界关闭；MAP-03/06 保留历史残余 |
 
 > 读文档时先记住：**2.9.2 已提交为 `main` 基线（tag `v2.9.2`）。** 任何“已提交/已合并”的说法以 git tag/commit 为准。
 
@@ -57,12 +57,21 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 车信车道 | ⛔ 商业收费，用户不再讨论/不采购 |
 | 个性化地图 | ⏸ 未排期，用户认可当前样式 |
 
+> 上表是 2.9.2 阶段结论；2.9.3 的地图/主路线状态见 §2.2。
+>
 > 用户表示导航“有点想放弃”；这不是正式删除导航的决议。**冻结范围**只覆盖上表的 2.9.2 导航显示/搜索排序问题；post-2.9.2 的 VA 审查修复（B1 起）已由用户另行授权并持续推进。详见 `BUG_TRACKER.md` §0 / `HANDOFF.md` §4。
+
+### 2.2 2.9.3 已知 SDK 边界
+
+- **退出导航后的底图 POI / 单指拖动不恢复**：`BaiduMapSDK_Map-Navi:9.0.2` 在 `ADD_MAP=false` 共享引擎下，`setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`、`setMapPoiScene(true)` 均返回成功，但 POI 与手势仍不恢复。日志见 `nav-diag-20261122-145202.txt`；按总报告 §12.2 **不重建 TextureMapView**，接受为 SDK 边界。
+- **导航中只显示主路线**：`BNRouteGuider.setIsOnlyDisplayMainRoute` 的 Java 方法存在，但 `carnavi:9.0.2` 的 .so 未实现 JNI，调用抛 `UnsatisfiedLinkError`；已移除调用，接受现状。
+- **MAP-02/MAP-05 已验证**：退出后绿边/路线/“大路多、走文宗路”气泡消失；退出后立即二次导航正常。
+- 16 KB：`libapp_BaiduNaviApplib.so` 仍 4 KB；非调试包 `pageSizeCompat` 已验证不弹框，调试包仍显示开发者提示。
 
 ## 3. 技术栈
 
 - Kotlin 2.2.20；Jetpack Compose（BOM 2024.06.00）；Material3。
-- Android：`compileSdk 34`、`minSdk 26`、`targetSdk 34`；`arm64-v8a` 单 ABI。
+- Android：`compileSdk 36`、`minSdk 26`、`targetSdk 34`；`arm64-v8a` 单 ABI。
 - 地图/导航：`com.baidu.lbsyun:BaiduMapSDK_Map-Navi:9.0.2`（自带地图 SDK，**不要**再单独加 `BaiduMapSDK_Map`）。
 - 搜索：`com.baidu.lbsyun:BaiduMapSDK_Search:9.0.0`。
 - 导航崩溃修复必需：`io.reactivex:rxjava:1.3.8`（见 DECISIONS/BUG）。
@@ -74,7 +83,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 ## 4. 开发环境
 
 - Windows + PowerShell（脚本为 `.ps1`）；JDK 17。
-- Android SDK（compileSdk 34 / build-tools 34）。
+- Android SDK（compileSdk 36 / build-tools 36）。
 - 一台 `arm64-v8a` Android 真机（当前测试机：三星 SM-S9210 / Android 16 / sdk36）。
 - 不需要 Android Studio 才能构建；有 Gradle wrapper 即可。
 
@@ -107,7 +116,7 @@ mimo.api.key=...      # MiMo TTS
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
 - 当前构建：`BUILD SUCCESSFUL`，151 tests / 0 failures / 2 live skipped。
-- `dist/` 里的 APK 仍是 2.9.2 基线（不含 B1–B3）；post-2.9.2 批次未发版，验证请安装 `app/build/outputs/apk/debug/app-debug.apk` 或重新 `build.ps1` 后覆盖 `dist/`。
+- `dist/` 已替换为 **2.9.3(35) 封版**；`build.ps1` 会重新生成并覆盖同名 APK，发版后勿再覆盖旧包。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
 - 当前分支没有 remote；仓库只有本机副本。

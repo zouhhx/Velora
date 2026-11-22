@@ -3,7 +3,7 @@
 > 目的：覆盖“退出真实导航后地图/叠加层没有恢复”这一组已知问题。  
 > 这组不是新的 VA，也不与 M03 搜索预览清理混为一谈：M03 只覆盖“搜索预览返回”，本清单只认真实 guide 的启动/退出/再启动。
 >
-> 2026-11-22 更新：已按 `carnavi-9.0.2` 的 javap 证据补 `clearRouteLayer`、POPUP/ROUTE_SPEC/UGC 层清理、POI/交通恢复；`onlyMainRoute` 已确认 `carnavi:9.0.2` 的 .so 未实现 JNI（`UnsatisfiedLinkError`），调用已移除，MAP-04 关闭，详见 §1.1。
+> 2026-11-22 封版更新：MAP-02/MAP-05 已验证；MAP-01 经 9.0.2 复测确认公开复位 API 无法恢复 POI/单指拖动，结项为 SDK 边界；MAP-04 因 JNI 缺失关闭。
 
 ## 1.1 AAR 签名证据（`carnavi-9.0.2.aar` / `javap`）
 
@@ -16,7 +16,7 @@
 
 | 检查点 | 现有实现 | 当前判断 |
 |---|---|---|
-| 退出后恢复底图/POI/手势 | `restoreCruiseScene()` 调 `setMap2DLook(true)`、`setDayNightMode(2)`、`setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`、`clearRouteLayer()`、`showTrafficMap(false)`、`setMapPoiScene(true)`、POI 层；`MapScreen` 再设 `MAP_TYPE_NORMAL`、`showMapPoi(true)`、`traffic=false`、`overlook/rotate=0` | 代码已补真实 API；**待真机截图/拖动**。`layerMode=0->0` 不是错误：导航期间就是 BROWSE_MAP，路线/气泡是独立 layer |
+| 退出后恢复底图/POI/手势 | 同上，已调 `setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`、`clearRouteLayer()`、POI/交通层；`MapScreen` 再设 `MAP_TYPE_NORMAL`、`showMapPoi(true)`、`traffic=false` | **已关闭：SDK 边界**。2026-11-22 14:51 三次 restore 均 `mapModeNormal=true themeScene=true overlays=true`，但 POI/单指拖动仍不恢复 |
 | 路线/候选/限速/电子眼叠加清理 | `stop()` 重置 `_state=NavUiState()`、清 `routePaths/_routeTabs/_selectedRouteIndex`；restore 调 `clearRouteLayer()` 并逐层 `clearLayer(POPUP/ROUTE_SPEC/AVOIDLINE/UGC_Popup/UGC_ReRoute/ROUTE_UGC)` | 代码已补；退出后仍需看原生气泡是否消失。巡航限速/相机是道路数据，退出后仍显示属正常 |
 | 主页与小地图同步 | 主页角标与展开地图共用同一个 `TextureMapView`（`MapTransitionLayer`），不是两套地图 | 架构上不会出现两套状态；仍需视觉确认缩放/2D/路线残留 |
 | 导航中只显示主路线 | `setIsOnlyDisplayMainRoute` 已移除 | **关闭：SDK 9.0.2 .so 未实现 JNI**，真机 `UnsatisfiedLinkError`；接受现状，不再验收 |
@@ -33,14 +33,13 @@
 
 准备：debug 包、已授权定位；开始前记录时间；每步截图（导航中、退出瞬间、退出后 2 秒、再次进入后）。
 
-### MAP-01 白底 2D 恢复
+### MAP-01 底图/POI/手势（已结项：SDK 边界）
 
-1. 真实导航进入 3D/导航配色，截图。
-2. 点“退出”，立即截图；2 秒后再截图。
-3. 通过：地图为白底普通 2D，无倾斜/旋转，无导航配色；日志含
-   `restore(pre-destroy|post-destroy|verify) ... map2d=true mapDay=true mapModeNormal=true themeScene=true overlays=true routeClear=true popup=[...] trafficOff=true poi=true`
-   和 `[MAP] reset after nav applied=true`；POI 标注应重新出现，单指拖动应可用，绿色导航路况边线消失。
-4. 失败：仍是黑色/3D/导航配色，或 home 与小地图只有一个恢复。
+- 2026-11-22 14:51 复测日志：
+  - `restore(pre-destroy/post-destroy/verify) mapModeNormal=true themeScene=true overlays=true routeClear=true popup=[true×6] trafficOff=true poi=true poiLayers=[true×3]`；
+  - 退出后 4 次 `[GESTURE] down scrollWas=true forced=true now=true`，但底图无 POI、单指拖动无效。
+- 结论：`BaiduMapSDK_Map-Navi:9.0.2` 在 `ADD_MAP=false` 共享引擎下，公开的 mode/scene/overlay 恢复 API 均返回成功但视觉状态不恢复；按总报告 §12.2 不重建 TextureMapView，接受为 SDK 边界。
+- 不再执行该项验收，也不再加延迟/重复调用。
 
 ### MAP-02 导航叠加清理
 
@@ -71,7 +70,7 @@
 ### MAP-06 连续 3 次启动/退出
 
 1. 连续执行 导航→退出→再导航→退出→再导航→退出（可在同一地点反复算路）。
-2. 每次退出后截图，检查 MAP-01/02/03；每次进入检查 MAP-05。
+2. 每次退出后截图，检查 MAP-02/03（MAP-01 已结项）；每次进入检查 MAP-05。
 3. 通过：`[MAPVIEW] create/destroy` 每个 view 1:1；无旧路线、旧终点、旧 3D/夜间场景污染；第 3 次仍能正常绘制。
 
 ## 3. 仍需真机确认的点
@@ -85,7 +84,7 @@
 
 | 项 | 时间 | 截图/日志 | 结果 | 备注 |
 |---|---|---|---|---|
-| MAP-01 |  |  |  |  |
+| MAP-01 | 已结项（SDK 边界，见 14:51 日志） | — | 不通过视觉，接受 | — |
 | MAP-02 |  |  |  |  |
 | MAP-03 |  |  |  |  |
 | MAP-04 | 已关闭（SDK 9.0.2 无 JNI 实现） | — | — | — |

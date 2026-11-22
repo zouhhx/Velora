@@ -6,7 +6,7 @@
 >
 > 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)。通过 `VA-*` 编号逐一对应。
 >
-> 最近更新：2026-11-20（B4 进行中）。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-11-22（2.9.3 封版）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -443,7 +443,7 @@
 - B3 未新增 VA 编号。
 - B4 未新增 VA 编号；新增两项工程事实：
   - debug 构建会写 `diag/camera-trace.jsonl`（C01），文件可经诊断页分享；
-  - `androidTest` 基建已建立（Compose UI test + AndroidJUnitRunner），但当前测试机 `M2012K11AC` 会拦截 instrumentation 启动 `ComponentActivity`（`Abort background activity starts`）；测试包已能安装，用例仍未执行。
+  - `androidTest` 基建已建立（Compose UI test + AndroidJUnitRunner）。早期 MIUI `M2012K11AC` 曾拦截 instrumentation 启动 `ComponentActivity`；2026-11-20 起 SM-S9210 已 4/4 通过，MIUI 仅作历史记录。
 - 实现备注：
   - `intervalSpeedLimit` 仍按最近的区间起/终点相机取值，缺少真正 section ID；跨 link/多区间需路测。
   - `VA-N04` 仅补了 600ms verify 的 `guideActive` 守卫；旧 pin/fullView 延迟任务未做完整归属治理。
@@ -462,7 +462,7 @@
 
 > 范围：59 条中除“已撤回 7”外的全部记录。结论按“证据是否足以独立实施”分类，不按编号顺序。原始审查报告未修改。
 
-### 11.1 尚未开始（8 条）
+### 11.1 尚未开始（5 条）
 
 | VA | 当前证据 | 实施价值/风险 | 前置条件 | 本轮决定 |
 |---|---|---|---|---|
@@ -472,14 +472,16 @@
 | VA-F04 偏航几何 | 代码确认 `onYawingSuccess` 只清 reroute；缺 SDK 是否复用原 plan Handler/route hash | P0 但需先取证；直接改折线可能和 SDK 新线冲突 | 偏航回调序列 + route hash | 暂缓（证据） |
 | VA-F10 guide 启动与 RESUMED | 代码确认布局 Runnable 只查附着/尺寸/view 身份；C 类需运行验证 | 中；在错误生命周期调用 onStart/onResume 的 SDK 后果未知 | 真机生命周期日志 | 暂缓（设备） |
 
-### 11.2 部分解决（3 条）
+### 11.2 部分解决（6 条）
 
 | VA | 已完成 | 仍缺 | 本轮决定 |
 |---|---|---|---|
 | VA-D02 跨源字段新鲜度 | 失效源不贡献字段；identity/camera/interval 来源统一 | 按字段独立 timestamp、route_id/linkId 语义归一化；需源冲突真实样本 | 暂缓（数据） |
 | VA-E01 退役网关 | 网关实现与 22 条测试已删；NoOpProvider 占位 | 迁移与兼容设置字段仍保留（有意） | 已部分解决 |
 | VA-L02 灯时间戳 | 缺失/远未来时间戳隐藏；+2 测试 | 不同方向各自 timestamp 仍取首条；需原始响应 | 暂缓（数据） |
-| VA-E02 测试覆盖 | 154 JVM 测试；4 条 instrumentation 已编译 | Compose/SDK 回调无可执行回归；MIUI 拒绝测试 Activity | 持续补测，不单独立项 |
+| VA-E02 测试覆盖 | **151 JVM 测试**；4 条 instrumentation 在 SM-S9210 4/4 通过 | Compose/SDK 回调无可执行回归；完整点按流程未自动化 | 持续补测，不单独立项 |
+| VA-F01 导航启动窗口 | 320ms 启动门与 instrumentation 4/4；真实点击流程未自动化 | 手动 320ms 内改选未做 | 保留真机验收 |
+| VA-F02 1.2s 内点总览 | F08 室内已验证；窗口内总览切换仍需连点复验 | 手动 1.2s 连点未做 | 保留真机验收 |
 
 ### 11.3 等待产品决策（0 条）
 
@@ -487,23 +489,23 @@
 
 > I03、E01、E03、G02 已于 2026-11-20 关闭决策并实施；见 §6.21–§6.25。
 
-### 11.4 暂缓（7 条，设备/道路）
+### 11.4 暂缓（5 条，设备/道路）
 
-`C01`（采集器已交付）、`F01/F02`（instrumentation 被 MIUI 拦截）、`M02`（证据日志已加）、`O01/O02`、`O03`（用户接受现状）。
+`C01`（采集器已交付）、`M02`（证据日志已加）、`O01/O02`、`O03`（用户接受现状）。F01/F02 为部分解决，见 §11.2。
 
 ### 11.5 新发现的技术债（不属于原 59 条）
 
 | 编号 | 问题 | 证据/影响 | 建议 |
 |---|---|---|---|
 | NEW-01 | 导航播报节奏无距离阈值去抖 | F03 改为状态驱动后，转向距离变化会触发新文案并停止旧音频；可能频繁打断 | **已实施（`7419b76`，Q-27）：1000/500/300/100/50m 节点去重** |
-| NEW-02 | B1–B4 未 bump versionCode，`dist` APK 仍是 2.9.2 | 代码状态只能靠 commit 区分；设备装错包会验错版本 | 发版前统一 bump、重打 `dist` 并记录 commit |
-| NEW-03 | instrumentation 依赖设备允许后台启动测试 Activity | MIUI 上 4 条 Compose 测试无法执行，回归不可重复 | 换测试设备/模拟器，或接受 JVM+真机手工两层 |
+| NEW-02 | B1–B4 曾未 bump versionCode，`dist` 曾为 2.9.2 | 代码状态只能靠 commit 区分；设备装错包会验错版本 | **已关闭（2026-11-22）：`dist/` 已替换 2.9.3(35)，SHA-256 已登记** |
+| NEW-03 | instrumentation 依赖设备允许后台启动测试 Activity | 早期 MIUI 拦截已由 SM-S9210 取代；当前 4/4 通过，但仍依赖真机 | 保留三星设备执行；MIUI 仅作历史记录 |
 | NEW-04 | 延迟任务 token 逻辑分散（`PlanRequestOwner`、`guideSession`、`NavStartGate`） | 维护时容易漏一处；当前各自局部正确 | E01 类清理时再评估是否抽公共小工具，不为统一而重构 |
 | NEW-05 | 百度导航库 `libapp_BaiduNaviApplib.so` 仅 4 KB ELF 对齐，Android 16 显示 16 KB 兼容性警告 | 2.9.2/2.9.3 该库 SHA-256 相同（非 2.9.3 引入）；非调试包加 `pageSizeCompat` 后不再弹框，调试包仍显示开发者警告；设备 PAGE_SIZE=4096 | 保留 `pageSizeCompat`；调试包可点“不再显示”或另出 preview；真正修复等百度 SDK；`tools/check_16kb_alignment.py` 监控 |
 
 ### 11.6 产品/迁移待确认
 
-- Q-21 搜索排序（O04）——仍未决
+- 无。Q-21 已由 O04 实施（§6.26），不再列为待决。
 
 > Q-24、Q-25、Q-26、Q-27、Q-28 已于 2026-11-20 决策并实施；保留在 `OPEN_QUESTIONS.md` 作为历史记录。
 
@@ -513,13 +515,14 @@
 ### 12.1 版本与产物
 
 - `versionCode 35 / versionName 2.9.3`；**2.10.0 跳过**，后续版本不得使用该号。
-- 当前 `app-debug.apk` 为 2.9.3 候选；`dist/Velora-preview-debug.apk` 仍是 2.9.2 基线，验收通过前不替换。
-- 候选包含 B1–B4 全部代码；34 项仍待验证，M01/F08 已验证，6 项部分解决。
+- **封版产物**：`dist/Velora-preview-debug.apk` 已替换为 2.9.3(35)；SHA-256 `0a4f7ab8bceed2cd1ef03efaf9f0276fb515f98a202a04d175e552de81ad2768`。
+- 候选包含 B1–B4 全部代码；33 项仍待验证，M01/M03/F08 已验证，6 项部分解决。
 
 ### 12.2 设备状态
 
 - 三星 Galaxy S24（SM-S9210 / Android 16）已授权 adb（`RFCX91GXL5Z`）。
 - 2026-11-20 13:27 起完成 2.9.3 安装、室内手工验收与 instrumentation 4/4。
+- 2026-11-22 14:52 完成原地复测：MAP-02/MAP-05 通过；MAP-01 确认为 SDK 边界；APK 已替换 `dist/`。
 
 ### 12.3 室内可验收（不路测）
 
@@ -538,10 +541,10 @@
 ### 12.5 完成标准
 
 - 每个验收项更新对应 VA 状态；未执行/未通过保持“代码已修改”或“暂缓”。
-- 验收通过后再替换 `dist/`、更新 README 的候选包路径与 commit，并打 tag。
+- 2.9.3 已按分级剪枝封版：`dist/` 已替换、README 已同步、tag `v2.9.3` 已打。MAP-01 作为 SDK 边界保留，不再做 TextureMapView 重建。
 
 
-### 12.6 2026-11-20 室内验收记录（SM-S9210 / Android 16）
+### 12.6 2026-11-20 室内验收记录（历史；后续复测见 §16/§17）
 
 - **安装/启动**：2.9.3(35) 安装成功，冷启动无 FATAL；定位可用（室内网络/融合定位）。
 - **地图**：点击右上角地图展开成功；`[MAPVIEW] create id=...` / `loaded id=...` 各一次，无白屏/崩溃。
@@ -647,25 +650,25 @@
 
 | 项 | 状态 | 证据/缺口 |
 |---|---|---|
-| MAP-01 底图/POI/手势 | 代码已补真实场景复位，待真机 | 新增 `setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`；日志将显示 `mapModeNormal/themeScene/overlays`；需截图确认 POI 回来、可单指拖动 |
+| MAP-01 底图/POI/手势 | **已关闭：SDK 边界** | 2026-11-22 14:51 复测三次 `restore` 均 `mapModeNormal=true themeScene=true overlays=true`；退出后 4 次触摸仅 `scrollWas=true`，POI/单指拖动仍不恢复。`ADD_MAP=false` 公开复位 API 已用尽，按总报告 §12.2 不重建 TextureMapView |
 | MAP-02 叠加清理 | **已验证** | 2026-11-22 真机：`routeClear=true popup=[true×6] trafficOff=true`，绿边/路线/“大路多/走文宗路”气泡消失 |
-| MAP-03 主页/小地图同步 | 架构上共用同一个 TextureMapView | 需视觉确认 |
+| MAP-03 主页/小地图同步 | 未单独结论 | 共用同一个 TextureMapView；与 MAP-01 同源，封版不再单独验收 |
 | MAP-04 候选路线 | **已关闭：SDK 二进制不支持** | `UnsatisfiedLinkError: JNIGuidanceInterface.setIsOnlyDisplayMainRoute(long, boolean)`；`carnavi:9.0.2` 的 .so 未实现该 JNI。已移除调用，接受现状 |
 | MAP-05 立即重进 | **已验证** | 2026-11-22 真机确认退出后立刻二次导航正常 |
-| MAP-06 连续 3 次 | 部分证据 | 2 次会话 map create/destroy 1:1；需 3 次循环 |
+| MAP-06 连续 3 次 | 部分证据（封版保留） | 2 次会话 map create/destroy 1:1；未做 3 次循环，作为已知残余风险 |
 
 ### 16.3 底图/手势剩余问题（2026-11-22）
 
 - 现象：退出后绿边/气泡已消失，但仍无 POI，且单指拖动被底层引擎忽略；`scrollWas=true` 但无相机移动。
 - AAR 证据：`IBNMapManager.setNaviMapMode(MapTypeEnum)` 的 `NORMAL` 值为 1，内部转 `NavMapManager.setNaviMapMode(1)`；`NavMapManager.getNaviMapMode(1)==1`（normal），并公开 `handleMapThemeAndScene(int)`、`resetMapOverlays()`。`BNMapController.setNaviMapMode(int)` 是底层 native `setNaviMapMode`。
 - 已按此复位 `NORMAL` 模式、页面场景/黑层和导航中隐藏的 overlays；不是延迟重试，也不是重建 TextureMapView。
-- 未证明：`setNaviMapMode(NORMAL)` 是否同时解除单指手势锁；需真机看退出后 `[SCENE] ... mapModeNormal=true themeScene=true overlays=true` 并实际拖动。
+- **结论（2026-11-22 14:51）**：三次 `restore` 均输出 `mapModeNormal=true themeScene=true overlays=true`；退出后 4 次触摸均为 `scrollWas=true`，但 POI 和单指拖动仍未恢复。说明 9.0.2 的 `ADD_MAP=false` 共享引擎在公开 API 层不可复位；按总报告 §12.2 不再重建 TextureMapView，MAP-01 结项为 SDK 边界。
 
 ### 16.4 验收要求
 
-- 按 `MAP_RESTORE_ACCEPTANCE.md` 执行 MAP-01–03、MAP-05、MAP-06（MAP-04 已关闭），逐项截图并记录时间。
-- 未通过/未执行项保持“代码已修改，等待验证”，不得用 M03/N06/N07 代替。
-- 通过后再更新 §16.2 与 59 条中相关的 N03/N04/M01/M03/O01/O02 状态。
+- MAP-02/MAP-05 已验证；MAP-01/MAP-04 已按 SDK 边界关闭；MAP-03/MAP-06 保留为历史残余记录。
+- 2.9.3 已封版，不再为 MAP-01 改代码、重建 TextureMapView 或加延迟补丁。
+- 59 条 VA 计数不变；MAP 组是独立验收项，不并入 59 条。
 
 
 ## 17. 配额、日志安全与 TTS 锁（2026-11-22）
