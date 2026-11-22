@@ -110,13 +110,31 @@ class BaiduHorizonProvider(
         }
         if (lampJob?.isActive != true) {
             lampJob = scope.launch {
+                var lastInterval = -1L
                 while (isActive) {
                     pollLamp()
-                    delay(1_000)
+                    val interval = lampPollIntervalMs()
+                    if (interval != lastInterval) {
+                        lastInterval = interval
+                        Log.i(TAG, "lamp poll interval=${interval}ms near=${hasNearbyLight()}")
+                    }
+                    delay(interval)
                 }
             }
         }
     }
+
+    /**
+     * Dynamic lamp queries are only useful near an intersection. Without a known
+     * light, poll at 10 s for discovery; once a light is within 200 m, use 1 s for
+     * the countdown. This keeps a parked car from spending the daily quota.
+     */
+    private fun hasNearbyLight(): Boolean = synchronized(lock) {
+        trafficLights.any { it.distanceToPos in 0.0..200.0 } ||
+            (lampLight?.distanceM ?: Double.MAX_VALUE) <= 200.0
+    }
+
+    private fun lampPollIntervalMs(): Long = if (hasNearbyLight()) 1_000L else 10_000L
 
     private suspend fun pollLamp() {
         val gps = latest
