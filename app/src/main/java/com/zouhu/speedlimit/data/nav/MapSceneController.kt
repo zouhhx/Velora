@@ -34,7 +34,16 @@ object MapSceneController {
     // MapParams.Const.LayerMode / LayerType
     private const val LAYER_MODE_BROWSE_MAP = 0
     private const val LAYER_MODE_ROUTE_GUIDE = 3
+    private const val LAYER_TYPE_POI = 3
+    private const val LAYER_TYPE_POI_BKG = 4
     private const val LAYER_TYPE_ROUTE = 10
+    private const val LAYER_TYPE_POPUP = 11
+    private const val LAYER_TYPE_BASE_POI = 12
+    private const val LAYER_TYPE_ROUTE_SPEC = 13
+    private const val LAYER_TYPE_AVOIDLINE = 17
+    private const val LAYER_TYPE_UGC_POPUP = 31
+    private const val LAYER_TYPE_UGC_REROUTE_POPUP = 32
+    private const val LAYER_TYPE_ROUTE_UGC = 6016
 
     fun isValidMode(mode: String): Boolean = mode in setOf(MODE_DAY, MODE_NIGHT, MODE_SYSTEM)
 
@@ -110,6 +119,28 @@ object MapSceneController {
         // POPUP/ROUTE_SPEC, which is why the layer-mode reset is the primary action).
         runCatching { c.showLayer(LAYER_TYPE_ROUTE, false) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) showLayer threw ${it.javaClass.simpleName}") }
+        // Official route-layer cleanup: the AAR implementation calls
+        // BNRouteGuider.removeRoute(0) and hides the car-result layer. This is stronger
+        // than showLayer(ROUTE,false) for the native route-plan result.
+        val routeClear = runCatching {
+            BaiduNaviManagerFactory.getMapManager()?.clearRouteLayer()
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) clearRouteLayer threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        // Comparison cards ("走文宗路/大路多 时间相近") are native POPUP/ROUTE_SPEC/UGC
+        // layers, not the main route polyline. Clear each known route-popup layer.
+        val popupLayers = listOf(
+            LAYER_TYPE_POPUP,
+            LAYER_TYPE_ROUTE_SPEC,
+            LAYER_TYPE_AVOIDLINE,
+            LAYER_TYPE_UGC_POPUP,
+            LAYER_TYPE_UGC_REROUTE_POPUP,
+            LAYER_TYPE_ROUTE_UGC,
+        )
+        val popupCleared = popupLayers.map { type ->
+            runCatching { c.clearLayer(type) }.getOrDefault(false)
+        }
         // The destination pin is its own node layer — that is the marker that survived on
         // screen after an exit even when the route line was gone.
         runCatching { c.setEndNodeIconVisible(false) }
@@ -117,11 +148,18 @@ object MapSceneController {
         runCatching { c.setMap2DLook(true) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) setMap2DLook threw ${it.javaClass.simpleName}") }
         val day = runCatching { c.setDayNightMode(STYLE_MAP_DAY) }.getOrDefault(false)
+        // Apply style first, then the layer switches: a style change can reset POI/traffic
+        // flags, and the last write must be the browse state.
+        val trafficOff = runCatching { c.showTrafficMap(false) }.isSuccess
+        val poiScene = runCatching { c.setMapPoiScene(true) }.isSuccess
+        val poiLayers = listOf(LAYER_TYPE_POI, LAYER_TYPE_POI_BKG, LAYER_TYPE_BASE_POI)
+            .map { type -> runCatching { c.showLayer(type, true) }.getOrDefault(false) }
         val modeAfter = runCatching { c.layerMode }.getOrNull()
         NavTrace.log(
             "SCENE",
             "restore($stage) layerMode=$modeBefore->$modeAfter carLogoOff=$logo " +
-                "map2d=true mapDay=$day mapSdkMode=${mapSdkMode()}",
+                "map2d=true mapDay=$day routeClear=$routeClear popup=$popupCleared " +
+                "trafficOff=$trafficOff poi=$poiScene poiLayers=$poiLayers mapSdkMode=${mapSdkMode()}",
         )
     }
 

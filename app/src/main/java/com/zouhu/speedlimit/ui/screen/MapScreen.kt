@@ -719,6 +719,10 @@ private fun LiveBaiduMap(
             view.onResume()
             view.map.setMapType(BaiduMap.MAP_TYPE_NORMAL)
             view.map.setBuildingsEnabled(false)
+            // The navi scene has its own POI/traffic toggles; MapType alone does not
+            // restore the browse map's base POIs.
+            view.map.showMapPoi(true)
+            view.map.setTrafficEnabled(false)
             val zoom = if (detail) detailZoom else HOME_MAP_ZOOM
             val status = MapStatus.Builder()
                 .target(target)

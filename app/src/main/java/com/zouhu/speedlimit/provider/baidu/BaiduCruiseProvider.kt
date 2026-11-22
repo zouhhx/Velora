@@ -15,6 +15,7 @@ import com.zouhu.speedlimit.domain.model.ConnectionStatus
 import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.IntervalSnapshot
+import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.domain.model.RoadData
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,7 @@ class BaiduCruiseProvider(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val pollIntervalMs: Long = 5_000L,
+    private val requestPolicy: CruiseRequestPolicy = CruiseRequestPolicy(),
     /** VA-C01 capture; null in production defaults and in most tests. */
     private val trace: CruiseTraceSink? = null,
 ) : SpeedLimitProvider {
@@ -73,11 +75,9 @@ class BaiduCruiseProvider(
         // interval accumulation. The interval carry below is only for one running
         // session across an HTTP refresh, never across start/stop.
         clearState(setOffline = false)
+        requestPolicy.resetSession()
         val initialDataGeneration = synchronized(roadLock) { dataGeneration }
         job = scope.launch {
-            var first = true
-            var lastAttemptAt = 0L
-            var lastSuccessAt = 0L
             var loopDataGeneration = initialDataGeneration
             while (isActive) {
                 if (generation != runGeneration) return@launch
@@ -87,9 +87,6 @@ class BaiduCruiseProvider(
                 val currentDataGeneration = synchronized(roadLock) { dataGeneration }
                 if (currentDataGeneration != loopDataGeneration) {
                     loopDataGeneration = currentDataGeneration
-                    first = true
-                    lastAttemptAt = 0L
-                    lastSuccessAt = 0L
                 }
                 // Do not keep a road result alive after the last trusted fix expired.
                 // This is deliberately later than the UI's 2.5 s hold and only clears
@@ -98,9 +95,6 @@ class BaiduCruiseProvider(
                     api.cancelCurrent()
                     clearState()
                     loopDataGeneration = synchronized(roadLock) { dataGeneration }
-                    first = true
-                    lastAttemptAt = 0L
-                    lastSuccessAt = 0L
                 }
                 val snapshot = synchronized(trackLock) { track.toList() }
                 val gps = latestGps ?: snapshot.lastOrNull() ?: GpsSample()
@@ -108,37 +102,49 @@ class BaiduCruiseProvider(
                 // coarse network fix would return a limit for the wrong street.
                 if (usable(gps) && snapshot.isNotEmpty()) {
                     val now = nowMs()
-                    val moving = gps.speedKmh >= 5.0
-                    // Static cameras only need a fresh query while moving; distances update locally per GPS fix.
-                    val due = first || (moving && now - lastAttemptAt >= 30_000L)
-                    if (due) {
-                        lastAttemptAt = now
-                        first = false
+                    val decision = requestPolicy.shouldRequest(
+                        nowMs = now,
+                        sample = gps,
+                        hasValidRoadData = _roadData.value.isValid,
+                    )
+                    if (decision.request) {
                         try {
-                            val useDetection = now - lastSuccessAt > 60_000L
                             val dataGen = synchronized(roadLock) { dataGeneration }
-                            val resp = if (useDetection) api.detection(snapshot) else api.refresh(snapshot)
+                            val resp = if (decision.detection) api.detection(snapshot) else api.refresh(snapshot)
                             if (generation != runGeneration || !isActive) return@launch
-                            lastSuccessAt = now
-                            val mapped = BaiduMappers.toRoadData(resp, gps, now)
-                            synchronized(roadLock) {
-                                if (generation == runGeneration && isActive &&
-                                    dataGen == dataGeneration
-                                ) {
-                                    val previous = _roadData.value
-                                    // A refresh replaces the whole RoadData; keep the
-                                    // interval accumulator only when the same section
-                                    // is still present.
-                                    val road = mapped.copy(
-                                        interval = carryIntervalAcrossRefresh(previous, mapped),
-                                    )
-                                    _roadData.value = road
-                                    _status.value = if (road.isValid) {
-                                        ConnectionStatus.ONLINE
-                                    } else {
-                                        ConnectionStatus.OFFLINE
+                            if (requestPolicy.onResponse(now, resp.status)) {
+                                val remain = requestPolicy.quotaRemainingMs(now)
+                                NavTrace.log(
+                                    "HTTP",
+                                    "quota 302, blocked ${remain / 60_000}min status=${resp.status} msg=${resp.message}",
+                                )
+                                Log.w(TAG, "cruise quota exhausted, backoff ${remain / 60_000} min")
+                                _status.value = ConnectionStatus.OFFLINE
+                            }
+                            if (resp.status != 0) {
+                                _status.value = ConnectionStatus.OFFLINE
+                                Log.w(TAG, "cruise response status=${resp.status} msg=${resp.message}")
+                            } else {
+                                val mapped = BaiduMappers.toRoadData(resp, gps, now)
+                                synchronized(roadLock) {
+                                    if (generation == runGeneration && isActive &&
+                                        dataGen == dataGeneration
+                                    ) {
+                                        val previous = _roadData.value
+                                        // A refresh replaces the whole RoadData; keep the
+                                        // interval accumulator only when the same section
+                                        // is still present.
+                                        val road = mapped.copy(
+                                            interval = carryIntervalAcrossRefresh(previous, mapped),
+                                        )
+                                        _roadData.value = road
+                                        _status.value = if (road.isValid) {
+                                            ConnectionStatus.ONLINE
+                                        } else {
+                                            ConnectionStatus.OFFLINE
+                                        }
+                                        logger?.log(road, gps)
                                     }
-                                    logger?.log(road, gps)
                                 }
                             }
                         } catch (e: Exception) {

@@ -38,6 +38,7 @@ import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.domain.model.TrafficLightState
 import com.zouhu.speedlimit.data.tts.NavSpeaker
 import com.zouhu.speedlimit.data.tts.navVoiceCue
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -273,8 +274,9 @@ class BaiduNavSource : NavSource {
         val naviRoot = java.io.File(a.getExternalFilesDir(null) ?: a.filesDir, "BaiduNaviSDK").apply { mkdirs() }
         val listener = object : IBaiduNaviManager.INaviInitListener {
             override fun onAuthResult(status: Int, msg: String?) {
-                Log.i(TAG, "navi auth status=$status msg=$msg")
-                NavTrace.log("AUTH", "status=$status msg=$msg")
+                val safeMsg = redactAuthMessage(msg)
+                Log.i(TAG, "navi auth status=$status msg=$safeMsg")
+                NavTrace.log("AUTH", "status=$status msg=$safeMsg")
                 _status.value = if (status == 0) "导航授权OK" else "导航授权失败 status=$status"
             }
 
@@ -773,8 +775,25 @@ class BaiduNavSource : NavSource {
      * Both are restored on exit so the next session starts from the SDK defaults.
      */
     private fun applyNaviDisplaySettings(enable: Boolean) {
-        val guider = runCatching { BNRouteGuider.getInstance() }.getOrNull()
-        val onlyMain = runCatching { guider?.setIsOnlyDisplayMainRoute(enable) }.getOrNull()
+        val guiderResult = runCatching { BNRouteGuider.getInstance() }
+        val guider = guiderResult.getOrNull()
+        if (guider == null) {
+            val error = guiderResult.exceptionOrNull()
+            NavTrace.log(
+                "GUIDE",
+                "onlyMain guider unavailable: ${error?.javaClass?.simpleName}: ${error?.message}",
+            )
+        }
+        val onlyMain = guider?.let { g ->
+            runCatching { g.setIsOnlyDisplayMainRoute(enable) }
+                .onFailure {
+                    NavTrace.log(
+                        "GUIDE",
+                        "onlyMain threw ${it.javaClass.simpleName}: ${it.message}",
+                    )
+                }
+                .getOrNull()
+        }
         val light = runCatching {
             BaiduNaviManagerFactory.getProfessionalNaviSettingManager()
                 .setMapTrafficLightEnable(enable)
@@ -1076,4 +1095,15 @@ class BaiduNavSource : NavSource {
     private companion object {
         const val TAG = "VeloraNav"
     }
+}/** Auth JSON contains ak/sk/token/uid; never write them to logcat or nav-trace. */
+private val AUTH_SECRET_PATTERN =
+    Regex("(\"(?:ak|sk|token|uid)\"\\s*:\\s*\")[^\"]*(\")")
+
+internal fun redactAuthMessage(msg: String?): String {
+    if (msg.isNullOrBlank()) return ""
+    return msg.replace(AUTH_SECRET_PATTERN) { m ->
+        m.groupValues[1] + "***" + m.groupValues[2]
+    }
 }
+
+
