@@ -23,7 +23,6 @@ import com.baidu.navisdk.adapter.struct.BNGuideConfig
 import com.baidu.navisdk.adapter.struct.BNTrafficLight
 import com.baidu.navisdk.adapter.struct.BNaviInfo
 import com.baidu.navisdk.adapter.struct.BNaviInitConfig
-import com.baidu.navisdk.comapi.routeguide.BNRouteGuider
 import com.baidu.navisdk.adapter.struct.BNavLineItem
 import com.baidu.navisdk.adapter.struct.GuidePanelMessage
 import com.zouhu.speedlimit.domain.model.CameraType
@@ -734,9 +733,8 @@ class BaiduNavSource : NavSource {
                 // onStart is when the SDK re-applies its own auto day/night decision;
                 // assert the user's choice again after it.
                 activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
-                // BNRouteGuider is not available before onCreate; the pre-start call can
-                // no-op (result=null), leaving alternative routes on the shared engine.
-                // Re-assert once the guide is actually running.
+                // onlyMainRoute is not implemented by carnavi 9.0.2; re-assert only the
+                // traffic-light overlay after the guide is actually running.
                 applyNaviDisplaySettings(true)
                 // Belt and braces: some builds still enter overview on the first frame.
                 runCatching { manager.fullView(false) }
@@ -775,32 +773,16 @@ class BaiduNavSource : NavSource {
      * Both are restored on exit so the next session starts from the SDK defaults.
      */
     private fun applyNaviDisplaySettings(enable: Boolean) {
-        val guiderResult = runCatching { BNRouteGuider.getInstance() }
-        val guider = guiderResult.getOrNull()
-        if (guider == null) {
-            val error = guiderResult.exceptionOrNull()
-            NavTrace.log(
-                "GUIDE",
-                "onlyMain guider unavailable: ${error?.javaClass?.simpleName}: ${error?.message}",
-            )
-        }
-        val onlyMain = guider?.let { g ->
-            runCatching { g.setIsOnlyDisplayMainRoute(enable) }
-                .onFailure {
-                    NavTrace.log(
-                        "GUIDE",
-                        "onlyMain threw ${it.javaClass.simpleName}: ${it.message}",
-                    )
-                }
-                .getOrNull()
-        }
+        // carnavi:9.0.2 does not implement
+        // JNIGuidanceInterface.setIsOnlyDisplayMainRoute(long, boolean); calling it throws
+        // UnsatisfiedLinkError on every start/stop. Do not retry it or add delays.
         val light = runCatching {
             BaiduNaviManagerFactory.getProfessionalNaviSettingManager()
                 .setMapTrafficLightEnable(enable)
         }
         NavTrace.log(
             "GUIDE",
-            "displaySettings onlyMainRoute=$enable result=$onlyMain " +
+            "displaySettings onlyMainRoute=unsupported-by-carnavi-9.0.2 " +
                 "trafficLight=$enable ok=${light.isSuccess}",
         )
     }

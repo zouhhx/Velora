@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.res.Configuration
 import com.baidu.mapsdkplatform.comapi.commonutils.DayNightModeManager
 import com.baidu.navisdk.adapter.BaiduNaviManagerFactory
+import com.baidu.navisdk.adapter.IBNMapManager
 import com.baidu.navisdk.comapi.mapcontrol.BNMapController
+import com.baidu.navisdk.comapi.mapcontrol.NavMapManager
 
 /**
  * Controls the *shared* Baidu map engine that both the map-SDK view and the navi engine
@@ -115,6 +117,30 @@ object MapSceneController {
         // stack alive; BROWSE_MAP(0) is the plain map mode.
         runCatching { c.setLayerMode(LAYER_MODE_BROWSE_MAP) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) setLayerMode threw ${it.javaClass.simpleName}") }
+        // The navi map mode is a separate switch from layerMode. Leaving it in
+        // ROUTE/SLIGHT keeps the nav scene (no POI, pan ignored). NORMAL=1.
+        val mapMode = runCatching {
+            BaiduNaviManagerFactory.getMapManager()
+                ?.setNaviMapMode(IBNMapManager.MapTypeEnum.NORMAL)
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) setNaviMapMode threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        // Page type 1 maps to NaviMapMode.NORMAL in NavMapManager.getNaviMapMode().
+        // This closes the navi black layer and restores the normal theme/scene.
+        val themeScene = runCatching {
+            NavMapManager.getInstance().handleMapThemeAndScene(1)
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) handleMapThemeAndScene threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        // Re-show overlays that the navi engine hid on entry (POI, etc.).
+        val overlays = runCatching {
+            NavMapManager.getInstance().resetMapOverlays()
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) resetMapOverlays threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
         // Reversible belt-and-braces for the route layer itself (bubbles may live in
         // POPUP/ROUTE_SPEC, which is why the layer-mode reset is the primary action).
         runCatching { c.showLayer(LAYER_TYPE_ROUTE, false) }
@@ -158,7 +184,8 @@ object MapSceneController {
         NavTrace.log(
             "SCENE",
             "restore($stage) layerMode=$modeBefore->$modeAfter carLogoOff=$logo " +
-                "map2d=true mapDay=$day routeClear=$routeClear popup=$popupCleared " +
+                "map2d=true mapDay=$day mapModeNormal=$mapMode themeScene=$themeScene overlays=$overlays " +
+                "routeClear=$routeClear popup=$popupCleared " +
                 "trafficOff=$trafficOff poi=$poiScene poiLayers=$poiLayers mapSdkMode=${mapSdkMode()}",
         )
     }
