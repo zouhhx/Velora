@@ -6,7 +6,7 @@
 >
 > 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)。通过 `VA-*` 编号逐一对应。
 >
-> 最近更新：**2026-11-22（2.9.3 封版）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-11-22（2.9.4 纯 App 侧加固）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -36,6 +36,7 @@
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`、`32ac15f`、`851aacb`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21、地图恢复、配额节流、AUTH 脱敏 | JVM `151/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
+| B5 | `16797e8`（2.9.4/36，候选） | 仅 F10/F01/F02/G03 四项：RESUMED 门控、启动 token 边界、真实/演示互斥、Horizon 真实 loc.ts | JVM `166/0/2`；lint 0；`assembleDebug` 成功 | 未跑联网/道路；待实机快检 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -402,9 +403,9 @@
 | VA-L03 | 导航灯在HUD重组时重建时间锚点与固定距离 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavTrafficLight.receivedAtMs` 作为稳定锚点；HUD 不再每次重组取 now，距离改为 0 门控值；+3 测试。真实灯交付/视觉需真机。 |
 | VA-G01 | 位置GOOD与道路匹配置信度之间缺少第二道校验 | D/P0 | 尚未开始 | — | 先取证：需原始 path/link/probability/dir/elevated 与真实道路。 |
 | VA-G02 | 缺失航向/精度被默认数值掩盖 | B/P1 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-28：缺 accuracy 一律 APPROXIMATE；删除 30m 默认。+1 测试。缺 bearing 未处理。 |
-| VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 尚未开始 | — |  |
-| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；SM-S9210 4/4 | NavStartGate 单次 token；B4 抽出 `NavStartWindowEffect`，4 条 instrumentation 于 SM-S9210 4/4 通过；真实导航启动一次。完整 A→B 点按流程未自动化，故为部分解决。 |
-| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6；SM-S9210 4/4 | 演示与 pendingStart 互斥；SM-S9210 4/4 通过“开演示取消 pending”测试；真实导航启动/退出各一次。 |
+| VA-G03 | 旧定位重发被赋新时间，匹配回包龄期不等于采样龄期 | B/P1 | 代码已修改，等待验证 | 16797e8 | `HorizonLocStamp` 保留采样时间，超 60s/未来 5s 拒绝；envelope ts 仍为发送时间；6 条测试。服务端时钟假设需真实道路日志。 |
+| VA-F01 | 重新搜索后返回会恢复旧pendingStart并启动新目的地 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6, 16797e8；SM-S9210 4/4 | `NavStartGate.consume(token,canStart)` 在边界再次检查搜索/live，拒绝时永久失效 token；新增 JVM 测试。手动 320ms 点按仍未自动化，故保持部分解决。 |
+| VA-F02 | 启动等待内开启演示造成真实导航/演示双有效 | A/P0 | 部分解决 | post-2.9.2 / 5290ed6, a33f1e7, 0f21dc6, 16797e8；SM-S9210 4/4 | 新增 `NavModePolicy`，真实导航激活自动清 demo、真实 active 时拒绝开启 demo；模拟 job 仅在 `demo && !navActive` 运行；4 条 JVM 测试。手动 1.2s 点按仍待快检。 |
 | VA-F03 | Activity停止收集UI状态后MiMo没有新导航输入 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / f9ece15, ed3c691 | 语音改由 `BaiduNavSource` 观察状态驱动，application context + `NavSpeaker`；UI 不再触发。+5 纯函数测试。锁屏/后台/退出停止需真机。 |
 | VA-F04 | 偏航成功未显式同步App路线几何 | B/P0 | 尚未开始 | — | 先取证：需 SDK 偏航回调序列与 route hash。 |
 | VA-F05 | 第二次导航相同首值被旧去重缓存吞掉 | A/P1 | 代码已修改，等待验证 | post-2.9.2 / 930784b | BaiduNavSource.stop() 重置 lastSpeed/lastLimit；需第二次导航真机。 |
@@ -412,10 +413,10 @@
 | VA-F07 | 粗定位升级精确定位后旧订阅不补注册 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / aada233 | 权限回调触发 `refreshPermissions()`，flow 内补注册 fused/gps；已注册 provider 跳过。需真机 coarse→fine 验证。 |
 | VA-F08 | 早期总览指令被较早排队的启动相机任务覆盖 | B/P2 | 已验证解决 | post-2.9.2 / bec0593 | SM-S9210 在 1.2s 内点总览：`fullView=true` 后 `[CAM] skip start camera: overview active`，HUD 保持“取消总览”。 |
 | VA-F09 | 搜索页内返回与系统返回处理不同层级 | A/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `NavSearchScreen` 增加 `BackHandler`，系统返回先关搜索/清预览路线。无 UI 测试。 |
-| VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
+| VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 代码已修改，等待验证 | 16797e8 | `GuideStartGate` 在 onStart/onResume 前要求宿主 RESUMED；非 RESUMED/布局超时走 abort，不推进 SDK 生命周期；4 条 JVM 测试。真机后台切出快检。 |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 部分解决 | post-2.9.2 / 7419b76 | Q-26：删除网关实现与 22 条测试；保留迁移与兼容字段；NoOpProvider 占位。 |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除、`SearchRankingTest` +6，累计 **151/0/2**（`CruiseRequestPolicyTest` +6、`AuthRedactionTest` +2）；4 条 instrumentation（SM-S9210 4/4 通过）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4, B5 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除、`SearchRankingTest` +6；B5 新增 F10 4、F01 1、F02 4、G03 6，累计 **166/0/2**；4 条 instrumentation（SM-S9210 4/4 通过）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-25：保留旧 AK；设置→关于新增重置入口（确认框），删除 noBackup 键回退 BuildConfig。需真机确认切源。 |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 暂缓处理 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 暂缓处理 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
@@ -462,15 +463,13 @@
 
 > 范围：59 条中除“已撤回 7”外的全部记录。结论按“证据是否足以独立实施”分类，不按编号顺序。原始审查报告未修改。
 
-### 11.1 尚未开始（5 条）
+### 11.1 尚未开始（3 条）
 
 | VA | 当前证据 | 实施价值/风险 | 前置条件 | 本轮决定 |
 |---|---|---|---|---|
 | VA-L01 灯候选/路口身份 | 代码只能证明候选选择逻辑；缺 static/dynamic 原始 link、每方向 timestamp、路口视频 | 高（错路口灯会误导通行），但无原始数据时任何“归属规则”都是猜 | 原始灯响应 + 路口录像 + link/方向 | 暂缓（数据） |
 | VA-G01 绑路置信度 | 代码确认 confidence 未参与展示门控；缺 path/link/probability/dir/elevated 与真实道路 | 高（主辅路/匝道误绑），阈值无依据 | 原始匹配回包 + 道路对照 | 暂缓（数据） |
-| VA-G03 旧点新时间 | 代码确认 `sendLoc` 用 now 覆盖 loc.ts；缺采样/上传/回包/展示四时间对照 | 中高；改时间语义可能影响 horizon 会话保活 | 原始时间戳日志 | 暂缓（证据） |
 | VA-F04 偏航几何 | 代码确认 `onYawingSuccess` 只清 reroute；缺 SDK 是否复用原 plan Handler/route hash | P0 但需先取证；直接改折线可能和 SDK 新线冲突 | 偏航回调序列 + route hash | 暂缓（证据） |
-| VA-F10 guide 启动与 RESUMED | 代码确认布局 Runnable 只查附着/尺寸/view 身份；C 类需运行验证 | 中；在错误生命周期调用 onStart/onResume 的 SDK 后果未知 | 真机生命周期日志 | 暂缓（设备） |
 
 ### 11.2 部分解决（6 条）
 
@@ -479,9 +478,9 @@
 | VA-D02 跨源字段新鲜度 | 失效源不贡献字段；identity/camera/interval 来源统一 | 按字段独立 timestamp、route_id/linkId 语义归一化；需源冲突真实样本 | 暂缓（数据） |
 | VA-E01 退役网关 | 网关实现与 22 条测试已删；NoOpProvider 占位 | 迁移与兼容设置字段仍保留（有意） | 已部分解决 |
 | VA-L02 灯时间戳 | 缺失/远未来时间戳隐藏；+2 测试 | 不同方向各自 timestamp 仍取首条；需原始响应 | 暂缓（数据） |
-| VA-E02 测试覆盖 | **151 JVM 测试**；4 条 instrumentation 在 SM-S9210 4/4 通过 | Compose/SDK 回调无可执行回归；完整点按流程未自动化 | 持续补测，不单独立项 |
-| VA-F01 导航启动窗口 | 320ms 启动门与 instrumentation 4/4；真实点击流程未自动化 | 手动 320ms 内改选未做 | 保留真机验收 |
-| VA-F02 1.2s 内点总览 | F08 室内已验证；窗口内总览切换仍需连点复验 | 手动 1.2s 连点未做 | 保留真机验收 |
+| VA-E02 测试覆盖 | **166 JVM 测试**；4 条 instrumentation 在 SM-S9210 4/4 通过 | Compose/SDK 回调无可执行回归；完整点按流程未自动化 | 持续补测，不单独立项 |
+| VA-F01 导航启动窗口 | 320ms 启动门、token 边界无效化与 instrumentation 4/4；新增 JVM 测试 | 手动 320ms 内改选未做 | 部分解决；真机快检 |
+| VA-F02 1.2s 内点总览 | F08 室内已验证；新增 NavModePolicy 真实/演示互斥 JVM 测试 | 手动 1.2s 连点未做 | 部分解决；真机快检 |
 
 ### 11.3 等待产品决策（0 条）
 
@@ -702,3 +701,43 @@
 
 - `TtsPlayer.speak()` 在 `try/finally` 中 `acquire(30_000)`/`isHeld` 释放；`stop()` 递增 generation、取消 Call、stop/release MediaPlayer，播放完成/异常/取消都会走 finally。未发现必须修改的泄漏路径；锁的 30 s 超时也由 MediaPlayer `setWakeMode` 覆盖播放尾。
 - 未证明：真机长语音/锁屏下的音频焦点与锁时长；仍列道路验收。
+
+
+## 18. 2.9.4(36) 纯 App 侧加固（2026-11-22）
+
+> 起点：`v2.9.3` tag（`8454f4c`）。只动 4 项；未触碰 C01/L01/L02/G01/D02/F04、MAP-01/04、TextureMapView/场景恢复。未运行任何百度在线 API 测试。
+
+### 18.1 VA-F10：guide 启动 RESUMED 门控（`16797e8`）
+
+- 新增纯 `GuideStartGate`：`active/viewMatches/host/attached/size` → `START/WAIT_FOR_LAYOUT/ABORT`。
+- `startWhenLaidOut` 读取 `lifecycleOwner` 当前状态；不是 `RESUMED` 时移除 App-owned guide view 并走 `failGuideStart`，不调用 `onStart/onResume`；布局超时也走同一 abort 路径。
+- 新增 `GuideStartGateTest` 4 条（RESUMED 启动、STARTED/PAUSED/STOPPED/DESTROYED 中止、未布局等待、inactive/stale 中止）。
+- 残余：真机在 320ms 窗口内切后台/锁屏的快检；无联网。
+
+### 18.2 VA-F01：320ms 启动 token 边界（`16797e8`）
+
+- `NavStartGate.consume(token, canStart)`：到点时若搜索已重开/页面不再 live，直接使 token 失效，后续 back/return 不能复活旧 `pendingStart`。
+- `NavStartWindowEffect` 在 delay 结束后再次检查 `showSearch/live`，通过后才 consume。
+- 新增/扩展现有 `NavStartGateTest`，覆盖“边界拒绝后旧 token 永不再启动”。
+- 残余：手动 320ms 内重新搜索/返回快检；不依赖在线 API。
+
+### 18.3 VA-F02：真实导航与演示互斥（`16797e8`）
+
+- 新增 `NavModePolicy`（CRUISE/DEMO/REAL）：真实导航 active 时拒绝开启 demo；真实导航激活时自动清 demo；退出恢复 CRUISE。
+- `CruiseScreen` 接入：`setDemo` 先过 policy；`LaunchedEffect(navActive)` 清被真实导航挤掉的 demo；模拟 job 只在 `demo && !navActive` 运行；启动导航前显式关 demo。
+- 新增 `NavModePolicyTest` 4 条。
+- 残余：手动 1.2s 内点“演示/总览”快检；不依赖在线 API。
+
+### 18.4 VA-G03：Horizon loc.ts 保留真实定位时间（`16797e8`）
+
+- `BaiduHorizonClient.sendLoc` 不再用 `now` 覆盖 `loc.ts`；新增 `HorizonLocStamp.resolve`：缺失/超过 60s/未来超过 5s 的 fix 直接拒绝；envelope `ts` 仍为发送时间。
+- `buildHorizonLocMessage` 抽为可测函数；`HorizonLocStampTest` 6 条覆盖保留/过期/未来/边界及 JSON 字段。
+- 残余：百度服务端是否假设 `loc.ts` 与 envelope 接近，仍需真实道路日志；App 侧已把发送窗口限制在 60s 内，不盲猜服务端时钟。
+
+### 18.5 本轮计数与验证
+
+- VA 计数：**35 代码已修改待验证 / 3 已验证 / 6 部分解决 / 5 暂缓 / 3 尚未开始 / 7 撤回 = 59**。
+- F10、G03 从“尚未开始”进入“代码已修改，等待验证”；F01/F02 仍为“部分解决”。
+- 自动化：`testDebugUnitTest` **166 / 0 / 2**；`:app:lintDebug` **0 errors**；`assembleDebug` 成功。
+- 版本：`2.9.4 / versionCode 36`；候选包 `D:/1/Velora-2.9.4-debug.apk`，SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`；`dist/` 仍保留 2.9.3 封版 APK，待 2.9.4 验收后再替换。
+- 仍需实机快检：F10 后台切出、F01 320ms、F02 1.2s、G03 真实道路 loc.ts 与服务端匹配；不需要联网测试新逻辑。
