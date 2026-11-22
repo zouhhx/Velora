@@ -33,6 +33,13 @@ fun NavStartWindowEffect(
         }
         val token = pendingStart
         delay(delayMs)
+        // Re-check at the boundary: the user may have re-opened search (or left the
+        // screen) during the 320 ms. Invalidating here prevents an old pendingStart
+        // from being revived by a later back/return.
+        if (showSearch || !live) {
+            onCancel()
+            return@LaunchedEffect
+        }
         if (!consume(token)) return@LaunchedEffect
         onStart()
     }

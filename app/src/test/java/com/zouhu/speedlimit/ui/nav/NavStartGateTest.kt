@@ -38,6 +38,16 @@ class NavStartGateTest {
     }
 
     @Test
+    fun `a boundary recheck invalidates the pending token when search reopened`() {
+        val gate = NavStartGate()
+        val token = gate.request()
+
+        assertFalse(gate.consume(token, canStart = false))
+        // Even a later back/return cannot revive the old intent.
+        assertFalse(gate.consume(token))
+    }
+
+    @Test
     fun `cancel rejects every pending token`() {
         val gate = NavStartGate()
         val token = gate.request()

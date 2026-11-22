@@ -701,20 +701,63 @@ class BaiduNavSource : NavSource {
         heartbeat = null
     }
 
+    private fun hostLifecycle(): HostLifecycle = when (lifecycleOwner?.lifecycle?.currentState) {
+        Lifecycle.State.CREATED -> HostLifecycle.CREATED
+        Lifecycle.State.STARTED -> HostLifecycle.STARTED
+        Lifecycle.State.RESUMED -> HostLifecycle.RESUMED
+        Lifecycle.State.DESTROYED -> HostLifecycle.DESTROYED
+        else -> HostLifecycle.PAUSED
+    }
+
+    /**
+     * Abort before onStart: remove the App-owned view and roll back the scene without
+     * calling the native onPause/onStop/onDestroy chain on a host that is not RESUMED.
+     */
+    private fun abortGuideStart(reason: String, view: View) {
+        (view.parent as? ViewGroup)?.removeView(view)
+        _status.value = "导航启动已取消：$reason"
+        failGuideStart(reason)
+    }
+
     private fun startWhenLaidOut(view: View, manager: IBNRouteGuideManager, attempt: Int) {
         mainHandler.postDelayed({
-            if (!guideActive || _guideView.value !== view) return@postDelayed
+            // A stale runnable from a previous guide must never touch the new one.
+            if (_guideView.value !== view) return@postDelayed
+            if (!guideActive) return@postDelayed
+            val host = hostLifecycle()
+            val decision = GuideStartGate.decide(
+                active = guideActive,
+                viewMatches = true,
+                attached = view.isAttachedToWindow,
+                width = view.width,
+                height = view.height,
+                host = host,
+            )
             NavTrace.log(
                 "GUIDE",
-                "layout attempt=$attempt attached=${view.isAttachedToWindow} size=${view.width}x${view.height}",
+                "layout attempt=$attempt attached=${view.isAttachedToWindow} " +
+                    "size=${view.width}x${view.height} host=$host decision=$decision",
             )
-            if (!view.isAttachedToWindow || view.width == 0 || view.height == 0) {
-                if (attempt < 40) {
-                    startWhenLaidOut(view, manager, attempt + 1)
-                } else {
-                    _status.value = "导航启动失败：视图未布局"
-                    stop()
+            when (decision) {
+                GuideStartDecision.ABORT -> {
+                    abortGuideStart("host-$host", view)
+                    return@postDelayed
                 }
+                GuideStartDecision.WAIT_FOR_LAYOUT -> {
+                    if (attempt < 40) {
+                        startWhenLaidOut(view, manager, attempt + 1)
+                    } else {
+                        _status.value = "导航启动失败：视图未布局"
+                        abortGuideStart("layout-timeout", view)
+                    }
+                    return@postDelayed
+                }
+                GuideStartDecision.START -> Unit
+            }
+            // Re-check immediately before handing control to the native guide; this is
+            // the last point at which a backgrounded Activity can be rejected safely.
+            if (hostLifecycle() != HostLifecycle.RESUMED) {
+                abortGuideStart("host-changed", view)
                 return@postDelayed
             }
             runCatching {

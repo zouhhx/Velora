@@ -69,6 +69,7 @@ import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.nav.NavHud
 import com.zouhu.speedlimit.ui.nav.NavSearchScreen
+import com.zouhu.speedlimit.ui.nav.NavModePolicy
 import com.zouhu.speedlimit.ui.nav.NavStartGate
 import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
@@ -112,6 +113,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         }
     }
     var demo by remember { mutableStateOf(false) }
+    val navModePolicy = remember { NavModePolicy() }
     var simJob by remember { mutableStateOf<Job?>(null) }
     val cruise by viewModel.state.collectAsStateWithLifecycle()
     val navActive by navSource.active.collectAsStateWithLifecycle()
@@ -133,17 +135,26 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             showSettings -> showSettings = false
             navActive -> {
                 // System back must stop the real guide too if a demo flag is still set.
-                if (demo) demo = false
+                if (demo) {
+                    demo = false
+                    navModePolicy.exit()
+                }
                 navSource.stop()
             }
-            demo -> demo = false
+            demo -> {
+                demo = false
+                navModePolicy.exit()
+            }
             else -> mapExpanded = false
         }
     }
-    LaunchedEffect(demo) {
-        if (demo) simJob = sim.run(scope) else { simJob?.cancel(); simJob = null }
+    LaunchedEffect(demo, navActive) {
+        if (demo && !navActive) simJob = sim.run(scope) else { simJob?.cancel(); simJob = null }
     }
-    LaunchedEffect(navActive) { viewModel.setNavActive(navActive) }
+    LaunchedEffect(navActive) {
+        if (navModePolicy.setRealActive(navActive)) demo = false
+        viewModel.setNavActive(navActive)
+    }
     // Keep the navi scene palette in sync with the user's choice, including while a
     // navigation session is already running.
     LaunchedEffect(cruise.dayNightMode) { navSource.setDayNightMode(cruise.dayNightMode) }
@@ -236,6 +247,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 navActive = navActive,
                 demo = demo,
                 onDemoChange = { demo = it },
+                navModePolicy = navModePolicy,
                 cruise = cruise,
             )
         }
@@ -499,6 +511,7 @@ private fun MapChromeHost(
     navActive: Boolean,
     demo: Boolean,
     onDemoChange: (Boolean) -> Unit,
+    navModePolicy: NavModePolicy,
     cruise: CruiseUiState,
 ) {
     val context = LocalContext.current
@@ -512,9 +525,17 @@ private fun MapChromeHost(
     }
 
     fun setDemo(enabled: Boolean) {
-        // Demo and a delayed real start are mutually exclusive. Enabling demo cancels
-        // the pending start; the user must ask for navigation again afterwards.
-        if (enabled) cancelPendingStart()
+        // Demo and a delayed/real navigation are mutually exclusive. Enabling demo
+        // cancels the pending start and is rejected while a real guide is active.
+        if (enabled) {
+            if (!navModePolicy.enableDemo()) {
+                onDemoChange(false)
+                return
+            }
+            cancelPendingStart()
+        } else {
+            navModePolicy.disableDemo()
+        }
         onDemoChange(enabled)
     }
 
@@ -599,9 +620,9 @@ private fun MapChromeHost(
                 onStartNav = {
                     // A new destination gets a new token; any older delayed start is
                     // invalid even if its 320 ms delay has not expired yet.
+                    if (demo) setDemo(false)
                     pendingStart = startGate.request()
                     showSearch = false
-                    onDemoChange(false)
                 },
                 onBack = {
                     cancelPendingStart()

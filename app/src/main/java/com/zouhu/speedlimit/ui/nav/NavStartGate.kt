@@ -22,9 +22,17 @@ class NavStartGate {
         activeToken = 0
     }
 
-    /** Returns true exactly once for the active token; stale tokens are rejected. */
-    fun consume(token: Int): Boolean {
+    /**
+     * Returns true exactly once for the active token; stale tokens are rejected.
+     * [canStart] lets the caller re-check the UI window at consumption time; when false,
+     * the token is invalidated so a later back/return cannot revive the old intent.
+     */
+    fun consume(token: Int, canStart: Boolean = true): Boolean {
         if (token == 0 || token != activeToken) return false
+        if (!canStart) {
+            activeToken = 0
+            return false
+        }
         activeToken = 0
         return true
     }

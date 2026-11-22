@@ -56,27 +56,9 @@ class BaiduHorizonClient(
 
     fun sendLoc(sample: GpsSample): Boolean {
         if (!authenticated || !sample.hasFix) return false
-        // Re-send the latest fix with a current timestamp while stationary/at a light.
-        val ts = clock()
-        val message = buildJsonObject {
-            put("id", nextId.incrementAndGet())
-            put("qt", "horizon")
-            put("ver", "1.0")
-            put("prt", 1)
-            put("enc", 1)
-            put("ts", ts)
-            put("data", buildJsonObject {
-                put("loc", buildJsonObject {
-                    put("x", sample.longitude)
-                    put("y", sample.latitude)
-                    put("ts", ts)
-                    put("coordtype", 1)
-                    put("speed", sample.speedMps)
-                    put("dir", sample.bearingDeg)
-                })
-            })
-        }
-        return webSocket?.send(message.toString()) == true
+        val message = buildHorizonLocMessage(sample, clock(), nextId.incrementAndGet())
+            ?: return false
+        return webSocket?.send(message) == true
     }
 
     private val socketListener = object : WebSocketListener() {
@@ -147,4 +129,31 @@ class BaiduHorizonClient(
     companion object {
         const val URL = "wss://api.map.baidu.com/websocket"
     }
+}
+
+
+/**
+ * Separated from the WebSocket so the timestamp contract is unit-testable without
+ * opening a connection. Envelope `ts` is send time; `loc.ts` is the real fix time.
+ */
+internal fun buildHorizonLocMessage(sample: GpsSample, nowMs: Long, id: Long): String? {
+    val locTs = HorizonLocStamp.resolve(nowMs, sample.timestampMs) ?: return null
+    return buildJsonObject {
+        put("id", id)
+        put("qt", "horizon")
+        put("ver", "1.0")
+        put("prt", 1)
+        put("enc", 1)
+        put("ts", nowMs)
+        put("data", buildJsonObject {
+            put("loc", buildJsonObject {
+                put("x", sample.longitude)
+                put("y", sample.latitude)
+                put("ts", locTs)
+                put("coordtype", 1)
+                put("speed", sample.speedMps)
+                put("dir", sample.bearingDeg)
+            })
+        })
+    }.toString()
 }
