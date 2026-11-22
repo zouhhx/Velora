@@ -2,15 +2,24 @@
 
 > 目的：覆盖“退出真实导航后地图/叠加层没有恢复”这一组已知问题。  
 > 这组不是新的 VA，也不与 M03 搜索预览清理混为一谈：M03 只覆盖“搜索预览返回”，本清单只认真实 guide 的启动/退出/再启动。
+>
+> 2026-11-22 更新：已按 `carnavi-9.0.2` 的 javap 证据补 `clearRouteLayer`、POPUP/ROUTE_SPEC/UGC 层清理、POI/交通恢复；`onlyMainRoute` 仍返回 null，未解决，详见 §1.1。
 
-## 1. 代码检查结论
+## 1.1 AAR 签名证据（`carnavi-9.0.2.aar` / `javap`）
+
+- `IBNMapManager` 有 `void clearRouteLayer()`；实现 `BNOuterMapViewManager.clearRouteLayer()` 调用 `BNRouteGuider.removeRoute(0)` + `BNMapController.showCarResultLayer(false)`。这是官方路线层清理入口。
+- `BNMapController` 有 `boolean clearLayer(int)`、`boolean showLayer(int,boolean)`、`void showTrafficMap(boolean)`、`void setMapPoiScene(boolean)`、`boolean setDayNightMode(int)`。
+- `MapParams.Const.LayerType`：POPUP=11、ROUTE_SPEC=13、AVOIDLINE=17、UGC_Popup=31、UGC_ReRoute_Popup=32、ROUTE_UGC=6016；这些是原生气泡/对比层，不是主干路线层 10。
+- `IBNRouteGuideManager` / `IBNRoutePlanManager` **没有** clear-route-result / only-main 的公开方法；`BNRouteGuider.setIsOnlyDisplayMainRoute(boolean)` 是内部入口，且返回 boolean（`mGuidanceControl==null` 时为 false），不会返回 null。当前日志的 null 指向 `getInstance()`/调用异常，已加异常日志。
+
+## 1.2 代码检查结论
 
 | 检查点 | 现有实现 | 当前判断 |
 |---|---|---|
-| 退出后恢复白底 2D | `MapSceneController.restoreCruiseScene()` 在 `pre-destroy`、`post-destroy`、`verify` 三次调用：`setMap2DLook(true)`、`setDayNightMode(STYLE_MAP_DAY)`、车标/终点/路线层关闭、`layerMode=BROWSE_MAP`；`MapScreen` 的 `resetKey` 再设 `MAP_TYPE_NORMAL`、`buildings=false`、`overlook=0/rotate=0` | 代码路径完整；2026-11-20 退出日志出现过 `map2d=true mapDay=true layerMode=0->0`，但尚未作为 2.9.3 正式验收项逐条截图 |
-| 路线/候选/限速/电子眼叠加清理 | `stop()` 重置 `_state=NavUiState()`、清 `routePaths/_routeTabs/_selectedRouteIndex`；`restoreCruiseScene` 关闭 route layer/终点节点/车标结果层 | 已补路线会话字段清理；导航 HUD 消失依赖 state 重置。巡航限速/相机是道路数据，退出后仍显示属正常，不是“导航叠加残留” |
+| 退出后恢复白底 2D | `restoreCruiseScene()` 调 `setMap2DLook(true)`、`setDayNightMode(2)`、关车标/终点/route；新增 `IBNMapManager.clearRouteLayer()`、`showTrafficMap(false)`、`setMapPoiScene(true)`、`showLayer(POI/POI_BKG/BASE_POI,true)`；`MapScreen` 再设 `MAP_TYPE_NORMAL`、`showMapPoi(true)`、`traffic=false`、`overlook/rotate=0` | 代码已补真实清理 API；**待真机截图**。`layerMode=0->0` 本身不是错误：导航期间就是 BROWSE_MAP，路线/气泡是独立 layer |
+| 路线/候选/限速/电子眼叠加清理 | `stop()` 重置 `_state=NavUiState()`、清 `routePaths/_routeTabs/_selectedRouteIndex`；restore 调 `clearRouteLayer()` 并逐层 `clearLayer(POPUP/ROUTE_SPEC/AVOIDLINE/UGC_Popup/UGC_ReRoute/ROUTE_UGC)` | 代码已补；退出后仍需看原生气泡是否消失。巡航限速/相机是道路数据，退出后仍显示属正常 |
 | 主页与小地图同步 | 主页角标与展开地图共用同一个 `TextureMapView`（`MapTransitionLayer`），不是两套地图 | 架构上不会出现两套状态；仍需视觉确认缩放/2D/路线残留 |
-| 导航中只显示主路线 | `applyNaviDisplaySettings(true)` 设置 `setIsOnlyDisplayMainRoute(true)`；原先只在 `onCreate` 前调用，日志出现 `result=null`（guider 尚未就绪） | **已修**：`onStart` 成功后再次调用；`selectRoute` 激活态也再断言。需真机确认日志 result 非 null、候选线消失 |
+| 导航中只显示主路线 | `applyNaviDisplaySettings(true)` 设置 `setIsOnlyDisplayMainRoute(true)`；`onCreate` 前、`onStart` 后、`selectRoute` 激活态都调用 | **未解决/待证据**：真实日志三次仍 `result=null`，说明 `BNRouteGuider.getInstance()` 或方法本身抛异常，不是“false”。已加异常日志；AAR 中该方法在 `mGuidanceControl==null` 时返回 false，返回 null 只可能来自 `getInstance`/异常。需下一次真机日志定位；不能靠加延迟重试 |
 | 退出后立即再导航 | `stop()` 移除 guide view、`sceneRevision++`；`MapScreen` 的 reset effect 新增 `navActive` 守卫，避免旧 reset 把新导航拉回主页视角 | **已修**：旧 reset 不再覆盖新会话；需真机做 2 秒内重进测试 |
 | 连续启动/退出污染 | `plan()` 清旧 routes/tabs；`stop()` 清 state/route 会话；600ms verify 由 `guideSession` 保护（N04）；地图 view 一次性 destroy（M01） | 2 次会话已见 create/destroy 1:1；需 3 次以上连续循环 + 截图 |
 
@@ -29,8 +38,8 @@
 1. 真实导航进入 3D/导航配色，截图。
 2. 点“退出”，立即截图；2 秒后再截图。
 3. 通过：地图为白底普通 2D，无倾斜/旋转，无导航配色；日志含
-   `restore(pre-destroy|post-destroy|verify) ... map2d=true mapDay=true layerMode=0->0`
-   和 `[MAP] reset after nav applied=true`。
+   `restore(pre-destroy|post-destroy|verify) ... map2d=true mapDay=true routeClear=true popup=[...] trafficOff=true poi=true poiLayers=[...]`
+   和 `[MAP] reset after nav applied=true`；POI 标注应重新出现，绿色导航路况边线消失。
 4. 失败：仍是黑色/3D/导航配色，或 home 与小地图只有一个恢复。
 
 ### MAP-02 导航叠加清理

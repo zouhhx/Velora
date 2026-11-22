@@ -35,7 +35,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 工作区 | 干净；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
 | `dist` APK | `dist/Velora-preview-debug.apk`，2.9.2/34（2026-11-18 10:49）；**不含 B1–B3**，仅代表 2.9.2 基线 |
 | 当前可安装包 | `app/build/outputs/apk/debug/app-debug.apk`（2026-11-20 13:25，2.9.3 候选，含 B1–B4）；`dist/` 仍是 2.9.2，验收后再替换 |
-| 当前单测 | **143 / 0 失败 / 2 live skipped**；instrumentation 4/4；M01/M03/F08 室内已验证；`lintDebug` 0 errors |
+| 当前单测 | **151 / 0 失败 / 2 live skipped**；instrumentation 4/4；M01/M03/F08 室内已验证；`lintDebug` 0 errors |
 | 待道路验收 | `MAP_RESTORE_ACCEPTANCE.md`（MAP-01–06：白底 2D、叠加清理、小地图同步、候选路线、立即重进、连续循环） |
 
 > 读文档时先记住：**2.9.2 已提交为 `main` 基线（tag `v2.9.2`）。** 任何“已提交/已合并”的说法以 git tag/commit 为准。
@@ -106,7 +106,7 @@ mimo.api.key=...      # MiMo TTS
 ```
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
-- 当前构建：`BUILD SUCCESSFUL`，143 tests / 0 failures / 2 live skipped。
+- 当前构建：`BUILD SUCCESSFUL`，151 tests / 0 failures / 2 live skipped。
 - `dist/` 里的 APK 仍是 2.9.2 基线（不含 B1–B3）；post-2.9.2 批次未发版，验证请安装 `app/build/outputs/apk/debug/app-debug.apk` 或重新 `build.ps1` 后覆盖 `dist/`。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
@@ -141,7 +141,7 @@ mimo.api.key=...      # MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 143 tests / 0 failures / 2 live skipped。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 151 tests / 0 failures / 2 live skipped。
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。

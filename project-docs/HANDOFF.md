@@ -20,13 +20,14 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 | 基线 tag | `v2.9.2` |
 | 2.9.2 代码基线 commit | `bbdc2a6` |
 | 当前 HEAD | `850d91a`（B4 O04 + 2.9.3；文档另提交） |
+| 日志安全 | `[AUTH]` 已脱敏 ak/sk/token/uid；旧日志仍含明文，需删除并轮换 HORIZON AK/SK |
 | 16 KB 兼容 | 2.9.2/2.9.3 库相同；非调试包 `pageSizeCompat` 已复验不弹框，调试包仍显示开发者警告；设备 PAGE_SIZE=4096，真正 16 KB 未测 |
 | Lint | `lintDebug` 0 errors；3 条已知 `Aligned16KB` warning 保留监控 |
 | 工作区 | 干净；无暂存、无未跟踪、无 stash |
 | remote | 无 |
 | `dist` APK | `dist/Velora-preview-debug.apk`，2.9.2/34，约 121MB；**不含 B1–B3**；MD5 `7ff14ca15dc3084948fbe42ec0db9360` |
 | 含 B3 的构建 | `app/build/outputs/apk/debug/app-debug.apk`（2026-11-19 23:01） |
-| 单测 | **143 / 0 失败 / 2 live skipped**；instrumentation 4/4（SM-S9210） |
+| 单测 | **151 / 0 失败 / 2 live skipped**；instrumentation 4/4（SM-S9210） |
 | 备份 | 旧 `backups/` 已清理；2.9.2 以 git 基线 `bbdc2a6` / tag `v2.9.2` 为准 |
 
 **当前唯一有效基线是 `main` / tag `v2.9.2`（2.9.2 代码基线 `bbdc2a6`）。** 不要回退到 2.8/2.7，也不要用旧 feature 分支。
@@ -39,7 +40,7 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 - 导航崩溃根因已定位：`carnavi:9.0.2` 缺 RxJava 1.x，`RGBottomSheet` 触发 `NoClassDefFoundError`，SDK handler 吞栈后 `System.exit(10)`；已加 `io.reactivex:rxjava:1.3.8` + `NaviSdkDependencyTest`。
 - 2.9.0 车道组合方向映射已修为纯函数 + 5 条单测（左+右、直+左+右等）。
 - 2.8.0 定位多源/三级可用性已提交（HEAD 所在版本）；有 `LocationQuality` 单测。
-- 当前 143 单测全绿；instrumentation 4/4 已真机通过；导航/语音/路测仍未覆盖。
+- 当前 151 单测全绿；instrumentation 4/4 已真机通过；导航/语音/路测仍未覆盖。
 - post-2.9.2 批次（`930784b`、`5290ed6`、`a33f1e7`、`57452d5`）已修 D01/D03/I01/I02/I04/I05/P01–P03/F01/F02/F05/F06/N01–N03/N09/M01/M04；全部仍标“代码已修改，等待验证”。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md`。
 
 ## 4. 2.9.2 真机结论（2026-11-19）
@@ -92,7 +93,8 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 ### 地图恢复验收
 
 - 新增 `MAP_RESTORE_ACCEPTANCE.md`，覆盖退出后白底 2D、叠加层清理、主页/小地图同步、候选路线、立即重进、连续 3 次。
-- 代码加固 `93ce6f2`：onStart 后重设 onlyMainRoute、stop 清路线 tab、reset 加 navActive 守卫；均待真机。
+- 代码加固 `93ce6f2` + `32ac15f`：clearRouteLayer/POPUP 层清理、POI/交通恢复、MapView showMapPoi、stop 清路线 tab、reset 加 navActive 守卫；均待真机。
+- `onlyMainRoute` 三次仍 `result=null`，已加异常日志；未解决，勿再加延迟重试。
 
 ## 7. 建议的下一步（分两条线）
 
@@ -119,7 +121,7 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 - 不要在没有真机证据时移除 RxJava、`NavTrace.arm()`、`guarded()`。
 - 不要把 2.9.3/2.10.0 实验包当当前版本；不要安装/合并。
 - 不要在没有用户授权时改应用名/图标/地图样式。
-- 不要用“143 单测绿”代替真机验收；F01/F02 的 instrumentation 已 4/4 通过，但完整点按流程未自动化，仍为“部分解决”。
+- 不要用“151 单测绿”代替真机验收；F01/F02 的 instrumentation 已 4/4 通过，但完整点按流程未自动化，仍为“部分解决”。
 
 ## 9. 快速定位代码
 

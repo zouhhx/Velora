@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21 | JVM `143/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
+| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`、`32ac15f`、`851aacb`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21、地图恢复、配额节流、AUTH 脱敏 | JVM `151/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -415,7 +415,7 @@
 | VA-F10 | guide布局启动任务未核对宿主RESUMED | C/P1 | 尚未开始 | — |  |
 | VA-F11 | 联网恢复不等于搜索和语音恢复，TTS失败也被去重 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 98947fd | `lastText` 仅在播放成功后记录，失败可重试；联网/后台语音未绑定。无 JVM 覆盖。 |
 | VA-E01 | 退役网关与实验入口仍增加维护成本 | A/P3 | 部分解决 | post-2.9.2 / 7419b76 | Q-26：删除网关实现与 22 条测试；保留迁移与兼容字段；NoOpProvider 占位。 |
-| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除、`SearchRankingTest` +6，累计 **143/0/2**；4 条 instrumentation（SM-S9210 4/4 通过）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
+| VA-E02 | 测试覆盖与高风险运行链不匹配 | A/P3 | 部分解决 | post-2.9.2 / 930784b, 5290ed6, a33f1e7, 57452d5, B4 | B3 后 134 条；B4 新增 `CameraTraceJsonTest` 6、`PlanRequestOwnerTest` 3、`MergedBaiduProviderCloseTest` 1、`TrafficLightResolverTest` +2、`NavTrafficLightInfoTest` 3、`NavVoiceTextTest` 7、`IntervalEngineTest` +2、`LocationQualityTest` +1；网关 22 条随 E01 删除、`SearchRankingTest` +6，累计 **151/0/2**（`CruiseRequestPolicyTest` +6、`AuthRedactionTest` +2）；4 条 instrumentation（SM-S9210 4/4 通过）；F09/F11 等 UI/音频项无 JVM 覆盖。Compose/SDK 回调仍未形成可执行回归。 |
 | VA-E03 | 旧directAk可覆盖新构建默认而缺少可见修正入口 | B/P2 | 代码已修改，等待验证 | post-2.9.2 / 7419b76 | Q-25：保留旧 AK；设置→关于新增重置入口（确认框），删除 noBackup 键回退 BuildConfig。需真机确认切源。 |
 | VA-O01 | 导航退出仍有图层、图钉、配色或比例尺残留 | C/P1 | 暂缓处理 | — | 用户已记录现象；根因未核，需图层来源/返回值/时序证据。 |
 | VA-O02 | 同进程第二次导航严重卡顿 | C/P1 | 暂缓处理 | — | 用户已记录现象；需第一/第二次 heap/GPU/帧时间对照。 |
@@ -611,7 +611,7 @@
   - `HorizonDiagActivity.start()` 增加显式 `ACCESS_FINE_LOCATION` 检查，再请求定位更新；
   - 移除 `values/themes.xml` 的 `android:windowLightNavigationBar`（API 27，minSdk 26；该属性默认 false，删除不改变深色主题表现）。
 - 复跑结果：**0 errors**；剩余 54 条均为 warning/hint，其中 3 条是已知的 `Aligned16KB`（百度 `carnavi:9.0.2`），保留可见作为 SDK 更新监控。
-- JVM `143/0/2`；`assembleDebug` 成功。
+- JVM `151/0/2`；`assembleDebug` 成功。
 
 
 ## 15. 日志采集边界（2026-11-21 澄清）
@@ -628,23 +628,28 @@
 
 > 独立验收清单：`MAP_RESTORE_ACCEPTANCE.md`。不是新 VA，不改 59 条计数；用于补上 2.9.3 道路验收中缺失的一组真实导航退出/重进场景。
 
-### 16.1 代码检查与加固（`93ce6f2`）
+### 16.1 代码检查与加固（`93ce6f2`、`32ac15f`）
 
-- **已有机制**：`stop()` 重置 `_state=NavUiState()`；`MapSceneController.restoreCruiseScene()` 在 pre/post/verify 三次关闭车标、route layer、终点节点，恢复 `layerMode=BROWSE_MAP`、`setMap2DLook(true)`、`STYLE_MAP_DAY`；`MapScreen` 的 `resetKey` 再设 `MAP_TYPE_NORMAL`、buildings=false、overlook/rotate=0。
+- **已有机制**：`stop()` 重置 `_state=NavUiState()`；`restoreCruiseScene()` 在 pre/post/verify 三次关闭车标、route layer、终点节点，恢复 `setMap2DLook(true)`、`STYLE_MAP_DAY`。
+- **AAR 证据（`javap carnavi-9.0.2`）**：
+  - `IBNMapManager.clearRouteLayer()` 是公开路线清理入口，实现调用 `BNRouteGuider.removeRoute(0)` + `showCarResultLayer(false)`；
+  - `BNMapController.clearLayer(int)` / `showTrafficMap(boolean)` / `setMapPoiScene(boolean)` / `showLayer(int,boolean)` 可清理 POPUP/ROUTE_SPEC/UGC 层并恢复 POI/交通；
+  - `BNRouteGuider.setIsOnlyDisplayMainRoute(boolean)` 返回 boolean，`mGuidanceControl==null` 时返回 false；当前日志 `result=null` 是 `getInstance()`/调用异常，不是 false。
 - **本轮补的缺口**：
-  1. `applyNaviDisplaySettings(true)` 原先只在 `onCreate` 前调用；日志 `result=null` 说明 guider 尚未就绪，候选路线可能未被隐藏。现在 `onStart` 成功后重设，`selectRoute` 激活时也重设。
-  2. `stop()` 额外清空 `routePaths/_routeTabs/_selectedRouteIndex`，避免退出后重新打开搜索时旧候选路线复现。
-  3. `MapScreen` 的 `resetKey` effect 增加 `navActive` 守卫：退出后 2 秒内重进导航时，旧 reset 不会把新会话拉回主页视角/2D。
+  1. `restoreCruiseScene` 增加 `clearRouteLayer()`、逐层 `clearLayer(11/13/17/31/32/6016)`、`showTrafficMap(false)`、`setMapPoiScene(true)`、`showLayer(POI/POI_BKG/BASE_POI,true)`；`MapScreen` reset 再 `showMapPoi(true)`/`traffic=false`。
+  2. `stop()` 清空 `routePaths/_routeTabs/_selectedRouteIndex`。
+  3. `MapScreen` reset effect 增加 `navActive` 守卫，避免旧 reset 覆盖新导航。
+  4. `applyNaviDisplaySettings` 记录 `getInstance`/方法异常，定位 onlyMain 始终 null 的原因；**尚未解决**。
 - **明确不混用**：M03 只覆盖搜索预览返回；N06/N07 是回调线程/宿主 detach；都不能替代本组视觉验收。
 
 ### 16.2 当前状态
 
 | 项 | 状态 | 证据/缺口 |
 |---|---|---|
-| MAP-01 白底 2D | 代码完整，部分验证 | 2026-11-20 退出日志 `map2d=true mapDay=true layerMode=0->0`；需 2.9.3 正式截图 |
-| MAP-02 叠加清理 | 代码加固，待路测 | state 重置 + route layer/终点/车标关闭；候选路线字段已清 |
+| MAP-01 白底 2D | 代码已补真实清理，待真机 | 退出日志将新增 `routeClear/popup/trafficOff/poi/poiLayers`；需截图确认 POI 回来、绿色边线消失 |
+| MAP-02 叠加清理 | 代码已补，待真机 | `clearRouteLayer` + POPUP/ROUTE_SPEC/UGC 清理 + state 重置；原生气泡是否消失需截图 |
 | MAP-03 主页/小地图同步 | 架构上共用同一个 TextureMapView | 需视觉确认 |
-| MAP-04 候选路线 | 已修，待真机 | `onStart` 后重设 onlyMainRoute；需日志 result 非 null + 截图 |
+| MAP-04 候选路线 | **未解决/待日志** | 三次 onlyMain 仍 `result=null`；已加异常日志，需下一次真机定位；不加延迟堆补丁 |
 | MAP-05 立即重进 | 已修，待真机 | reset 守卫 `[MAP] reset skipped: nav active`；需 2 秒内重进 |
 | MAP-06 连续 3 次 | 部分证据 | 2 次会话 map create/destroy 1:1；需 3 次循环 |
 
@@ -653,3 +658,36 @@
 - 按 `MAP_RESTORE_ACCEPTANCE.md` 执行 MAP-01–06，逐项截图并记录时间。
 - 未通过/未执行项保持“代码已修改，等待验证”，不得用 M03/N06/N07 代替。
 - 通过后再更新 §16.2 与 59 条中相关的 N03/N04/M01/M03/O01/O02 状态。
+
+
+## 17. 配额、日志安全与 TTS 锁（2026-11-22）
+
+### 17.1 HTTP cruise 配额节流（`32ac15f`）
+
+- 证据：`camera-trace.jsonl` 在 13:05–13:10 原地 `speed_mps=0.0` 时仍每 10 s 发一次 `detection`；11-21 大量 `status=302 天配额超限`。
+- 新增 `CruiseRequestPolicy`：
+  - 首次请求立即发；
+  - 行驶（>=5 km/h）最多 30 s 一次；
+  - 静止且已有有效道路结果：位移 <25 m 不发；
+  - 静止且无有效结果：最多 30 s 重试；
+  - `status=302`：当前进程暂停请求 15 分钟并写 `[HTTP] quota 302` 日志。
+- `BaiduCruiseProvider` 不再用会被数据代际重置的 `first` 直接发请求；网络循环仍 5 s tick，但由 policy 门控。
+- 测试：`CruiseRequestPolicyTest` 6 条；`testDebugUnitTest` 累计 **151/0/2**。
+- 未证明：真实行驶中的 30 s/25 m 阈值是否足够；302 后 15 分钟是否与百度日配额恢复一致。
+
+### 17.2 红绿灯轮询
+
+- `BaiduHorizonProvider` 原 `pollLamp` 每 1 s 调一次 `LampDynamicClient`（static 60 s 缓存，但 dynamic 仍每秒请求）。
+- 现改为：200 m 内有已知灯/缓存灯 → 1 s；没有 → 10 s 发现轮询，并记录 `lamp poll interval`。
+- 未证明：200 m 阈值与路口实际触发距离；仍需真实路口观察倒计时连续性。
+
+### 17.3 AUTH 日志脱敏（`32ac15f`）
+
+- `BaiduNavSource.onAuthResult` 原样打印 SDK 返回 JSON，包含明文 `ak/sk/token/uid`；已改为 `redactAuthMessage()`，四类字段统一 `***`，logcat 与 `nav-trace.log` 都走脱敏。
+- 测试：`AuthRedactionTest` 2 条。
+- **安全动作**：本次诊断日志已包含历史明文凭据；请删除旧 `nav-trace.log`/分享出去的诊断文件，并在百度控制台轮换 HORIZON AK/SK。代码修复不能追溯清除已泄露文件。
+
+### 17.4 TTS wake lock 核对
+
+- `TtsPlayer.speak()` 在 `try/finally` 中 `acquire(30_000)`/`isHeld` 释放；`stop()` 递增 generation、取消 Call、stop/release MediaPlayer，播放完成/异常/取消都会走 finally。未发现必须修改的泄漏路径；锁的 30 s 超时也由 MediaPlayer `setWakeMode` 覆盖播放尾。
+- 未证明：真机长语音/锁屏下的音频焦点与锁时长；仍列道路验收。
