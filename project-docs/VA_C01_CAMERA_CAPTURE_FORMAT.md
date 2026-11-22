@@ -1,9 +1,10 @@
-# VA-C01 原始 camera_list 采集格式（v1）
+# VA-C01 原始 camera_list 采集格式（v1，适配 v2.9.4 / 36）
 
 > 目的：为“HTTP 附近摄像头被解释成前方摄像头”提供可复核的原始证据，再决定是否实现前向过滤。
 > 本文只定义**采集与分析口径**，不代表已经实现过滤，也不代表任何阈值已获批准。
 > 代码入口：`data/log/CameraTrace.kt`、`data/log/CameraTraceJson.kt`、`data/map/baidu/BaiduCruiseApi.kt`。
 > 分析脚本：`tools/camera_trace_analyze.py`。
+> 当前基线：**v2.9.4 / 36**；C01 处于“采集器可用、前向过滤暂缓”，只有拿到实车样本后才重启实现。
 
 ## 1. 为什么需要单独采集
 
@@ -97,7 +98,7 @@
 
 ## 4. 采集流程（一次路测）
 
-1. 安装**当前 debug 构建**（`app/build/outputs/apk/debug/app-debug.apk`），不要用 `dist/` 里的 2.9.2 旧包。
+1. 安装**当前 debug 构建**（`app/build/outputs/apk/debug/app-debug.apk`，v2.9.4/36）；`dist/Velora-preview-debug.apk` 是封版包，debug 采集仍用 app-debug。
 2. 打开 App，确认巡航启动、限速/相机有数据；确认 `diag/camera-trace.jsonl` 已生成（可在诊断页看到 tail）。
 3. 按以下场景驾驶，保持 App 在前台巡航：
    - **S1 直线单相机**：接近一台测速相机，驶过它，继续直行 ≥ 20s；
@@ -127,7 +128,7 @@ python tools/camera_trace_analyze.py camera-trace.jsonl --json camera-trace-summ
 
 ## 6. 决策门槛（满足才进入实现）
 
-在以下证据齐备前，VA-C01 保持“尚未开始/仅采集”：
+在以下证据齐备前，VA-C01 保持“暂缓/仅采集”：
 
 1. 至少 3 个场景、合计 ≥ 10 次有效 `camera_list` 响应；
 2. 能回答“服务端是否已预筛方向”；

@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：2.9.2 / 34（已提交基线；main / tag v2.9.2）。
+> 基线：**2.9.4 / 36**（当前稳定基线；main / tag `v2.9.4`；代码提交 `16797e8`）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -28,7 +28,7 @@
 
 - `ADD_MAP=false` + 外部 `TextureMapView` 下，导航引擎独占相机/平移；单指拖动无效，双指缩放/旋转可用。
 - 这是**能力边界**，不是“某个开关没开”；不要把它列为待修 Bug。
-- 2.9.3（`ADD_MAP=true` 最小验证）与 2.10.0（独立 `NavActivity`）都已尝试并**回退/留档**；若要解决，需作为“换导航页宿主”的独立项目重新立项。
+- 2.9.3（`ADD_MAP=true` 最小验证）与 2.10.0（独立 `NavActivity`）都已尝试并**回退/留档**；2.9.4 起接受该边界，不再立项修单指拖动。
 
 ### 1.5 不要重建/条件移除 `TextureMapView`
 
@@ -140,22 +140,21 @@
 - 跨城精确目的地仍排最前；附近类别结果不再被更远的同类结果压后。
 - 该策略取代原“本地是否回答查询”的 `remoteFirst` 启发式。
 
-### 2.15 版本与发布节奏（2026-11-20 确认）
+### 2.15 版本与发布节奏（2026-11-22 更新）
 
-- 当前候选版本：**2.9.3（versionCode 35）**。
-- **2.10.0 跳过**：后续版本不得使用 2.10.0；下一版本号待定。
-- `dist/` 仍保留 2.9.2 基线，验收通过后才替换为 2.9.3；不得把未验收的 debug 包当作发布包。
-- 发布前必须完成设备验收并更新 POST 中对应 VA 的状态；未验证项不得写成已解决。
+- 当前稳定基线：**2.9.4（versionCode 36）**，tag `v2.9.4`；2.9.3(35) 为上一封版。
+- **2.10.0 跳过**：后续版本不得使用 2.10.0。
+- `dist/Velora-preview-debug.apk` 已是 2.9.4/36 封版；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`。
+- 开发暂告一段落；未验证项不得写成已解决，后续只在实车道路数据齐备后重启道路项。
 
 ## 3. 导航显示开关（当前代码事实）
 
-- 2.9.2 代码 `BaiduNavSource.applyNaviDisplaySettings(true)` 在 `startGuide` 调用：
+- 2.9.2 代码曾在 `startGuide` 调用：
   - `setIsOnlyDisplayMainRoute(true)`；
-  - `setMapTrafficLightEnable(true)`；
-  - stop 时 `applyNaviDisplaySettings(false)`。
-- 2.9.2 开发日志 §6/§7.5/§7.6 写“未启用”，**与当前代码不一致**。
-- 当前决策：**保留代码事实，但把“实际是否交付/是否产生副作用”列为未验证项**；不要根据日志断言“未启用”，也不要根据代码断言“已生效”。
-- 验证前不要移除这两个调用；如果真机证明副作用（备选路线/绕行提示被抑制、地图灯态重复），再按产品裁决调整。
+  - `setMapTrafficLightEnable(true)`。
+- **2.9.4 已移除 `setIsOnlyDisplayMainRoute` 调用**：`carnavi:9.0.2` 的 .so 缺 JNI，真机抛 `UnsatisfiedLinkError`；MAP-04 关闭为 SDK 硬边界。
+- `setMapTrafficLightEnable(true)` 仍保留；原生灯是否交付/渲染不作为承诺，HUD 灯是独立链。
+- 不要再根据 2.9.2 日志断言“未启用”，也不要重新接入 onlyMain。
 
 ## 4. 导航崩溃与依赖
 
@@ -260,3 +259,33 @@
 - **2026-11-21 真机验证**：SM-S9210 实际 `PAGE_SIZE=4096`；非调试包（`debuggable=false`）全新安装不再弹框，`pageSizeCompat` 生效；调试包仍显示“可调试应用”开发者警告，属系统行为，不是属性失效。
 - 验证要求：真正的 16 KB 页设备上安装并启动，确认加载/导航/地图 native 功能正常；当前设备不能验证这一点。
 - **2026-11-21 用户接受版本对比结论，专项调查结束**；不替换百度 SDK，保留兼容模式，等官方 16 KB 版本。
+
+
+## 11. 2.9.3 / 2.9.4 最终边界决策（2026-11-22）
+
+### 11.1 退出导航后的底图 POI / 单指拖动（MAP-01）
+
+- `BaiduMapSDK_Map-Navi:9.0.2` + `ADD_MAP=false` 共享引擎下，`setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`、`setMapPoiScene(true)` 均返回成功，但底图 POI 与单指拖动不恢复。
+- 决策：**接受为 SDK 硬边界**；按总报告 §12.2 **不重建 TextureMapView**，不再加延迟/重复清理。
+- 证据：`nav-diag-20261122-145202.txt` 三次 restore 均 `mapModeNormal=true themeScene=true overlays=true`；退出后触摸仅 `scrollWas=true`。
+
+### 11.2 导航中只显主路线（MAP-04）
+
+- `BNRouteGuider.setIsOnlyDisplayMainRoute` 的 Java 方法存在，但 `carnavi:9.0.2` 的 .so 未实现 JNI，调用抛 `UnsatisfiedLinkError`。
+- 决策：**移除调用，接受现状**；不再把备选路线作为待修 Bug。
+
+### 11.3 HTTP 巡航静止节流（`CruiseRequestPolicy`）
+
+- 首次请求立即；移动 ≥5 km/h 最多 30s 一次；静止且已有有效结果位移 <25m 不发；静止无有效结果最多 30s 重试；`status=302` 暂停 15 分钟。
+- 目的：避免开发挂机/原地待机耗尽百度日配额；不改变道路数据语义。
+
+### 11.4 Horizon 真实采样时间（`HorizonLocStamp`）
+
+- `loc.ts` 使用 `GpsSample.timestampMs`，不再用发送时刻覆盖；envelope `ts` 仍为发送时刻。
+- 缺失/超过 60s/未来超过 5s 的 fix 直接拒绝，不发送旧点。
+- 残余：百度服务端对时钟偏移的假设未证实；未开网络对时设备的 `elapsedRealtimeNanos` 漂移列为后续可选观察项，不用在线测试验证。
+
+### 11.5 16 KB 与版本
+
+- 2.9.4 仍含 4 KB 对齐的 `libapp_BaiduNaviApplib.so`；保留 `pageSizeCompat`，等百度 SDK 更新。
+- 2.9.4 为当前稳定基线；后续版本号不得使用 2.10.0。

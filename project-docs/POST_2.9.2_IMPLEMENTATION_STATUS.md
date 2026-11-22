@@ -35,7 +35,7 @@
 | B2 | `5290ed6`（post-2.9.2，未发版） | P01/P02/P03、D01/D02、F01/F02；E02 继续部分 | `testDebugUnitTest` 125/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B3a | `a33f1e7`（post-2.9.2，未发版） | B2 验证接缝、Provider 生命周期测试、D01/D02 来源有效性加固、F01/F02 token 补测 | 该提交后单测 132/0/2；B3b 后最终 134/0/2 | 未执行 |
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
-| B4 | 进行中（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`、`32ac15f`、`851aacb`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21、地图恢复、配额节流、AUTH 脱敏 | JVM `151/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
+| B4 | 已收官（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`、`32ac15f`、`851aacb`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21、地图恢复、配额节流、AUTH 脱敏 | JVM `151/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
 | B5 | `16797e8`（2.9.4/36，封版） | 仅 F10/F01/F02/G03 四项：RESUMED 门控、启动 token 边界、真实/演示互斥、Horizon 真实 loc.ts | JVM `166/0/2`；lint 0；`assembleDebug` 成功 | 2026-11-22 装机冒烟通过：主页定位/限速、演示、真实导航启停正常；极窄窗口/G03 道路样本顺路观察 |
 
 ## 3. B1 成果核对（接续时已复核）
@@ -128,7 +128,7 @@
 
 - VA-C01 保持“尚未开始”。前向过滤需要原始 camera_list、path/link/angle、弯道和平行路样本；在缺少证据前不擅自用 0° 航向或直线距离构造规则，避免漏报。
 
-## 6. B4 实际变更（进行中）
+## 6. B4 实际变更（已收官）
 
 ### 6.1 起点与范围
 
@@ -497,7 +497,7 @@
 | 编号 | 问题 | 证据/影响 | 建议 |
 |---|---|---|---|
 | NEW-01 | 导航播报节奏无距离阈值去抖 | F03 改为状态驱动后，转向距离变化会触发新文案并停止旧音频；可能频繁打断 | **已实施（`7419b76`，Q-27）：1000/500/300/100/50m 节点去重** |
-| NEW-02 | B1–B4 曾未 bump versionCode，`dist` 曾为 2.9.2 | 代码状态只能靠 commit 区分；设备装错包会验错版本 | **已关闭（2026-11-22）：`dist/` 已替换 2.9.3(35)，SHA-256 已登记** |
+| NEW-02 | B1–B4 曾未 bump versionCode，`dist` 曾为 2.9.2 | 代码状态只能靠 commit 区分；设备装错包会验错版本 | **已关闭（2026-11-22）：`dist/` 已递进为 2.9.4(36)，SHA-256 已登记** |
 | NEW-03 | instrumentation 依赖设备允许后台启动测试 Activity | 早期 MIUI 拦截已由 SM-S9210 取代；当前 4/4 通过，但仍依赖真机 | 保留三星设备执行；MIUI 仅作历史记录 |
 | NEW-04 | 延迟任务 token 逻辑分散（`PlanRequestOwner`、`guideSession`、`NavStartGate`） | 维护时容易漏一处；当前各自局部正确 | E01 类清理时再评估是否抽公共小工具，不为统一而重构 |
 | NEW-05 | 百度导航库 `libapp_BaiduNaviApplib.so` 仅 4 KB ELF 对齐，Android 16 显示 16 KB 兼容性警告 | 2.9.2/2.9.3 该库 SHA-256 相同（非 2.9.3 引入）；非调试包加 `pageSizeCompat` 后不再弹框，调试包仍显示开发者警告；设备 PAGE_SIZE=4096 | 保留 `pageSizeCompat`；调试包可点“不再显示”或另出 preview；真正修复等百度 SDK；`tools/check_16kb_alignment.py` 监控 |
@@ -514,7 +514,7 @@
 ### 12.1 版本与产物
 
 - `versionCode 35 / versionName 2.9.3`；**2.10.0 跳过**，后续版本不得使用该号。
-- **封版产物**：`dist/Velora-preview-debug.apk` 已替换为 2.9.3(35)；SHA-256 `0a4f7ab8bceed2cd1ef03efaf9f0276fb515f98a202a04d175e552de81ad2768`。
+- **2.9.3 封版产物（历史）**：当时 `dist/Velora-preview-debug.apk` 为 2.9.3(35)，SHA-256 `0a4f7ab8bceed2cd1ef03efaf9f0276fb515f98a202a04d175e552de81ad2768`；现已被 2.9.4(36) 替换，见 §18.6。
 - 候选包含 B1–B4 全部代码；33 项仍待验证，M01/M03/F08 已验证，6 项部分解决。
 
 ### 12.2 设备状态
@@ -540,7 +540,7 @@
 ### 12.5 完成标准
 
 - 每个验收项更新对应 VA 状态；未执行/未通过保持“代码已修改”或“暂缓”。
-- 2.9.3 已按分级剪枝封版：`dist/` 已替换、README 已同步、tag `v2.9.3` 已打。MAP-01 作为 SDK 边界保留，不再做 TextureMapView 重建。
+- 2.9.3 已按分级剪枝封版：`dist/` 当时已替换、README 已同步、tag `v2.9.3` 已打；后续 2.9.4 再次替换 `dist/`。MAP-01 作为 SDK 边界保留，不再做 TextureMapView 重建。
 
 
 ### 12.6 2026-11-20 室内验收记录（历史；后续复测见 §16/§17）
@@ -563,7 +563,7 @@
 
 ### 13.1 2.9.2 与 2.9.3 对比（2026-11-21 补充）
 
-| 项目 | 2.9.2（`dist/Velora-preview-debug.apk`） | 2.9.3（13:25 候选，警告发生时） |
+| 项目 | 2.9.2 历史包（当时 `dist/`） | 2.9.3（13:25 候选，警告发生时） |
 |---|---|---|
 | 是否含 `libapp_BaiduNaviApplib.so` | 是 | 是 |
 | 文件大小 | 32,693,128 B | 32,693,128 B |
@@ -732,7 +732,7 @@
 
 - `BaiduHorizonClient.sendLoc` 不再用 `now` 覆盖 `loc.ts`；新增 `HorizonLocStamp.resolve`：缺失/超过 60s/未来超过 5s 的 fix 直接拒绝；envelope `ts` 仍为发送时间。
 - `buildHorizonLocMessage` 抽为可测函数；`HorizonLocStampTest` 6 条覆盖保留/过期/未来/边界及 JSON 字段。
-- 残余：百度服务端是否假设 `loc.ts` 与 envelope 接近，仍需真实道路日志；App 侧已把发送窗口限制在 60s 内，不盲猜服务端时钟。
+- 残余：百度服务端是否假设 `loc.ts` 与 envelope 接近，仍需真实道路日志；App 侧已把发送窗口限制在 60s 内，不盲猜服务端时钟。未开网络对时设备的 wall-clock 漂移为可选观察项（`elapsedRealtimeNanos` 双时钟），不阻塞。
 
 ### 18.5 本轮计数与验证
 
@@ -749,3 +749,9 @@
 - 封版 APK：`dist/Velora-preview-debug.apk`；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`。
 - 装机冒烟通过：主页定位/限速、演示、真实导航启停正常；F10/F01/F02/G03 正常路径无回归。
 - 极窄窗口与 G03 道路样本不阻塞封版，按日常使用顺路观察；不跑在线 API。
+
+
+### 18.7 独立只读代码审查记录（2026-11-22）
+
+- 对 `v2.9.2 → v2.9.4` 完成独立只读代码审查（不修改 `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`）：**0 阻断 Bug / 0 回归**。
+- 可选观察项：`HorizonLocStamp` 依赖 `GpsSample.timestampMs`（wall clock）；未开网络对时的设备可能存在时钟漂移，后续可选评估 `elapsedRealtimeNanos` 双时钟校验。当前不阻塞 v2.9.4，也不为此开联网测试。

@@ -1,7 +1,7 @@
 # Velora 项目文档
 
-> 本目录是 **Velora 2.9.2 的长期项目知识库**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-11-22 15:15**（2.9.4 封版）。
+> 本目录是 **Velora 项目的长期知识库（当前基线 v2.9.4 / 36）**，面向后续开发者、模型和 Harness。
+> 最后核对时间：**2026-11-22 19:20**（v2.9.4 / 36 最终稳定基线）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -26,11 +26,11 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 当前版本 | **2.9.4 / versionCode 36**（**v2.9.4 已封版**，2026-11-22；2.10.0 跳过） |
 | 平台配置 | `compileSdk 36`、`targetSdk 34`；`pageSizeCompat="enabled"` 兼容百度 4 KB 导航库；非调试包已验证不弹框，调试包仍有开发者提示 |
 | 当前分支 | `main` |
-| 基线 tag | **`v2.9.2`** |
+| 基线 tag | **`v2.9.4`**（当前稳定基线）；历史基线 `v2.9.2`、`v2.9.3` 保留 |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前 HEAD | **`16797e8`**（2.9.4 代码；封版文档另提交，tag `v2.9.4`） |
-| 当前开发批次 | **B5：2.9.4 纯 App 侧加固已封版**（F10/F01/F02/G03）；2.9.3 保持封版 |
-| 2.9.2 代码状态 | **已提交**；工作区干净 |
+| 当前 HEAD | **`16797e8`**（2.9.4 代码；最终文档提交后 tag `v2.9.4` 指向收官 commit） |
+| 当前开发批次 | **B5 完成；v2.9.4 / 36 为当前阶段最终稳定基线，开发暂告一段落** |
+| 2.9.4 代码状态 | **已封版**；工作区干净；后续仅凭实车道路日志重启道路项 |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写）；**2.10.0 不再作为后续版本号** |
 | 工作区 | 干净；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
 | `dist` APK | `dist/Velora-preview-debug.apk`，**2.9.4/36 封版**；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6` |
@@ -38,9 +38,9 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 当前单测 | **166 / 0 失败 / 2 live skipped**；instrumentation 4/4；M01/M03/F08 室内已验证；`lintDebug` 0 errors |
 | 地图验收记录 | `MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-01/04 已按 SDK 边界关闭；MAP-03/06 保留历史残余 |
 
-> 读文档时先记住：**2.9.2 已提交为 `main` 基线（tag `v2.9.2`）。** 任何“已提交/已合并”的说法以 git tag/commit 为准。
+> 读文档时先记住：**当前稳定基线是 v2.9.4 / 36（tag `v2.9.4`）。** 2.9.2/2.9.3 是历史基线；任何“已提交/已封版”的说法以 git tag/commit 为准。
 
-### 2.1 2026-11-19 真机结论（当前阶段）
+### 2.1 2026-11-19 真机结论（2.9.2 历史）
 
 用户已给出一轮 2.9.2 真机结论，据此对 **2.9.2 导航显示项** 进入 **“冻结修补、只做报告”**（不代表整个项目停止开发）：
 
@@ -57,11 +57,11 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 车信车道 | ⛔ 商业收费，用户不再讨论/不采购 |
 | 个性化地图 | ⏸ 未排期，用户认可当前样式 |
 
-> 上表是 2.9.2 阶段结论；2.9.3 的地图/主路线状态见 §2.2。
+> 上表是 2.9.2 阶段结论；2.9.3/2.9.4 的地图/主路线状态见 §2.2。
 >
 > 用户表示导航“有点想放弃”；这不是正式删除导航的决议。**冻结范围**只覆盖上表的 2.9.2 导航显示/搜索排序问题；post-2.9.2 的 VA 审查修复（B1 起）已由用户另行授权并持续推进。详见 `BUG_TRACKER.md` §0 / `HANDOFF.md` §4。
 
-### 2.2 2.9.3 已知 SDK 边界
+### 2.2 2.9.3/2.9.4 已知 SDK 边界
 
 - **退出导航后的底图 POI / 单指拖动不恢复**：`BaiduMapSDK_Map-Navi:9.0.2` 在 `ADD_MAP=false` 共享引擎下，`setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`、`setMapPoiScene(true)` 均返回成功，但 POI 与手势仍不恢复。日志见 `nav-diag-20261122-145202.txt`；按总报告 §12.2 **不重建 TextureMapView**，接受为 SDK 边界。
 - **导航中只显示主路线**：`BNRouteGuider.setIsOnlyDisplayMainRoute` 的 Java 方法存在，但 `carnavi:9.0.2` 的 .so 未实现 JNI，调用抛 `UnsatisfiedLinkError`；已移除调用，接受现状。
@@ -75,6 +75,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 - F02：`NavModePolicy` 保证真实导航与演示互斥；真实激活自动清 demo。
 - G03：Horizon `loc.ts` 保留真实采样时间；超 60s/未来 5s 拒绝，envelope `ts` 仍为发送时间。
 - 以上均有 JVM 单测；装机冒烟通过（主页定位/限速、演示、真实导航启停正常）。极窄后台/320ms/1.2s 与真实道路 `loc.ts` 留日常顺路观察，不阻塞封版。
+- **2026-11-22 起进入稳定基线维护**：不主动改代码；只有拿到真实道路日志后才重启 C01/G01/L01/G03 等道路项。
 
 ## 3. 技术栈
 
@@ -124,7 +125,7 @@ mimo.api.key=...      # MiMo TTS
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
 - 当前构建：`BUILD SUCCESSFUL`，166 tests / 0 failures / 2 live skipped。
-- `dist/` 已替换为 **2.9.3(35) 封版**；`build.ps1` 会重新生成并覆盖同名 APK，发版后勿再覆盖旧包。
+- `dist/` 已替换为 **2.9.4(36) 封版**；`build.ps1` 会重新生成并覆盖同名 APK，发版后勿再覆盖旧包。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
 - 当前分支没有 remote；仓库只有本机副本。

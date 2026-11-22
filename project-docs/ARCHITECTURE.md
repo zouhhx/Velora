@@ -1,6 +1,6 @@
-# ARCHITECTURE.md — Velora 2.9.2 真实技术架构
+# ARCHITECTURE.md — Velora 2.9.4 真实技术架构
 
-> 基线：**2.9.2 / 34**，已提交基线；分支 `main`；tag `v2.9.2`；2.9.2 代码基线 commit `bbdc2a6`；无 remote。
+> 基线：**2.9.4 / 36**，当前稳定基线；分支 `main`；tag `v2.9.4`；代码提交 `16797e8`；无 remote。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -35,14 +35,14 @@ AppGraph (direct-only)
 | 路径 | 职责 | 关键类/文件 |
 |---|---|---|
 | `ui/` | Activity、Compose 屏幕、ViewModel、主题 | `MainActivity`、`CruiseScreen`、`CruiseViewModel`、`SettingsScreen`、`MapScreen` |
-| `ui/nav/` | 导航 HUD 与搜索 | `NavHud`、`NavSearchScreen` |
+| `ui/nav/` | 导航 HUD/搜索/启动门控 | `NavHud`、`NavSearchScreen`、`NavStartGate`、`NavModePolicy` |
 | `ui/component/` | 可复用视觉组件 | `SpeedGauge`、`LimitSign`、`LaneGuide`、`CameraCapsule`、`TrafficLightCapsule`、`IntervalAvgCircle`、`MapBackdrop` |
-| `provider/` | 数据提供者接口/合并 | `SpeedLimitProvider`、`RemoteProvider`、`MergedBaiduProvider` |
-| `provider/baidu/` | 百度 HTTP/超视距/lamp 实现 | `BaiduCruiseProvider`、`BaiduHorizonProvider`、`BaiduMappers`、`LampDynamicClient` |
+| `provider/` | 数据提供者接口/合并 | `SpeedLimitProvider`、`NoOpProvider`、`MergedBaiduProvider` |
+| `provider/baidu/` | 百度 HTTP/超视距/lamp 实现 | `BaiduCruiseProvider`、`BaiduHorizonProvider`、`BaiduMappers`、`LampDynamicClient`、`CruiseRequestPolicy` |
 | `data/location/` | 多源定位与可用性 | `MultiSourceLocationSource`、`LocationRepository`、`LocationQuality` |
-| `data/nav/` | 导航桥接 | `BaiduNavSource`、`MapSceneController`、`LaneDrawableMapper`、`NavSentinels`、`NavTrace`、`SimNavSource` |
-| `data/map/baidu/` | 百度地图初始化/协议/缓存 | `BaiduMapSdk`、`BaiduCruiseApi`、`HorizonProtocol`、`MapImageCache`、`CoordUtil` |
-| `data/settings/` | DataStore 设置 | `SettingsRepository`、`GatewaySettingsMigration` |
+| `data/nav/` | 导航桥接/启动门控 | `BaiduNavSource`、`MapSceneController`、`GuideStartGate`、`LaneDrawableMapper`、`NavSentinels`、`NavTrace`、`SimNavSource` |
+| `data/map/baidu/` | 百度地图初始化/协议/缓存/时间门控 | `BaiduMapSdk`、`BaiduCruiseApi`、`HorizonProtocol`、`HorizonLocStamp`、`MapImageCache`、`CoordUtil` |
+| `data/settings/` | DataStore 设置 | `SettingsRepository`、`GatewaySettingsMigration`（仅迁移） |
 | `data/search/` | 搜索模型/历史/距离 | `SearchPlace`、`SearchHistoryStore` |
 | `data/tts/` | MiMo 语音 | `TtsPlayer` |
 | `data/audio/` | 超速提示音 | `BeepPlayer` |
@@ -68,15 +68,15 @@ AppGraph (direct-only)
 
 `AppGraph` 是 **direct-only**：
 
-- 监听 `SettingsRepository.settings.directAk`；AK 非空 → `MergedBaiduProvider(BaiduCruiseProvider, BaiduHorizonProvider)`；空 → `RemoteProvider(null)`。
-- `useRemote()` 仍存在但**不在活动路径**；设置页没有网关入口；backend 已废弃。
+- 监听 `SettingsRepository.settings.directAk`；AK 非空 → `MergedBaiduProvider(BaiduCruiseProvider, BaiduHorizonProvider)`；空 → `NoOpProvider`。
+- 网关实现已退役，仅保留 `GatewaySettingsMigration`/兼容字段；设置页没有网关入口；backend 仅历史资产。
 
 两个 Provider：
 
 | Provider | 来源 | 主要数据 |
 |---|---|---|
 | `BaiduHorizonProvider` | 超视距 WebSocket + lamp `static_lamp_search`/`dynamic_lamp_search` | position/link/限速/坡度/曲率/warning、相机、WS 红绿灯、lamp 多方向红绿灯 |
-| `BaiduCruiseProvider` | HTTP 小客车巡航 `detection`/`refresh` | `camera_list`、区间相机、`link_info`/限速；移动时每 30s 刷新，距离每 GPS 帧本地重算 |
+| `BaiduCruiseProvider` | HTTP 小客车巡航 `detection`/`refresh` | `camera_list`、区间相机、`link_info`/限速；`CruiseRequestPolicy` 门控：移动 30s、静止 25m/无结果 30s、302 退避 15min |
 
 `MergedBaiduProvider` 合并规则（`RoadDataMerger.merge`，post-2.9.2 / B3 之后）：
 
@@ -140,7 +140,7 @@ providerFlow.flatMapLatest { observeRoadData() }
    - `ADD_MAP=false`、`IS_REALNAVI=!simulate`、`IS_SUPPORT_FULL_SCREEN=false`；
    - `MapSceneController.enterNaviScene()` + `applyNaviDayNight()`；
    - `setStartByFullView(false)`；
-   - `applyNaviDisplaySettings(true)`（只显主路线 + 地图原生红绿灯，见下方差异）；
+   - `applyNaviDisplaySettings(true)`（仅保留地图原生红绿灯；`onlyMain` 已因 JNI 缺失移除）；
    - `manager.onCreate(activity, config)` → guideView；
    - `NavTrace.arm()` 多次抢回 crash handler；
    - guideView 可见、放在 `NaviGuideHost`（地图下方）；
@@ -150,11 +150,11 @@ providerFlow.flatMapLatest { observeRoadData() }
 5. 退出：`stop()` 主线程化、重入保护；`pre-destroy` 清场景 → `onPause/onStop/onDestroy(false)` → 移除 guideView → `applyNaviDisplaySettings(false)` → `post-destroy` 清场景 + `sceneRevision++` → 600ms verify。
 6. 日夜：`MapSceneController` 用 `BNMapController.setDayNightMode(NAV_DAY/NAV_NIGHT)`；设置 `day/night/system`，默认 day；`onDayNightChanged` 时按用户选择纠正。
 
-**代码/2.9.2 日志差异（必须知道）**：
+**当前导航显示边界（2.9.4）**：
 
-- 2.9.2 日志 §6/§7.5/§7.6 说 `setMapTrafficLightEnable`、`setIsOnlyDisplayMainRoute` **未启用**；
-- 当前代码 `applyNaviDisplaySettings(true)` 在 `startGuide` 中**确实调用了两者**（stop 时置 false）；
-- 2026-11-19 真机已确认：导航红绿灯仍不行、地图无原生红绿灯、只显主路线仍显示备选；具体是数据未交付还是配置未生效未再定位（用户接受现状、不修）。见 BUG_TRACKER / OPEN_QUESTIONS。
+- `setIsOnlyDisplayMainRoute` 已移除：`carnavi:9.0.2` 的 .so 未实现 JNI，真机 `UnsatisfiedLinkError`；导航中候选路线不作为可修项。
+- `setMapTrafficLightEnable(true)` 仍保留；原生灯数据/渲染不作承诺，HUD 灯是独立链。
+- 退出后的 `MapSceneController.restoreCruiseScene` 已清路线/气泡/POI/交通；底图 POI 与单指拖动仍为 SDK 边界（MAP-01），不要重建 TextureMapView。
 
 ### 3.6 搜索
 
@@ -208,18 +208,19 @@ providerFlow.flatMapLatest { observeRoadData() }
 ## 6. 工程/构建
 
 - `applicationId`/`namespace` 固定 `com.zouhu.speedlimit`；改包名或签名会让百度 AK 失效。
-- `minSdk 26`、`target/compile 34`；`arm64-v8a` 单 ABI；debug/release 均 `minifyEnabled false`。
+- `minSdk 26`、`targetSdk 34`、`compileSdk 36`；`arm64-v8a` 单 ABI；debug/release 均 `minifyEnabled false`。
 - `build.ps1` → `dist/Velora-preview-debug.apk`；`test.ps1` → `testDebugUnitTest`。
-- 当前 2.9.2 已提交为 `main` 基线（commit `bbdc2a6` / tag `v2.9.2`）；无 remote。
-- 备份：旧 `backups/` 已清理；2.9.2 以 git 基线 `bbdc2a6` / tag `v2.9.2` 为准。
+- 当前稳定基线：`2.9.4/36`（tag `v2.9.4`，代码 `16797e8`）；无 remote。
+- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，当前以 `v2.9.4` 为准。
 
 ## 7. 架构边界（不要误判为 Bug）
 
-1. **导航中单指拖动无效**：`ADD_MAP=false` + 外部 `TextureMapView` 下，导航引擎独占相机/平移；双指缩放/旋转仍可用。独立 NavActivity 是另一项工程，2.9.3/2.10.0 已回退/留档。
+1. **导航中单指拖动无效**：`ADD_MAP=false` + 外部 `TextureMapView` 下，导航引擎独占相机/平移；双指缩放/旋转仍可用。独立 NavActivity 是另一项工程，2.9.3/2.10.0 已回退/留档；2.9.4 接受。
 2. **不要重建/条件移除 `TextureMapView`**：2.9.1 因此白屏（共享 GL 上下文被拆）；当前始终保留同一 View。
 3. **不要用 `BNMapController.setLevel` 当 map zoom**：量纲不同；当前只在 onStart 后 1.2s 用地图 SDK `newLatLngZoom(17.5)`。
 4. **不要用 `setMapTrafficLightEnable` 的有无来判断 SDK 是否提供数据**：当前代码已开启，但数据交付/渲染未验证。
 5. **巡航车道不等于导航车道**：巡航依赖车信 `lane_arrow`（未授权）；导航用 drawable mapper。
 6. **共享引擎**：导航退出必须清图层/场景；否则巡航地图会继承 3D/夜间/路线残留。
-7. **架构描述不等于验收**：2.9.2 真机已确认退出残留/默认比例尺/导航红绿灯/只显主路线仍未达成；本文件只说明“代码怎么接”，不代表这些功能已验证。
-8. **重复导航会话性能未解决**：同一进程内退出后再导航会严重卡顿、重启 App 恢复（NAV-09）；疑似 native 引擎/GL/路线层资源未彻底释放，未定位、未修。
+7. **架构描述不等于验收**：2.9.4 只保证代码结构与正常路径；MAP-01（退出后 POI/单指拖动）与 MAP-04（onlyMain JNI）已确认为 SDK 边界。
+8. **启动门控**：`GuideStartGate` 要求宿主 RESUMED；`NavStartGate` 管 320ms token；`NavModePolicy` 保证真实/演示互斥。
+9. **长时重复导航性能未解决**：短时二次导航冒烟正常，但同进程长时间连续导航仍可能卡顿（O02）；未定位、未修。
