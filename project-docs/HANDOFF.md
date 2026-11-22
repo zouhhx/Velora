@@ -10,7 +10,7 @@
 ## 1. 一句话现状
 
 Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结论显示：导航退出残留、默认比例尺、导航红绿灯、只显主路线仍失败；第二次导航极卡、需重启 App；HUD 尺寸和跨城搜索通过；搜索排序发现新问题**。这些 2.9.2 导航显示项仍冻结、不修。
-另一方面，四轮审查形成的 59 条 VA 已从 2026-11-19 起分批修复：**B1–B4 已提交 33 项“代码已修改，等待验证”，6 项部分解决，3 项已验证（M01/M03/F08），5 项按设备/道路条件暂缓（C01/M02/O01/O02/O03）**；SM-S9210 已完成 4 条 instrumentation 与室内导航/地图验收。当前 HEAD `f8e3c19`，工作区干净；B4 已完成 C01 采集器、N05–N08、P04/P05、M03、S01、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21；2.9.3(35) 候选，室内验收进行中。M02 暂缓。下一批候选见实施记录 §8。
+另一方面，四轮审查形成的 59 条 VA 已从 2026-11-19 起分批修复：**B1–B4 已提交 33 项“代码已修改，等待验证”，6 项部分解决，3 项已验证（M01/M03/F08），5 项按设备/道路条件暂缓（C01/M02/O01/O02/O03）**；SM-S9210 已完成 4 条 instrumentation 与室内导航/地图验收。当前 HEAD `6146e14`，工作区干净；B4 已完成 C01 采集器、N05–N08、P04/P05、M03、S01、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21；2.9.3(35) 候选，室内验收进行中。M02 暂缓。下一批候选见实施记录 §8。
 
 ## 2. 当前 Git / 构建事实
 
@@ -19,7 +19,7 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 | 分支 | `main` |
 | 基线 tag | `v2.9.2` |
 | 2.9.2 代码基线 commit | `bbdc2a6` |
-| 当前 HEAD | `f8e3c19`（2.9.3 候选；地图/配额修复） |
+| 当前 HEAD | `6146e14`（2.9.3 候选；地图模式/配额修复） |
 | 日志安全 | `[AUTH]` 已脱敏 ak/sk/token/uid；旧日志仍含明文，需删除并轮换 HORIZON AK/SK |
 | 16 KB 兼容 | 2.9.2/2.9.3 库相同；非调试包 `pageSizeCompat` 已复验不弹框，调试包仍显示开发者警告；设备 PAGE_SIZE=4096，真正 16 KB 未测 |
 | Lint | `lintDebug` 0 errors；3 条已知 `Aligned16KB` warning 保留监控 |
@@ -92,9 +92,9 @@ Velora 2.9.2 的地图/导航代码基线已完整，但 **2026-11-19 真机结�
 
 ### 地图恢复验收
 
-- 新增 `MAP_RESTORE_ACCEPTANCE.md`，覆盖退出后白底 2D、叠加层清理、主页/小地图同步、候选路线、立即重进、连续 3 次。
-- 代码加固 `93ce6f2` + `32ac15f`：clearRouteLayer/POPUP 层清理、POI/交通恢复、MapView showMapPoi、stop 清路线 tab、reset 加 navActive 守卫；均待真机。
-- `onlyMainRoute` 三次仍 `result=null`，已加异常日志；未解决，勿再加延迟重试。
+- 新增 `MAP_RESTORE_ACCEPTANCE.md`，覆盖退出后底图/POI/手势、叠加层清理、主页/小地图同步、立即重进、连续 3 次；MAP-02/MAP-05 已验证，MAP-04 因 SDK 关闭。
+- 代码加固 `93ce6f2` + `32ac15f` + `6146e14`：clearRouteLayer/POPUP 层清理、POI/交通恢复、`setNaviMapMode(NORMAL)`/`handleMapThemeAndScene(1)`/`resetMapOverlays`、MapView showMapPoi、stop 清路线 tab、reset 加 navActive 守卫。
+- `onlyMainRoute` 已定性：`carnavi:9.0.2` 的 .so 未实现 JNI，真机 `UnsatisfiedLinkError`；调用已移除，MAP-04 关闭，接受现状。
 
 ## 7. 建议的下一步（分两条线）
 

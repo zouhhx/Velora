@@ -3,7 +3,7 @@
 > 目的：覆盖“退出真实导航后地图/叠加层没有恢复”这一组已知问题。  
 > 这组不是新的 VA，也不与 M03 搜索预览清理混为一谈：M03 只覆盖“搜索预览返回”，本清单只认真实 guide 的启动/退出/再启动。
 >
-> 2026-11-22 更新：已按 `carnavi-9.0.2` 的 javap 证据补 `clearRouteLayer`、POPUP/ROUTE_SPEC/UGC 层清理、POI/交通恢复；`onlyMainRoute` 仍返回 null，未解决，详见 §1.1。
+> 2026-11-22 更新：已按 `carnavi-9.0.2` 的 javap 证据补 `clearRouteLayer`、POPUP/ROUTE_SPEC/UGC 层清理、POI/交通恢复；`onlyMainRoute` 已确认 `carnavi:9.0.2` 的 .so 未实现 JNI（`UnsatisfiedLinkError`），调用已移除，MAP-04 关闭，详见 §1.1。
 
 ## 1.1 AAR 签名证据（`carnavi-9.0.2.aar` / `javap`）
 
@@ -16,10 +16,10 @@
 
 | 检查点 | 现有实现 | 当前判断 |
 |---|---|---|
-| 退出后恢复白底 2D | `restoreCruiseScene()` 调 `setMap2DLook(true)`、`setDayNightMode(2)`、关车标/终点/route；新增 `IBNMapManager.clearRouteLayer()`、`showTrafficMap(false)`、`setMapPoiScene(true)`、`showLayer(POI/POI_BKG/BASE_POI,true)`；`MapScreen` 再设 `MAP_TYPE_NORMAL`、`showMapPoi(true)`、`traffic=false`、`overlook/rotate=0` | 代码已补真实清理 API；**待真机截图**。`layerMode=0->0` 本身不是错误：导航期间就是 BROWSE_MAP，路线/气泡是独立 layer |
+| 退出后恢复底图/POI/手势 | `restoreCruiseScene()` 调 `setMap2DLook(true)`、`setDayNightMode(2)`、`setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`、`clearRouteLayer()`、`showTrafficMap(false)`、`setMapPoiScene(true)`、POI 层；`MapScreen` 再设 `MAP_TYPE_NORMAL`、`showMapPoi(true)`、`traffic=false`、`overlook/rotate=0` | 代码已补真实 API；**待真机截图/拖动**。`layerMode=0->0` 不是错误：导航期间就是 BROWSE_MAP，路线/气泡是独立 layer |
 | 路线/候选/限速/电子眼叠加清理 | `stop()` 重置 `_state=NavUiState()`、清 `routePaths/_routeTabs/_selectedRouteIndex`；restore 调 `clearRouteLayer()` 并逐层 `clearLayer(POPUP/ROUTE_SPEC/AVOIDLINE/UGC_Popup/UGC_ReRoute/ROUTE_UGC)` | 代码已补；退出后仍需看原生气泡是否消失。巡航限速/相机是道路数据，退出后仍显示属正常 |
 | 主页与小地图同步 | 主页角标与展开地图共用同一个 `TextureMapView`（`MapTransitionLayer`），不是两套地图 | 架构上不会出现两套状态；仍需视觉确认缩放/2D/路线残留 |
-| 导航中只显示主路线 | `applyNaviDisplaySettings(true)` 设置 `setIsOnlyDisplayMainRoute(true)`；`onCreate` 前、`onStart` 后、`selectRoute` 激活态都调用 | **未解决/待证据**：真实日志三次仍 `result=null`，说明 `BNRouteGuider.getInstance()` 或方法本身抛异常，不是“false”。已加异常日志；AAR 中该方法在 `mGuidanceControl==null` 时返回 false，返回 null 只可能来自 `getInstance`/异常。需下一次真机日志定位；不能靠加延迟重试 |
+| 导航中只显示主路线 | `setIsOnlyDisplayMainRoute` 已移除 | **关闭：SDK 9.0.2 .so 未实现 JNI**，真机 `UnsatisfiedLinkError`；接受现状，不再验收 |
 | 退出后立即再导航 | `stop()` 移除 guide view、`sceneRevision++`；`MapScreen` 的 reset effect 新增 `navActive` 守卫，避免旧 reset 把新导航拉回主页视角 | **已修**：旧 reset 不再覆盖新会话；需真机做 2 秒内重进测试 |
 | 连续启动/退出污染 | `plan()` 清旧 routes/tabs；`stop()` 清 state/route 会话；600ms verify 由 `guideSession` 保护（N04）；地图 view 一次性 destroy（M01） | 2 次会话已见 create/destroy 1:1；需 3 次以上连续循环 + 截图 |
 
@@ -38,8 +38,8 @@
 1. 真实导航进入 3D/导航配色，截图。
 2. 点“退出”，立即截图；2 秒后再截图。
 3. 通过：地图为白底普通 2D，无倾斜/旋转，无导航配色；日志含
-   `restore(pre-destroy|post-destroy|verify) ... map2d=true mapDay=true routeClear=true popup=[...] trafficOff=true poi=true poiLayers=[...]`
-   和 `[MAP] reset after nav applied=true`；POI 标注应重新出现，绿色导航路况边线消失。
+   `restore(pre-destroy|post-destroy|verify) ... map2d=true mapDay=true mapModeNormal=true themeScene=true overlays=true routeClear=true popup=[...] trafficOff=true poi=true`
+   和 `[MAP] reset after nav applied=true`；POI 标注应重新出现，单指拖动应可用，绿色导航路况边线消失。
 4. 失败：仍是黑色/3D/导航配色，或 home 与小地图只有一个恢复。
 
 ### MAP-02 导航叠加清理
@@ -55,13 +55,11 @@
 2. 展开全屏地图：同样状态；再收起。
 3. 通过：两处一致，无一个小地图仍是导航场景。
 
-### MAP-04 候选路线消失
+### MAP-04 候选路线消失（已关闭，不再验收）
 
-1. 选一个多方案目的地，开始导航；确认 HUD 有候选 tab。
-2. 观察地图：只应显示当前主路线，不应同时画多条候选线。
-3. 点另一个候选 tab；旧主路线应立即消失，只保留新主路线。
-4. 通过：截图只有一条路线；若日志仍为 `result=null`，记录异常，不作为通过。
-5. 失败：`result=null` 或旧候选线仍在，记录日志与截图。
+- 真机已捕获 `UnsatisfiedLinkError: JNIGuidanceInterface.setIsOnlyDisplayMainRoute(long, boolean)`；
+- `carnavi:9.0.2` 的 native .so 没有该 JNI 实现，Java 层方法存在但不可用；
+- 已移除调用，避免每次启停抛异常；接受 SDK 现状，不再以“单候选线”为验收条件。
 
 ### MAP-05 退出后立即再导航
 
@@ -73,7 +71,7 @@
 ### MAP-06 连续 3 次启动/退出
 
 1. 连续执行 导航→退出→再导航→退出→再导航→退出（可在同一地点反复算路）。
-2. 每次退出后截图，检查 MAP-01/02/03；每次进入检查 MAP-04/05。
+2. 每次退出后截图，检查 MAP-01/02/03；每次进入检查 MAP-05。
 3. 通过：`[MAPVIEW] create/destroy` 每个 view 1:1；无旧路线、旧终点、旧 3D/夜间场景污染；第 3 次仍能正常绘制。
 
 ## 3. 仍需真机确认的点
@@ -90,6 +88,6 @@
 | MAP-01 |  |  |  |  |
 | MAP-02 |  |  |  |  |
 | MAP-03 |  |  |  |  |
-| MAP-04 |  |  |  |  |
+| MAP-04 | 已关闭（SDK 9.0.2 无 JNI 实现） | — | — | — |
 | MAP-05 |  |  |  |  |
 | MAP-06 |  |  |  |  |

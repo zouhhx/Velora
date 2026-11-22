@@ -28,7 +28,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 当前分支 | `main` |
 | 基线 tag | **`v2.9.2`** |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前 HEAD | **`f8e3c19`**（2.9.3 候选；地图恢复/配额修复，2026-11-22） |
+| 当前 HEAD | **`6146e14`**（2.9.3 候选；地图模式/配额修复，2026-11-22） |
 | 当前开发批次 | **B1 → B4 已提交**；B4 进行中（C01 采集器、F01/F02 测试、N05–N08、P04/P05、M02 证据、M03/S01、L02/L03/F09/F11/F07/F03/N04/F08、Q24–Q28、Q21，见 `POST_2.9.2_IMPLEMENTATION_STATUS.md`） |
 | 2.9.2 代码状态 | **已提交**；工作区干净 |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写）；**2.10.0 不再作为后续版本号** |
@@ -36,7 +36,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | `dist` APK | `dist/Velora-preview-debug.apk`，2.9.2/34（2026-11-18 10:49）；**不含 B1–B3**，仅代表 2.9.2 基线 |
 | 当前可安装包 | `app/build/outputs/apk/debug/app-debug.apk`（2026-11-20 13:25，2.9.3 候选，含 B1–B4）；`dist/` 仍是 2.9.2，验收后再替换 |
 | 当前单测 | **151 / 0 失败 / 2 live skipped**；instrumentation 4/4；M01/M03/F08 室内已验证；`lintDebug` 0 errors |
-| 待道路验收 | `MAP_RESTORE_ACCEPTANCE.md`（MAP-01–06：白底 2D、叠加清理、小地图同步、候选路线、立即重进、连续循环） |
+| 待道路验收 | `MAP_RESTORE_ACCEPTANCE.md`（MAP-01/03/06：底图 POI/手势、小地图同步、连续循环；MAP-02/05 已验证，MAP-04 因 SDK 9.0.2 关闭） |
 
 > 读文档时先记住：**2.9.2 已提交为 `main` 基线（tag `v2.9.2`）。** 任何“已提交/已合并”的说法以 git tag/commit 为准。
 

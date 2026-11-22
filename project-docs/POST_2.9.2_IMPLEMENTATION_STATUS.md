@@ -628,34 +628,42 @@
 
 > 独立验收清单：`MAP_RESTORE_ACCEPTANCE.md`。不是新 VA，不改 59 条计数；用于补上 2.9.3 道路验收中缺失的一组真实导航退出/重进场景。
 
-### 16.1 代码检查与加固（`93ce6f2`、`32ac15f`）
+### 16.1 代码检查与加固（`93ce6f2`、`32ac15f`、`6146e14`）
 
 - **已有机制**：`stop()` 重置 `_state=NavUiState()`；`restoreCruiseScene()` 在 pre/post/verify 三次关闭车标、route layer、终点节点，恢复 `setMap2DLook(true)`、`STYLE_MAP_DAY`。
 - **AAR 证据（`javap carnavi-9.0.2`）**：
   - `IBNMapManager.clearRouteLayer()` 是公开路线清理入口，实现调用 `BNRouteGuider.removeRoute(0)` + `showCarResultLayer(false)`；
   - `BNMapController.clearLayer(int)` / `showTrafficMap(boolean)` / `setMapPoiScene(boolean)` / `showLayer(int,boolean)` 可清理 POPUP/ROUTE_SPEC/UGC 层并恢复 POI/交通；
-  - `BNRouteGuider.setIsOnlyDisplayMainRoute(boolean)` 返回 boolean，`mGuidanceControl==null` 时返回 false；当前日志 `result=null` 是 `getInstance()`/调用异常，不是 false。
+  - `BNRouteGuider.setIsOnlyDisplayMainRoute(boolean)` 在 Java 层存在，但 `carnavi:9.0.2` 的 .so 未实现对应 JNI；真机抛 `UnsatisfiedLinkError`，因此 MAP-04 关闭。
 - **本轮补的缺口**：
   1. `restoreCruiseScene` 增加 `clearRouteLayer()`、逐层 `clearLayer(11/13/17/31/32/6016)`、`showTrafficMap(false)`、`setMapPoiScene(true)`、`showLayer(POI/POI_BKG/BASE_POI,true)`；`MapScreen` reset 再 `showMapPoi(true)`/`traffic=false`。
   2. `stop()` 清空 `routePaths/_routeTabs/_selectedRouteIndex`。
   3. `MapScreen` reset effect 增加 `navActive` 守卫，避免旧 reset 覆盖新导航。
-  4. `applyNaviDisplaySettings` 记录 `getInstance`/方法异常，定位 onlyMain 始终 null 的原因；**尚未解决**。
+  4. **MAP-04 关闭**：真机捕获 `UnsatisfiedLinkError`，确认 `carnavi:9.0.2` 未实现 `JNIGuidanceInterface.setIsOnlyDisplayMainRoute(long, boolean)`；已移除无效调用，不再每次启停抛异常。
+  5. **底图/手势**：新增 `IBNMapManager.setNaviMapMode(NORMAL)`、`NavMapManager.handleMapThemeAndScene(1)`、`resetMapOverlays()`；`MapScreen` 重置 `showMapPoi(true)`/traffic false。待真机确认 POI 和单指拖动恢复。
 - **明确不混用**：M03 只覆盖搜索预览返回；N06/N07 是回调线程/宿主 detach；都不能替代本组视觉验收。
 
 ### 16.2 当前状态
 
 | 项 | 状态 | 证据/缺口 |
 |---|---|---|
-| MAP-01 白底 2D | 代码已补真实清理，待真机 | 退出日志将新增 `routeClear/popup/trafficOff/poi/poiLayers`；需截图确认 POI 回来、绿色边线消失 |
-| MAP-02 叠加清理 | 代码已补，待真机 | `clearRouteLayer` + POPUP/ROUTE_SPEC/UGC 清理 + state 重置；原生气泡是否消失需截图 |
+| MAP-01 底图/POI/手势 | 代码已补真实场景复位，待真机 | 新增 `setNaviMapMode(NORMAL)`、`handleMapThemeAndScene(1)`、`resetMapOverlays()`；日志将显示 `mapModeNormal/themeScene/overlays`；需截图确认 POI 回来、可单指拖动 |
+| MAP-02 叠加清理 | **已验证** | 2026-11-22 真机：`routeClear=true popup=[true×6] trafficOff=true`，绿边/路线/“大路多/走文宗路”气泡消失 |
 | MAP-03 主页/小地图同步 | 架构上共用同一个 TextureMapView | 需视觉确认 |
-| MAP-04 候选路线 | **未解决/待日志** | 三次 onlyMain 仍 `result=null`；已加异常日志，需下一次真机定位；不加延迟堆补丁 |
-| MAP-05 立即重进 | 已修，待真机 | reset 守卫 `[MAP] reset skipped: nav active`；需 2 秒内重进 |
+| MAP-04 候选路线 | **已关闭：SDK 二进制不支持** | `UnsatisfiedLinkError: JNIGuidanceInterface.setIsOnlyDisplayMainRoute(long, boolean)`；`carnavi:9.0.2` 的 .so 未实现该 JNI。已移除调用，接受现状 |
+| MAP-05 立即重进 | **已验证** | 2026-11-22 真机确认退出后立刻二次导航正常 |
 | MAP-06 连续 3 次 | 部分证据 | 2 次会话 map create/destroy 1:1；需 3 次循环 |
 
-### 16.3 验收要求
+### 16.3 底图/手势剩余问题（2026-11-22）
 
-- 按 `MAP_RESTORE_ACCEPTANCE.md` 执行 MAP-01–06，逐项截图并记录时间。
+- 现象：退出后绿边/气泡已消失，但仍无 POI，且单指拖动被底层引擎忽略；`scrollWas=true` 但无相机移动。
+- AAR 证据：`IBNMapManager.setNaviMapMode(MapTypeEnum)` 的 `NORMAL` 值为 1，内部转 `NavMapManager.setNaviMapMode(1)`；`NavMapManager.getNaviMapMode(1)==1`（normal），并公开 `handleMapThemeAndScene(int)`、`resetMapOverlays()`。`BNMapController.setNaviMapMode(int)` 是底层 native `setNaviMapMode`。
+- 已按此复位 `NORMAL` 模式、页面场景/黑层和导航中隐藏的 overlays；不是延迟重试，也不是重建 TextureMapView。
+- 未证明：`setNaviMapMode(NORMAL)` 是否同时解除单指手势锁；需真机看退出后 `[SCENE] ... mapModeNormal=true themeScene=true overlays=true` 并实际拖动。
+
+### 16.4 验收要求
+
+- 按 `MAP_RESTORE_ACCEPTANCE.md` 执行 MAP-01–03、MAP-05、MAP-06（MAP-04 已关闭），逐项截图并记录时间。
 - 未通过/未执行项保持“代码已修改，等待验证”，不得用 M03/N06/N07 代替。
 - 通过后再更新 §16.2 与 59 条中相关的 N03/N04/M01/M03/O01/O02 状态。
 
