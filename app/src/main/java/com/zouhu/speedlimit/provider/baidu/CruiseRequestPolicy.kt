@@ -21,7 +21,7 @@ import kotlin.math.sqrt
  *  - stationary without a valid result: retry at most every 30 s;
  *  - HTTP status 302 (daily quota): block this process for 15 minutes.
  */
-class CruiseRequestPolicy(
+internal class CruiseRequestPolicy(
     private val movingSpeedKmh: Double = 5.0,
     private val movingIntervalMs: Long = 30_000L,
     private val stationaryIntervalMs: Long = 30_000L,

@@ -34,10 +34,10 @@ class BaiduCruiseProvider(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val pollIntervalMs: Long = 5_000L,
-    private val requestPolicy: CruiseRequestPolicy = CruiseRequestPolicy(),
     /** VA-C01 capture; null in production defaults and in most tests. */
     private val trace: CruiseTraceSink? = null,
 ) : SpeedLimitProvider {
+    private val requestPolicy = CruiseRequestPolicy()
     private val _roadData = MutableStateFlow(RoadData())
     private val _status = MutableStateFlow(ConnectionStatus.OFFLINE)
     override val connectionStatus: StateFlow<ConnectionStatus> = _status
