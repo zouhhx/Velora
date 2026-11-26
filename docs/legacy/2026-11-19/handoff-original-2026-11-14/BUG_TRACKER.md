@@ -7,7 +7,7 @@
 - ⛔ = 阻塞于外部（百度权限/服务端）
 - ℹ️ = 非 bug（原有行为/已解释）
 
-证据列：msg# = transcript 人类消息序号（见 D:\1\_audit_user_messages.txt）；commit = git hash。
+证据列：msg# = transcript 人类消息序号（见 <workspace>\_audit_user_messages.txt）；commit = git hash。
 
 ## A. 早期 SpeedMeter（加速/零百，Velora 之前，独立项目）
 | # | 问题 | 状态 | 证据/说明 |

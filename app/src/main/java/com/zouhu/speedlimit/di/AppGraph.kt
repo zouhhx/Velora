@@ -5,6 +5,7 @@ import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.location.LocationRepository
 import com.zouhu.speedlimit.data.log.CameraTrace
 import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
+import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.data.settings.SettingsRepository
 import com.zouhu.speedlimit.provider.NoOpProvider
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
@@ -43,6 +44,8 @@ object AppGraph {
         // first cruise request and survives provider switches.
         CameraTrace.init(context.applicationContext)
         scope.launch {
+            // Migrate the old plaintext no-backup AK before the settings flow starts.
+            settingsRepository(context).migrateLegacySecrets()
             // Direct-only by product decision: no gateway/remote provider path.
             settingsRepository(context).settings
                 .map { it.directAk }
@@ -97,6 +100,9 @@ object AppGraph {
         // an AK switch does not leak the previous provider pair (VA-P04).
         old.close()
         providerFlow.value = next
+        // Reset after the old provider's stop callbacks, otherwise a stale
+        // "IDLE" can overwrite the new "CONNECTING"/"UNCONFIGURED" state.
+        ServiceStatusStore.reset(configured = next !is NoOpProvider)
         if (active) startProvider()
     }
 

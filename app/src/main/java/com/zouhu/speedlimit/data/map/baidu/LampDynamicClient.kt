@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.data.map.baidu
 
 import android.util.Log
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.domain.model.DirectionalTrafficLight
 import com.zouhu.speedlimit.domain.model.TrafficLightFlow
 import com.zouhu.speedlimit.domain.model.TrafficLightPhase
@@ -124,7 +125,12 @@ class LampDynamicClient(
                 timestampMs = dynamic.timestampMs,
                 linkId = lamp.linkId,
             )
-        }.onFailure { Log.w(TAG, "lamp query failed: ${it.javaClass.simpleName}: ${it.message}") }
+        }.onFailure {
+            Log.w(
+                TAG,
+                "lamp query failed: ${it.javaClass.simpleName}: ${SecretRedaction.redact(it.message)}",
+            )
+        }
             .getOrNull()
     }
 

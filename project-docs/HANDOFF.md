@@ -5,6 +5,8 @@
 > 产物：`dist/Velora-preview-debug.apk`；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`。
 > 自动化：JVM **166 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**；instrumentation 4/4（SM-S9210）。
 > `dist/` 仍按 `.gitignore` 不纳入 Git；只在本机保留最终 APK。
+>
+> **2026-11-26 工作区注记**：基于 v2.9.4 完成开源脱敏、双 AK 加密配置与高级服务过期降级；这些改动尚未提交，Git 历史清理待确认。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 未修改。
 
 ---
 

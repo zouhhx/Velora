@@ -76,7 +76,7 @@ NavActivity（新建，全屏只有 SDK 的 guide view）
 |---|---|
 | 代码 | 三个实验文件已按备份还原（`ADD_MAP=false`、无 `zIndex`、版本 2.9.2/34） |
 | 构建产物 | `dist/Velora-2.9.2-restored.zip`，APK MD5 `7ff14ca1…` **与备份完全一致** |
-| 备份 | `D:\1\backups\Velora-2.9.2-20261118-0925\`（源码 zip / SHA256 / APK / RESTORE.md） |
+| 备份 | `<workspace>\backups\Velora-2.9.2-20261118-0925\`（源码 zip / SHA256 / APK / RESTORE.md） |
 | 2.9.3 实验包 | 作废，仅留档，不要安装 |
 
 ## 6. 一句话

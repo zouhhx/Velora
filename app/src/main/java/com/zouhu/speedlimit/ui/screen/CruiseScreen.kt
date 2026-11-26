@@ -64,7 +64,9 @@ import com.zouhu.speedlimit.ui.component.SpeedGauge
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.nav.SimNavSource
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.data.tts.TtsPlayer
+import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.nav.NavHud
@@ -102,7 +104,10 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     // Voice lives at the screen's app scope, but its trigger is inside BaiduNavSource:
     // nav callbacks keep arriving while the Activity is stopped or the screen is locked.
     val appContext = LocalContext.current.applicationContext
-    val tts = remember { TtsPlayer(appContext) }
+    val settingsRepo = remember(appContext) { AppGraph.settingsRepository(appContext) }
+    val tts = remember(appContext) {
+        TtsPlayer(appContext) { settingsRepo.currentMimoKey() }
+    }
     LaunchedEffect(navSource) {
         navSource.attachVoice(tts) { viewModel.state.value.ttsEnabled }
     }
@@ -438,13 +443,13 @@ private fun MapLayerHost(
 ) {
     val initialTarget = remember(viewModel) {
         val s = viewModel.state.value
-        MapTarget(s.directAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
+        MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
     }
     var target by remember(viewModel) { mutableStateOf(initialTarget) }
     LaunchedEffect(viewModel) {
         while (true) {
             val s = viewModel.state.value
-            target = MapTarget(s.directAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
+            target = MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
             delay(500)
         }
     }
@@ -479,9 +484,17 @@ private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
                     thresholdPct = it.thresholdPct,
                     soundEnabled = it.soundEnabled,
                     keepScreenOn = it.keepScreenOn,
-                    directAk = it.directAk,
                     ttsEnabled = it.ttsEnabled,
                     dayNightMode = it.dayNightMode,
+                    serverAkMasked = SecretRedaction.mask(it.directAk),
+                    serverAkConfigured = it.directAk.isNotBlank(),
+                    serverSkMasked = SecretRedaction.mask(it.serverSk),
+                    serverSkConfigured = it.serverSk.isNotBlank(),
+                    mimoMasked = SecretRedaction.mask(it.mimoKey),
+                    mimoConfigured = it.mimoKey.isNotBlank(),
+                    mapAkMasked = SecretRedaction.mask(it.mapAk),
+                    mapAkConfigured = it.mapAk.isNotBlank(),
+                    serviceStatus = it.serviceStatus,
                 )
             }
             .distinctUntilChanged()
@@ -494,7 +507,14 @@ private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
         onTts = viewModel::setTtsEnabled,
         onKeepScreenOn = viewModel::setKeepScreenOn,
         onDayNight = viewModel::setDayNightMode,
-        onResetDirectAk = viewModel::resetDirectAk,
+        onSaveServerAk = viewModel::setDirectAk,
+        onSaveServerSk = viewModel::setServerSk,
+        onSaveMimoKey = viewModel::setMimoKey,
+        onSaveMapAk = viewModel::setMapAk,
+        onResetServerAk = viewModel::resetDirectAk,
+        onResetServerSk = viewModel::resetServerSk,
+        onResetMimoKey = viewModel::resetMimoKey,
+        onResetMapAk = viewModel::resetMapAk,
         onClose = onClose,
     )
 }

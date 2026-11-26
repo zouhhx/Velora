@@ -1,7 +1,7 @@
 # HANDOVER.md — 前端 UI 重建与性能优化 · 正式交接记录
 
 - 项目：SpeedLimitMeter（品牌 Velora），包名 `com.zouhu.speedlimit`
-- 项目根：`D:\1\SpeedLimitMeter`
+- 项目根：`<workspace>`
 - 本轮范围：**仅前端主页 UI 重建 + 过渡性能优化**。`backend/`、定位/前台服务/权限/Provider 逻辑**一律未改动**。
 - 交接方向：本轮前端工作结束，交还给原开发 Agent 继续后端与新功能迭代。
 - 文档日期：2026-11-12
@@ -77,7 +77,7 @@ Color.kt/SpeedGauge.kt/各测试 等）属**先前开发者**，本轮**只读�
   边缘 alpha≈0；焦点与地图内部 alpha=255 保持清晰。旧对角方案右下 `[233,233,238]`≠背景（即原硬边）。
 - 真机（用户反馈）：主页融入已认可；120fps 稳态达成（首帧预热掉帧已接受）。**1/4 分辨率模糊修复后的帧率待真机复测。**
 - 环境矩阵（`app/build.gradle`）：compileSdk 34 / minSdk 26 / targetSdk 34 / Compose BOM 2024.06.00。
-  JDK17 `D:\1\.tools\jdk17\...`；SDK `C:\Users\USER\AppData\Local\Android\Sdk`。
+  JDK17 `<workspace>\.tools\jdk17\...`；SDK `<home>\AppData\Local\Android\Sdk`。
 
 ---
 
@@ -135,5 +135,5 @@ Color.kt/SpeedGauge.kt/各测试 等）属**先前开发者**，本轮**只读�
 - 建议先 git 基线化（§7.1），便于后续 diff 与回滚保护。
 
 **交接方式（给用户）**
-- 将项目根 `D:\1\SpeedLimitMeter` 连同本 `HANDOVER.md` 交给原开发 Agent；便携基线可用 `dist/Velora-frontend-fix.zip`（APK+4 源文件，无密钥）。
+- 将项目根 `<workspace>` 连同本 `HANDOVER.md` 交给原开发 Agent；便携基线可用 `dist/Velora-frontend-fix.zip`（APK+4 源文件，无密钥）。
 - 让接手者先读 §5（架构/invariant）、§7（已知问题）、§8（约束），再动后端。

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import java.io.File
 
 // Remove the old vendor credential before exposing any settings to consumers.
@@ -36,7 +37,14 @@ data class AppSettings(
     val providerMode: String = "direct",
     val gatewayUrl: String = "",
     val gatewayToken: String = "",
+    /** Baidu server AK: Horizon WebSocket, HTTP cruise and lamp. */
     val directAk: String = "",
+    /** Optional server SK; current Baidu endpoints authenticate with AK only. */
+    val serverSk: String = "",
+    /** MiMo TTS bearer key. */
+    val mimoKey: String = "",
+    /** Android map/navi/search AK. Applied on the next app start. */
+    val mapAk: String = "",
     val debugLog: Boolean = false,
     /**
      * Navigation map day/night: "day" | "night" | "system".
@@ -54,10 +62,12 @@ class SettingsRepository(context: Context) {
     private val ds = PreferenceDataStoreFactory.create(migrations = listOf(GatewaySettingsMigration())) {
         context.preferencesDataStoreFile("slm_settings")
     }
-    // noBackupFilesDir is excluded from both cloud backup and device-to-device transfer.
+    // Legacy no-backup DataStore. It is only a one-time migration source now;
+    // new secrets live in SecretStore (EncryptedSharedPreferences).
     private val auth = PreferenceDataStoreFactory.create {
         File(context.noBackupFilesDir, "gateway_auth.preferences_pb")
     }
+    private val secrets = SecretStore.get(context)
 
     private object Keys {
         val THRESHOLD = intPreferencesKey("threshold")
@@ -67,12 +77,13 @@ class SettingsRepository(context: Context) {
         val MODE = stringPreferencesKey("mode")
         val URL = stringPreferencesKey("gateway_url")
         val TOKEN = stringPreferencesKey("gateway_token")
-        val DIRECT_AK = stringPreferencesKey("direct_ak")
+        val LEGACY_DIRECT_AK = stringPreferencesKey("direct_ak")
         val LOG = booleanPreferencesKey("log")
         val DAY_NIGHT = stringPreferencesKey("map_day_night")
     }
 
-    val settings: Flow<AppSettings> = combine(ds.data, auth.data) { p, credentials ->
+    val settings: Flow<AppSettings> = combine(ds.data, auth.data, secrets.state) { p, credentials, secret ->
+        val legacyAk = credentials[Keys.LEGACY_DIRECT_AK]
         AppSettings(
             thresholdPct = p[Keys.THRESHOLD] ?: 10,
             keepScreenOn = p[Keys.KEEP_ON] ?: true,
@@ -81,12 +92,14 @@ class SettingsRepository(context: Context) {
             providerMode = if (p[Keys.MODE] == "remote") "remote" else "direct",
             gatewayUrl = p[Keys.URL] ?: "",
             gatewayToken = credentials[Keys.TOKEN] ?: "",
-            // Cruise/horizon AK is user-supplied and stored in no-backup storage.
-            // Never substitute the map-only AK here: Baidu grants horizon/cruise
-            // services to a separate AK, so doing that silently disables limits.
-            // 超视距/巡航/红绿灯 AK (horizon), distinct from map/navi AK. Defaults to
-            // the local build horizon key; overridable in settings. Not for redistribution.
-            directAk = credentials[Keys.DIRECT_AK] ?: com.zouhu.speedlimit.BuildConfig.HORIZON_AK,
+            // A saved encrypted value wins; otherwise keep an old install's AK for
+            // migration, then fall back to the build-time default.
+            directAk = secret.serverAk.ifBlank {
+                legacyAk ?: com.zouhu.speedlimit.BuildConfig.HORIZON_AK
+            },
+            serverSk = secret.serverSk.ifBlank { com.zouhu.speedlimit.BuildConfig.HORIZON_SK },
+            mimoKey = secret.mimoKey.ifBlank { com.zouhu.speedlimit.BuildConfig.MIMO_API_KEY },
+            mapAk = secret.mapAk.ifBlank { com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK },
             debugLog = p[Keys.LOG] ?: false,
             dayNightMode = p[Keys.DAY_NIGHT]?.takeIf { it in DAY_NIGHT_MODES } ?: "day",
         )
@@ -102,10 +115,70 @@ class SettingsRepository(context: Context) {
     }
     suspend fun setGatewayUrl(v: String) { ds.edit { it[Keys.URL] = v } }
     suspend fun setGatewayToken(v: String) { auth.edit { it[Keys.TOKEN] = v } }
-    suspend fun setDirectAk(v: String) { auth.edit { it[Keys.DIRECT_AK] = v } }
 
-    /** Q-25: drop the saved AK so the build's HORIZON_AK becomes effective again. */
-    suspend fun resetDirectAk() { auth.edit { it.remove(Keys.DIRECT_AK) } }
+    suspend fun setDirectAk(v: String) {
+        secrets.update { it.copy(serverAk = v.trim()) }
+        auth.edit { it.remove(Keys.LEGACY_DIRECT_AK) }
+    }
+
+    suspend fun setServerSk(v: String) {
+        secrets.update { it.copy(serverSk = v.trim()) }
+    }
+
+    suspend fun setMimoKey(v: String) {
+        secrets.update { it.copy(mimoKey = v.trim()) }
+    }
+
+    suspend fun setMapAk(v: String) {
+        secrets.update { it.copy(mapAk = v.trim()) }
+    }
+
+    /** Q-25: drop the saved server AK so the build's HORIZON_AK becomes effective. */
+    suspend fun resetDirectAk() {
+        secrets.update { it.copy(serverAk = "") }
+        auth.edit { it.remove(Keys.LEGACY_DIRECT_AK) }
+    }
+
+    suspend fun resetServerSk() {
+        secrets.update { it.copy(serverSk = "") }
+    }
+
+    suspend fun resetMimoKey() {
+        secrets.update { it.copy(mimoKey = "") }
+    }
+
+    suspend fun resetMapAk() {
+        secrets.update { it.copy(mapAk = "") }
+    }
+
+    /**
+     * One-time migration from the old plaintext no-backup DataStore. Called by
+     * AppGraph before it starts collecting settings; the flow keeps a fallback so
+     * existing installs are not briefly left without a key.
+     */
+    suspend fun migrateLegacySecrets() {
+        runCatching {
+            val legacy = auth.data.first()
+            val oldAk = legacy[Keys.LEGACY_DIRECT_AK]
+            if (!oldAk.isNullOrBlank() && secrets.current().serverAk.isBlank()) {
+                secrets.update { it.copy(serverAk = oldAk) }
+            }
+            auth.edit {
+                it.remove(Keys.LEGACY_DIRECT_AK)
+                it.remove(Keys.TOKEN)
+            }
+        }
+    }
+
+    /** Synchronous reads for SDK initialization and TTS, never logged. */
+    fun currentMimoKey(): String = secrets.current().mimoKey.ifBlank {
+        com.zouhu.speedlimit.BuildConfig.MIMO_API_KEY
+    }
+
+    fun currentMapAk(): String = secrets.current().mapAk.ifBlank {
+        com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK
+    }
+
     suspend fun setDebugLog(v: Boolean) { ds.edit { it[Keys.LOG] = v } }
     suspend fun setDayNightMode(v: String) {
         require(v in DAY_NIGHT_MODES)

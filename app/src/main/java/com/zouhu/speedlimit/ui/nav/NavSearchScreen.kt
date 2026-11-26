@@ -406,7 +406,7 @@ fun NavSearchScreen(
         } else {
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(18.dp))) {
                 MapLayer(
-                    ak = cruise.directAk,
+                    ak = cruise.mapAk,
                     latitude = cruise.latitude,
                     longitude = cruise.longitude,
                     hasPosition = cruise.hasPosition,

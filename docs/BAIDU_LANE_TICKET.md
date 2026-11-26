@@ -1,13 +1,15 @@
 # 百度工单：超视距车信 lane_arrow 开通
 
 > 用途：复制下面正文到百度地图开放平台工单。按用户偏好：精简、陈述口吻，不问文档已写明的字段。
+>
+> 说明：这是历史工单模板，AK 已脱敏；当前服务权限以百度控制台为准。
 
 ---
 
 应用名称：Velora
 应用类型：Android App（个人开发者，自用非商用）
 服务端 AK：YOUR_SERVER_AK（已开通超视距巡航、红绿灯服务）
-地图/导航 AK：YOUR_MAP_AK（Android 应用，包名 com.zouhu.speedlimit）
+地图/导航 AK：YOUR_ANDROID_APP_AK（Android 应用，包名 com.zouhu.speedlimit）
 
 使用场景：Android 自由巡航（无路线规划），通过超视距 WebSocket 获取前方道路数据。
 

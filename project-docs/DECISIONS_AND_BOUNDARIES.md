@@ -106,9 +106,9 @@
 
 ### 2.10 旧 `directAk` 迁移（Q-25，2026-11-20 确认）
 
-- **保留用户已保存的巡航 AK**，不因升级自动清空。
-- 在设置 → 关于 提供“重置巡航 AK 为内置”入口，带确认对话框；执行后删除 noBackup 中的 `direct_ak`，回退到 `BuildConfig.HORIZON_AK`。
-- 该入口只影响巡航/超视距 AK，不改地图 AK、包名或签名。
+- **保留用户已保存的巡航 AK**，不因升级自动清空；旧 noBackup `direct_ak` 在启动时一次性迁移到 `EncryptedSharedPreferences`，随后删除旧明文键。
+- 在设置 → 数据服务 提供“恢复内置服务端 AK”入口，带确认对话框；执行后删除本机加密值，回退到 `BuildConfig.HORIZON_AK`（若构建也未配置则为空，不发起请求）。
+- 该入口只影响服务端/超视距 AK，不改 Android 应用端 AK、MiMo Key、包名或签名；地图 AK 与 TTS Key 各有独立入口。
 
 ### 2.11 退役网关清理（Q-26，2026-11-20 确认）
 
@@ -146,6 +146,14 @@
 - **2.10.0 跳过**：后续版本不得使用 2.10.0。
 - `dist/Velora-preview-debug.apk` 已是 2.9.4/36 封版；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`。
 - 开发暂告一段落；未验证项不得写成已解决，后续只在实车道路数据齐备后重启道路项。
+
+### 2.16 开源凭据与高级服务降级（2026-11-26）
+
+- 仓库和 Git 历史不得包含真实 AK/SK、MiMo Key、签名密码或个人路径；`local.properties`、`*.jks`、`*.keystore`、`dist/*.apk`、日志/JSONL 均 gitignored。
+- 两套 AK 严格分离：Android 应用端 AK（地图/导航/搜索，绑定包名 + SHA1）与服务端 AK（超视距/HTTP/lamp，高级服务需百度工单）。不得互相替代。
+- 运行时凭据存入 `EncryptedSharedPreferences`；设置页只脱敏显示，日志统一经 `SecretRedaction`，不得新写明文。
+- 服务端 AK 为空时不创建 Horizon/HTTP/lamp 请求；鉴权失败/到期进入长退避并在设置页温和提示，不伪造限速、电子眼或红绿灯数据。
+- Git 历史清理必须另行确认；当前只做工作区脱敏，不重写历史、不 force-push。
 
 ## 3. 导航显示开关（当前代码事实）
 
@@ -247,7 +255,7 @@
 ### 9.7 文档边界
 
 - 以上是**产品状态/决策记录**，不代表代码已改。
-- 2.9.2 已提交为 `main` 基线（`bbdc2a6` / tag `v2.9.2`）；旧文档归档到 `docs/legacy/2026-11-19/`；2.10.0 实验源码归档到 `D:/1/archive/Velora-2.10.0-navactivity/`（实验性、已弃用，不用于开发）；零百加速旧项目归档到 `D:/1/archive/SpeedMeter-accel-zero100/`（已过期、目前不需要）。
+- 2.9.2 已提交为 `main` 基线（`bbdc2a6` / tag `v2.9.2`）；旧文档归档到 `docs/legacy/2026-11-19/`；2.10.0 实验源码归档到 `<workspace>/archive/Velora-2.10.0-navactivity/`（实验性、已弃用，不用于开发）；零百加速旧项目归档到 `<workspace>/archive/SpeedMeter-accel-zero100/`（已过期、目前不需要）。
 
 ## 10. 16 KB 页大小兼容（2026-11-21）
 

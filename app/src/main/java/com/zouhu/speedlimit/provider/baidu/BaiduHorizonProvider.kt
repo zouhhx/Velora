@@ -15,6 +15,12 @@ import com.zouhu.speedlimit.data.map.baidu.HorizonProtocol
 import com.zouhu.speedlimit.data.map.baidu.HorizonTrafficLight
 import com.zouhu.speedlimit.data.map.baidu.HorizonTrafficLightStatus
 import com.zouhu.speedlimit.data.map.baidu.LampDynamicClient
+import com.zouhu.speedlimit.data.service.ServiceFailureKind
+import com.zouhu.speedlimit.data.service.ServiceFailurePolicy
+import com.zouhu.speedlimit.data.service.ServiceHealth
+import com.zouhu.speedlimit.data.service.ServiceStatusSink
+import com.zouhu.speedlimit.data.service.ServiceStatusStore
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
@@ -43,6 +49,8 @@ class BaiduHorizonProvider(
     private val ak: String,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val statusSink: ServiceStatusSink = ServiceStatusStore,
+    private val authPauseMs: Long = ServiceFailurePolicy.AUTH_PAUSE_MS,
 ) : SpeedLimitProvider {
     private val road = MutableStateFlow(RoadData())
     private val status = MutableStateFlow(ConnectionStatus.OFFLINE)
@@ -77,6 +85,10 @@ class BaiduHorizonProvider(
     private var lampLight: TrafficLightInfo? = null
     private var lampJob: kotlinx.coroutines.Job? = null
     private val lampClient by lazy { LampDynamicClient(ak) }
+    private var authPausedUntil = 0L
+    private var authFailureLogged = false
+    private var lampPausedUntil = 0L
+    private var lampFailureLogged = false
 
     override fun connect() = synchronized(lock) {
         connected = true
@@ -84,12 +96,25 @@ class BaiduHorizonProvider(
     }
 
     override fun startCruise() {
+        if (ak.isBlank()) {
+            statusSink.update {
+                it.copy(horizon = ServiceHealth.UNCONFIGURED, lamp = ServiceHealth.UNCONFIGURED)
+            }
+            return
+        }
         synchronized(lock) {
-            if (running || !connected || ak.isBlank()) return
+            if (running || !connected) return
             running = true
             authenticated = false
+            authPausedUntil = 0L
+            authFailureLogged = false
+            lampPausedUntil = 0L
+            lampFailureLogged = false
             resetSnapshotLocked()
             status.value = ConnectionStatus.CONNECTING
+            statusSink.update {
+                it.copy(horizon = ServiceHealth.CONNECTING, lamp = ServiceHealth.CONNECTING)
+            }
             openSocketLocked()
         }
         if (locJob?.isActive != true) {
@@ -113,7 +138,7 @@ class BaiduHorizonProvider(
                 var lastInterval = -1L
                 while (isActive) {
                     pollLamp()
-                    val interval = lampPollIntervalMs()
+                    val interval = lampDelayMs()
                     if (interval != lastInterval) {
                         lastInterval = interval
                         Log.i(TAG, "lamp poll interval=${interval}ms near=${hasNearbyLight()}")
@@ -136,7 +161,15 @@ class BaiduHorizonProvider(
 
     private fun lampPollIntervalMs(): Long = if (hasNearbyLight()) 1_000L else 10_000L
 
+    /** While an auth/quota pause is active, sleep instead of polling every 10 s. */
+    private fun lampDelayMs(): Long {
+        val remaining = (lampPausedUntil - clock()).coerceAtLeast(0L)
+        return if (remaining > 0L) remaining else lampPollIntervalMs()
+    }
+
     private suspend fun pollLamp() {
+        val now = clock()
+        if (now < lampPausedUntil) return
         val gps = latest
         if (gps == null || !usable(gps)) {
             synchronized(lock) {
@@ -150,15 +183,14 @@ class BaiduHorizonProvider(
             lng = gps.longitude,
             bearingDeg = gps.bearingDeg,
             speedKmh = gps.speedKmh,
-            nowMs = System.currentTimeMillis(),
+            nowMs = now,
         )
-        if (lampClient.lastStaticStatus != 0 || lampClient.lastDynamicStatus != 0) {
-            android.util.Log.i(
-                TAG,
-                "lamp static=${lampClient.lastStaticStatus} dynamic=${lampClient.lastDynamicStatus} " +
-                    "msg=${lampClient.lastMessage}",
-            )
-        }
+        val staticStatus = lampClient.lastStaticStatus
+        val dynamicStatus = lampClient.lastDynamicStatus
+        val failure = listOf(
+            ServiceFailurePolicy.classify(staticStatus, lampClient.lastMessage),
+            ServiceFailurePolicy.classify(dynamicStatus, lampClient.lastMessage),
+        ).maxByOrNull { failurePriority(it) } ?: ServiceFailureKind.NONE
         synchronized(lock) {
             lampLight = result?.let {
                 TrafficLightInfo(
@@ -172,6 +204,53 @@ class BaiduHorizonProvider(
             }
             rebuildLocked()
         }
+        when {
+            failure == ServiceFailureKind.AUTH || failure == ServiceFailureKind.QUOTA -> {
+                lampPausedUntil = now + when (failure) {
+                    ServiceFailureKind.AUTH -> authPauseMs
+                    else -> ServiceFailurePolicy.QUOTA_PAUSE_MS
+                }
+                if (!lampFailureLogged) {
+                    lampFailureLogged = true
+                    val safe = SecretRedaction.redact(lampClient.lastMessage)
+                    Log.w(TAG, "lamp service $failure static=$staticStatus dynamic=$dynamicStatus msg=$safe")
+                }
+                statusSink.update {
+                    it.copy(
+                        lamp = if (failure == ServiceFailureKind.AUTH) {
+                            ServiceHealth.EXPIRED
+                        } else {
+                            ServiceHealth.QUOTA
+                        },
+                    )
+                }
+            }
+            result != null -> {
+                lampFailureLogged = false
+                statusSink.update { it.copy(lamp = ServiceHealth.ACTIVE) }
+            }
+            failure == ServiceFailureKind.NONE -> {
+                // A valid empty discovery response means the service is reachable;
+                // it just has no lamp for this location.
+                lampFailureLogged = false
+                statusSink.update { it.copy(lamp = ServiceHealth.ACTIVE) }
+            }
+            else -> {
+                if (!lampFailureLogged) {
+                    lampFailureLogged = true
+                    val safe = SecretRedaction.redact(lampClient.lastMessage)
+                    Log.w(TAG, "lamp service $failure static=$staticStatus dynamic=$dynamicStatus msg=$safe")
+                }
+                statusSink.update { it.copy(lamp = ServiceHealth.UNAVAILABLE) }
+            }
+        }
+    }
+
+    private fun failurePriority(kind: ServiceFailureKind): Int = when (kind) {
+        ServiceFailureKind.NONE -> 0
+        ServiceFailureKind.TRANSIENT -> 1
+        ServiceFailureKind.QUOTA -> 2
+        ServiceFailureKind.AUTH -> 3
     }
 
     override fun stopCruise() = synchronized(lock) {
@@ -191,9 +270,19 @@ class BaiduHorizonProvider(
         lampJob?.cancel()
         lampJob = null
         lampLight = null
+        authPausedUntil = 0L
+        authFailureLogged = false
+        lampPausedUntil = 0L
+        lampFailureLogged = false
         resetSnapshotLocked()
         road.value = RoadData()
         status.value = ConnectionStatus.OFFLINE
+        statusSink.update {
+            it.copy(
+                horizon = if (ak.isBlank()) ServiceHealth.UNCONFIGURED else ServiceHealth.IDLE,
+                lamp = if (ak.isBlank()) ServiceHealth.UNCONFIGURED else ServiceHealth.IDLE,
+            )
+        }
     }
 
     override fun disconnect() = stopCruise()
@@ -212,8 +301,10 @@ class BaiduHorizonProvider(
         )
 
     private fun openSocketLocked() {
+        if (clock() < authPausedUntil) return
         socket?.close()
         socketGeneration++
+        statusSink.update { it.copy(horizon = ServiceHealth.CONNECTING) }
         socket = BaiduHorizonClient(ak, entityId, SocketListener(socketGeneration), clock = clock)
             .also { it.open() }
     }
@@ -224,7 +315,9 @@ class BaiduHorizonProvider(
                 if (!running || generation != socketGeneration) return
                 authenticated = true
                 backoffMs = 2_000L
+                authFailureLogged = false
                 status.value = ConnectionStatus.CONNECTING
+                statusSink.update { it.copy(horizon = ServiceHealth.CONNECTING) }
                 resetSnapshotLocked()
                 Log.i(TAG, "horizon authenticated")
             }
@@ -244,31 +337,69 @@ class BaiduHorizonProvider(
 
         override fun onClosed(code: Int, reason: String) = synchronized(lock) {
             if (!running || generation != socketGeneration) return
-            Log.w(TAG, "horizon closed code=$code reason=$reason")
-            authenticated = false
-            socket = null
-            status.value = ConnectionStatus.OFFLINE
-            position = null
-            road.value = RoadData()
-            scheduleReconnectLocked()
+            handleFailureLocked(error = null, code = code, reason = reason)
         }
 
         override fun onFailure(error: Throwable) = synchronized(lock) {
             if (!running || generation != socketGeneration) return
-            Log.w(TAG, "horizon failure: ${error.message}")
-            authenticated = false
-            socket = null
-            status.value = ConnectionStatus.OFFLINE
-            position = null
-            road.value = RoadData()
-            scheduleReconnectLocked()
+            handleFailureLocked(error = error)
         }
     }
 
-    private fun scheduleReconnectLocked() {
+    private fun handleFailureLocked(
+        error: Throwable?,
+        code: Int? = null,
+        reason: String? = null,
+    ) {
+        authenticated = false
+        socket = null
+        status.value = ConnectionStatus.OFFLINE
+        position = null
+        road.value = RoadData()
+        val kind = error?.let { ServiceFailurePolicy.classify(it) }
+            ?: ServiceFailurePolicy.classify(null, reason).let {
+                if (it == ServiceFailureKind.NONE) ServiceFailureKind.TRANSIENT else it
+            }
+        val now = clock()
+        when {
+            kind == ServiceFailureKind.AUTH || kind == ServiceFailureKind.QUOTA -> {
+                val pause = if (kind == ServiceFailureKind.AUTH) {
+                    authPauseMs
+                } else {
+                    ServiceFailurePolicy.QUOTA_PAUSE_MS
+                }
+                authPausedUntil = now + pause
+                statusSink.update {
+                    it.copy(
+                        horizon = if (kind == ServiceFailureKind.AUTH) {
+                            ServiceHealth.EXPIRED
+                        } else {
+                            ServiceHealth.QUOTA
+                        },
+                    )
+                }
+                if (!authFailureLogged) {
+                    authFailureLogged = true
+                    val detail = SecretRedaction.redact(error?.message ?: reason)
+                    Log.w(TAG, "horizon service $kind code=$code msg=$detail")
+                }
+                scheduleReconnectLocked(pause)
+            }
+            else -> {
+                statusSink.update { it.copy(horizon = ServiceHealth.UNAVAILABLE) }
+                val detail = SecretRedaction.redact(error?.message ?: reason)
+                Log.w(TAG, "horizon closed code=$code reason=$detail")
+                scheduleReconnectLocked()
+            }
+        }
+    }
+
+    private fun scheduleReconnectLocked(waitMs: Long = -1L) {
         if (!running || reconnectJob?.isActive == true) return
-        val wait = backoffMs
-        backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+        val wait = if (waitMs >= 0L) waitMs else backoffMs
+        if (waitMs < 0L) {
+            backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+        }
         reconnectJob = scope.launch {
             delay(wait)
             synchronized(lock) {
@@ -286,6 +417,7 @@ class BaiduHorizonProvider(
         position = event.position
         positionAt = clock()
         status.value = ConnectionStatus.ONLINE
+        statusSink.update { it.copy(horizon = ServiceHealth.ACTIVE) }
         rebuildLocked()
     }
 

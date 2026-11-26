@@ -173,9 +173,9 @@ providerFlow.flatMapLatest { observeRoadData() }
 `SettingsRepository`：
 
 - DataStore `slm_settings`：threshold/sound/tts/keepScreenOn/dayNightMode/debugLog；
-- `gateway_auth.preferences_pb`（noBackup）：directAk/gatewayToken；迁移删除旧 `ak` 字段；
-- `directAk` 默认 `BuildConfig.HORIZON_AK`（从 gitignored `local.properties` 注入）；设置页已没有 AK 输入。
-- `TtsPlayer` 直连 `https://api.xiaomimimo.com/v1/chat/completions`，`BuildConfig.MIMO_API_KEY`；无网关。
+- `SecretStore`（EncryptedSharedPreferences）：服务端 AK/SK、MiMo Key、Android 应用端 AK；旧 `gateway_auth.preferences_pb`（noBackup）只在启动时迁移 `direct_ak` 后删除；
+- `directAk` 默认 `BuildConfig.HORIZON_AK`（从 gitignored `local.properties` 注入）；设置 → 数据服务可加密覆盖；地图 AK 独立走 `BuildConfig.BAIDU_MAP_AK`/Manifest 并由 `SDKInitializer.setApiKey` 注入。
+- `TtsPlayer` 直连 `https://api.xiaomimimo.com/v1/chat/completions`，Key 由 `SecretStore` 提供（回退 `BuildConfig.MIMO_API_KEY`）；空 Key 不请求；无网关。
 
 ### 3.8 诊断
 

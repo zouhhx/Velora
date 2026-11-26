@@ -2,7 +2,7 @@
 
 > 研究日期：2026-11-12  
 > 范围：只做技术研究与方案设计。本轮不修改源码、Gradle、依赖、SDK、UI，也不发起任何真实 AK 请求。  
-> 结论来源：百度地图开放平台官方文档、官方 Maven 产物 `BaiduMapSDK_Map-Navi:9.0.2` / `carnavi:9.0.2`（用 `javap` 核对类、方法、字段），以及当前 `D:\1\SpeedLimitMeter` 源码。
+> 结论来源：百度地图开放平台官方文档、官方 Maven 产物 `BaiduMapSDK_Map-Navi:9.0.2` / `carnavi:9.0.2`（用 `javap` 核对类、方法、字段），以及当前 `<workspace>` 源码。
 
 ---
 

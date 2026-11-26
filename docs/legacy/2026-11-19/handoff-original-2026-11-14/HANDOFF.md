@@ -1,6 +1,6 @@
 # HANDOFF.md — Velora (SpeedLimitMeter) 总交接报告
 
-> 生成方式：交接审计模式。证据来源 = ① 完整会话 transcript（145 条人类消息，`C:\Users\USER\.qoder\projects\D--1\db65aabf-….jsonl`，提取件 `D:\1\_audit_user_messages.txt`）；② git 历史（19 commits）；③ 项目 docs/；④ 用户/项目 memory；⑤ 当前代码实测。
+> 生成方式：交接审计模式。证据来源 = ① 完整会话 transcript（145 条人类消息，`<home>\.qoder\projects\D--1\db65aabf-….jsonl`，提取件 `<workspace>\_audit_user_messages.txt`）；② git 历史（19 commits）；③ 项目 docs/；④ 用户/项目 memory；⑤ 当前代码实测。
 > 原则：区分【用户明确要求】/【我的技术判断】/【未确认建议】；不臆补丢失信息；改过代码≠已验证。
 > 配套：BUG_TRACKER.md / PRODUCT_REQUIREMENTS.md / DECISIONS_AND_BOUNDARIES.md / DEVELOPMENT_HISTORY.md / OPEN_QUESTIONS.md。
 
@@ -10,28 +10,28 @@ Velora = 独立 Android GPS 限速巡航测速仪（Kotlin+Compose，包名 com.
 ## 1. 项目 identity 与工程基线
 
 ### 1.0 工作区地图（在哪开发・三个文件夹关系・必读）
-D:\1 下有三个易混文件夹，**只有一个是在研项目**：
+<workspace> 下有三个易混文件夹，**只有一个是在研项目**：
 | 文件夹 | 角色 | 是否在此开发 |
 |---|---|---|
-| `D:\1\SpeedLimitMeter` | **Velora 主仓库**(git, branch `main`, head 6c9b02b)。含 app(Android)+backend(Node)+docs+prototype+dist。**当前唯一开发位置** | ✅ 是 |
-| `D:\1\SpeedLimitMeter-navi` | 同一仓库的 **git worktree**(branch `feature/navi-phase0`, head 01a1bb6)，Phase0 探针沙箱。**已落后于 main，内容已全部并入 main，冗余** | ❌ 否（可删/勿在此开发） |
-| `D:\1\SpeedMeter` | **旧的独立项目**(加速/零百测速)，自有 git，与 Velora 无关、不复用代码 | ❌ 否（仅历史参考） |
+| `<workspace>` | **Velora 主仓库**(git, branch `main`, head 6c9b02b)。含 app(Android)+backend(Node)+docs+prototype+dist。**当前唯一开发位置** | ✅ 是 |
+| `<workspace>-navi` | 同一仓库的 **git worktree**(branch `feature/navi-phase0`, head 01a1bb6)，Phase0 探针沙箱。**已落后于 main，内容已全部并入 main，冗余** | ❌ 否（可删/勿在此开发） |
+| `<workspace>\SpeedMeter` | **旧的独立项目**(加速/零百测速)，自有 git，与 Velora 无关、不复用代码 | ❌ 否（仅历史参考） |
 
-- **一切开发/构建/测试都在 `D:\1\SpeedLimitMeter`(main)**。`build.ps1`/`test.ps1` 在此运行。
+- **一切开发/构建/测试都在 `<workspace>`(main)**。`build.ps1`/`test.ps1` 在此运行。
 - navi worktree 是历史 Phase0 沙箱，main 已 ff 合并其全部成果（含 probe/diag），**不要**再在 navi 里改代码；如需清理可 `git worktree remove`（先确认无未提交改动）。
 - SpeedMeter 仅早期历史（见 DEVELOPMENT_HISTORY 阶段0），勿混入 Velora。
 
 ### 1.1 工程基线
-- 路径 `D:\1\SpeedLimitMeter`；**git 仓库**，双 worktree：`main`(在研) + `feature/navi-phase0`(冗余沙箱)。main 已 ff 合并 Map-Navi 9.0.2。
-- 与 `D:\1\SpeedMeter`（加速/零百测速）**完全独立、不复用代码**。早期 SpeedMeter 的 UI/交接历史见 DEVELOPMENT_HISTORY。
+- 路径 `<workspace>`；**git 仓库**，双 worktree：`main`(在研) + `feature/navi-phase0`(冗余沙箱)。main 已 ff 合并 Map-Navi 9.0.2。
+- 与 `<workspace>\SpeedMeter`（加速/零百测速）**完全独立、不复用代码**。早期 SpeedMeter 的 UI/交接历史见 DEVELOPMENT_HISTORY。
 - 技术栈：Kotlin 2.2.20 / Compose BOM 2024.06.00 / compileSdk 34 / minSdk 26 / targetSdk 34；Map-Navi 9.0.2 + Search 9.0.0；arm64-v8a 单 ABI；APK≈120MB；直接 sideload（**不用 AAB**）。
 - 构建/测试：`build.ps1`(assembleDebug→dist/Velora-preview-debug.apk)、`test.ps1`(testDebugUnitTest)。基线 **android 83 单测(2 live 联网 skipped) + backend 166(node --test)**，0 失败。
 - 真机：三星 SM-S9210 / Android 16 sdk36 / arm64。debug SHA1 `BB:27:23:23:0A:06:55:5D:F9:51:2F:D4:F2:FE:07:26:CC:9F:D1:5E`。
 - 后端：`backend/` Node 网关（server/cruise/stream/maps/baidu/cache/validation + /tts MiMo 代理）。**公网未部署**，本地启动。
 
 ## 2. 密钥与 AK（重要，勿再让用户填）
-- `local.properties`(gitignored)：`baidu.map.ak`=YOUR_MAP_AK（**Android/导航/检索 AK**，包名+SHA1 绑定）；`horizon.ak`=YOUR_SERVER_AK（**服务端 AK**，超视距巡航+红绿灯服务）；`mimo.api.key`=sk-cfwx…（MiMo TTS）。
-- `backend/.env`(gitignored)：BAIDU_AK=ONEH10…、GATEWAY_TOKEN、MIMO_API_KEY（已预填，用户明确"你key帮我预填好吧"）。
+- `local.properties`(gitignored)：`baidu.map.ak`=YOUR_ANDROID_APP_AK（**Android/导航/检索 AK**，包名+SHA1 绑定）；`horizon.ak`=YOUR_SERVER_AK（**服务端 AK**，超视距巡航+红绿灯服务）；`mimo.api.key`=YOUR_MIMO_API_KEY…（MiMo TTS）。
+- `backend/.env`(gitignored)：BAIDU_AK=YOUR_SERVER_AK…、GATEWAY_TOKEN、MIMO_API_KEY（已预填，用户明确"你key帮我预填好吧"）。
 - **AK 分流**：地图/导航/检索用 baidu.map.ak；超视距 WS + lamp 红绿灯用 horizon.ak。曾误用导航 AK 跑超视距导致限速/车道/红绿灯全缺（已修，8b18c32）。
 - 用户明确"我不在乎密钥，直接加明文"→ 明文进 local 非 git 配置；**严禁进 git/分发包**。
 

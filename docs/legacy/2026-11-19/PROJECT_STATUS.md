@@ -2,7 +2,7 @@
 
 - 更新日期：2026-11-14
 - 更新者：新接手 Agent（独立审计后）
-- 基线：`D:\1\SpeedLimitMeter`，分支 `main`，HEAD `6c9b02b` + 2026-11-14/15 改动（红绿灯 B 方案 / 800m / 区间 / 稳定性 / 导航取证），versionName 2.3.9 / versionCode 22
+- 基线：`<workspace>`，分支 `main`，HEAD `6c9b02b` + 2026-11-14/15 改动（红绿灯 B 方案 / 800m / 区间 / 稳定性 / 导航取证），versionName 2.3.9 / versionCode 22
 - 说明：本文件**取代** 2026-11-10 的旧 `PROJECT_STATUS.md`（旧文已归档到 `docs/handoff-original-2026-11-14/PROJECT_STATUS.md`）。旧文仍写「无地图」「未知限速必须显式呈现」，与当前产品相反，**不要再作为依据**。
 
 ---

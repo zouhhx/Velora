@@ -1,7 +1,7 @@
 # 选项 2 最小验证版（2.9.3 / 35）
 
 - APK：`dist/Velora-2.9.3-option2.zip`（内含 `Velora-2.9.3-option2.apk`，MD5 `5810fd16…`）
-- 基线备份：`D:\1\backups\Velora-2.9.2-20261118-0925\`（源码 zip + SHA256 + 2.9.2 APK + RESTORE.md）
+- 基线备份：`<workspace>\backups\Velora-2.9.2-20261118-0925\`（源码 zip + SHA256 + 2.9.2 APK + RESTORE.md）
 - 性质：**实验版**，只验证三件事，不是正式迁移
 
 ## 只改了三处
@@ -31,7 +31,7 @@
 
 ## 回退
 
-1. 装回 `D:\1\backups\Velora-2.9.2-20261118-0925\Velora-2.9.2.zip` 里的 APK（最快）；
+1. 装回 `<workspace>\backups\Velora-2.9.2-20261118-0925\Velora-2.9.2.zip` 里的 APK（最快）；
 2. 或按 `RESTORE.md` 的"本次实验改了哪些文件"改回三处（`ADD_MAP=false` + 去掉 `zIndex` + 版本号）。
 
 ## 判定逻辑

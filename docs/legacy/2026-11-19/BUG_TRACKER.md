@@ -7,7 +7,7 @@
 - ⛔ = 阻塞于外部（百度权限/服务端）
 - ℹ️ = 非 bug（原有行为/已解释）
 
-证据列：msg# = transcript 人类消息序号（见 D:\1\_audit_user_messages.txt）；commit = git hash。
+证据列：msg# = transcript 人类消息序号（见 <workspace>\_audit_user_messages.txt）；commit = git hash。
 
 > **2026-11-14 新 Agent 审计提示（重要）**：本文件原始表格由旧 Agent 生成，其中 D1、B17/E4、B3 等状态经实际代码与最新日志核查后**不准确**。
 > 原始表格保留不改（历史记录），但**以文末「§F. 新 Agent 审计修订」至「§J. 2026-11-16 全项目对账」为准**；§J 是当前状态，旧表/旧节只作历史。
@@ -131,7 +131,7 @@
 | N6 | lamp `entity_name` 每次启动随机 UUID | **疑似缺陷** | `BaiduHorizonProvider.kt:48`；官方文档称 `entity_name` 为「设备唯一标识」；随机值不符合语义，也可能影响 lamp 会话 |
 | N7 | 已保存的旧 directAk 覆盖新 HORIZON_AK 默认 | **未验证风险** | `SettingsRepository.kt:80`：DataStore 值优先；若用户曾保存过地图 AK，升级后不会自动切换，可能出现「个别设备仍无限速」 |
 | N8 | 后端网关已不在 App 活动路径 | **技术债** | `AppGraph.kt:44-48` direct-only；设置页无网关入口；`useRemote()` 不可达；`HANDOFF_TO_BACKEND` 的「remote 可选」与代码不符 |
-| N9 | APK 内含 HORIZON_AK / MiMo key | **安全事实** | `build.gradle` BuildConfig 注入；在 `classes*.dex` 中可检出 `ONEH10Hw` 与 `sk-cfwx` 明文；git 历史干净，但 APK 不能外发 |
+| N9 | APK 内含 HORIZON_AK / MiMo key | **安全事实** | `build.gradle` BuildConfig 注入；在 `classes*.dex` 中可检出 `YOUR_SERVER_AK` 与 `YOUR_MIMO_API_KEY` 明文；git 历史干净，但 APK 不能外发 |
 | N10 | 诊断日志没有版本/构建戳 | **低** | `HorizonDiagActivity` 不打印 versionName/versionCode/commit；17:30 与 18:59 日志格式不同，无法从日志绑定构建 |
 | N11 | 双 crash handler 叠加 | **低** | `MainActivity.installCrashLog()` + `NavTrace.init()` 都设 default handler；进地图后崩溃写到 `nav-trace.log` 的 `[CRASH]`，不是 `crash.log` |
 | N12 | 路线预览 fit 忽略 `setMapStatus` 返回值 | **未验证** | `MapScreen.kt:600-603`：`setMapStatus` 返回 Boolean 但未使用；失败也写 `fittedRoute=route`，同路线不再重试 |

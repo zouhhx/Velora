@@ -17,6 +17,7 @@ import androidx.core.content.FileProvider
 import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.map.baidu.BaiduHorizonClient
 import com.zouhu.speedlimit.data.map.baidu.HorizonEvent
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.domain.model.GpsSample
 import java.io.File
 import java.text.SimpleDateFormat
@@ -76,7 +77,7 @@ class HorizonDiagActivity : AppCompatActivity() {
 
         override fun onFailure(error: Throwable) {
             log("FAIL", error.message ?: error.javaClass.simpleName)
-            runOnUiThread { statusView.text = "失败: ${error.message}" }
+            runOnUiThread { statusView.text = "失败: ${SecretRedaction.redact(error.message)}" }
         }
     }
 
@@ -186,7 +187,7 @@ class HorizonDiagActivity : AppCompatActivity() {
     }
 
     private fun log(tag: String, msg: String) {
-        val line = "${clock.format(Date())} [$tag] $msg"
+        val line = "${clock.format(Date())} [$tag] ${SecretRedaction.redact(msg)}"
         android.util.Log.i("VeloraHorizonDiag", line)
         runCatching { file?.appendText(line + "\n") }
         runOnUiThread {

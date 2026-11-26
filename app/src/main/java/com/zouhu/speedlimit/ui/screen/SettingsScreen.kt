@@ -1,11 +1,10 @@
 package com.zouhu.speedlimit.ui.screen
 
+import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import android.content.Intent
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,19 +40,32 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.service.ServiceHealth
+import com.zouhu.speedlimit.data.service.ServiceStatus
+import com.zouhu.speedlimit.data.service.label
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 
 data class SettingsUi(
     val thresholdPct: Int = 10,
     val soundEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
-    val directAk: String = "",
     val ttsEnabled: Boolean = true,
     val dayNightMode: String = "day",
+    val serverAkMasked: String = "",
+    val serverAkConfigured: Boolean = false,
+    val serverSkMasked: String = "",
+    val serverSkConfigured: Boolean = false,
+    val mimoMasked: String = "",
+    val mimoConfigured: Boolean = false,
+    val mapAkMasked: String = "",
+    val mapAkConfigured: Boolean = false,
+    val serviceStatus: ServiceStatus = ServiceStatus(),
 )
 
 @Composable
@@ -64,11 +76,25 @@ fun SettingsScreen(
     onTts: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onDayNight: (String) -> Unit,
-    onResetDirectAk: () -> Unit,
+    onSaveServerAk: (String) -> Unit,
+    onSaveServerSk: (String) -> Unit,
+    onSaveMimoKey: (String) -> Unit,
+    onSaveMapAk: (String) -> Unit,
+    onResetServerAk: () -> Unit,
+    onResetServerSk: () -> Unit,
+    onResetMimoKey: () -> Unit,
+    onResetMapAk: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
-    var confirmResetAk by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SecretField?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var resetTarget by remember { mutableStateOf<SecretField?>(null) }
+
+    fun openEditor(field: SecretField) {
+        editing = field
+        editText = ""
+    }
 
     Column(
         modifier = Modifier
@@ -95,7 +121,11 @@ fun SettingsScreen(
                         lineTo(size.width * 0.35f, size.height * 0.5f)
                         lineTo(size.width * 0.62f, size.height * 0.8f)
                     }
-                    drawPath(path, colors.text, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(
+                        path,
+                        colors.text,
+                        style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
                 }
             }
             Text(
@@ -151,6 +181,68 @@ fun SettingsScreen(
                 )
             }
 
+            SectionLabel("数据服务（可选）")
+            SettingsCard {
+                Text(
+                    "服务端 AK 用于超视距、HTTP 巡航和红绿灯；它与 Android 地图 AK 是两套权限。",
+                    color = colors.muted,
+                    fontSize = 11.5.sp,
+                )
+                if (!state.serverAkConfigured) {
+                    Text(
+                        "未配置服务端 AK：不会发起超视距、HTTP 巡航或红绿灯请求。",
+                        color = colors.amber,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                SecretRow(
+                    label = "服务端 AK",
+                    masked = state.serverAkMasked,
+                    configured = state.serverAkConfigured,
+                    onEdit = { openEditor(SecretField.SERVER_AK) },
+                    onReset = { resetTarget = SecretField.SERVER_AK },
+                )
+                SecretRow(
+                    label = "服务端 SK（可选）",
+                    masked = state.serverSkMasked,
+                    configured = state.serverSkConfigured,
+                    onEdit = { openEditor(SecretField.SERVER_SK) },
+                    onReset = { resetTarget = SecretField.SERVER_SK },
+                )
+                Text(
+                    "当前百度接口以 AK 鉴权，SK 仅加密保存在本机，留作签名场景备用。",
+                    color = colors.dim,
+                    fontSize = 10.5.sp,
+                )
+                SecretRow(
+                    label = "MiMo / TTS Key",
+                    masked = state.mimoMasked,
+                    configured = state.mimoConfigured,
+                    onEdit = { openEditor(SecretField.MIMO) },
+                    onReset = { resetTarget = SecretField.MIMO },
+                )
+                SecretRow(
+                    label = "Android 应用端 AK",
+                    masked = state.mapAkMasked,
+                    configured = state.mapAkConfigured,
+                    onEdit = { openEditor(SecretField.MAP) },
+                    onReset = { resetTarget = SecretField.MAP },
+                )
+                Text(
+                    "地图 AK 绑定包名 + 签名 SHA-1；修改后需重启 App 生效。未填写时使用构建内置值。",
+                    color = colors.dim,
+                    fontSize = 10.5.sp,
+                )
+                ServiceStatusRow("超视距", state.serviceStatus.horizon)
+                ServiceStatusRow("红绿灯", state.serviceStatus.lamp)
+                ServiceStatusRow("HTTP 巡航", state.serviceStatus.cruise)
+                Text(
+                    "超视距/红绿灯是百度高级服务，需在控制台单独工单开通；未开通或到期时只影响巡航数据，不影响车速表、地图和导航。",
+                    color = colors.dim,
+                    fontSize = 10.5.sp,
+                )
+            }
+
             if (BuildConfig.DEBUG) {
                 SectionLabel("诊断（debug）")
                 SettingsCard {
@@ -164,7 +256,10 @@ fun SettingsScreen(
                             .clickable {
                                 runCatching {
                                     ctx.startActivity(
-                                        Intent().setClassName(ctx.packageName, "com.zouhu.speedlimit.diag.HorizonDiagActivity")
+                                        Intent().setClassName(
+                                            ctx.packageName,
+                                            "com.zouhu.speedlimit.diag.HorizonDiagActivity",
+                                        ),
                                     )
                                 }
                             }
@@ -179,7 +274,10 @@ fun SettingsScreen(
                             .clickable {
                                 runCatching {
                                     ctx.startActivity(
-                                        Intent().setClassName(ctx.packageName, "com.zouhu.speedlimit.diag.NavDiagActivity")
+                                        Intent().setClassName(
+                                            ctx.packageName,
+                                            "com.zouhu.speedlimit.diag.NavDiagActivity",
+                                        ),
                                     )
                                 }
                             }
@@ -198,36 +296,178 @@ fun SettingsScreen(
                     Text("Velora", color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(BuildConfig.VERSION_NAME, color = colors.muted, fontSize = 12.5.sp)
                 }
-                // Q-25: a saved AK from an older install can silently override the
-                // built-in one; this is the visible way back without clearing app data.
                 Text(
-                    "重置巡航 AK 为内置",
-                    color = colors.muted,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { confirmResetAk = true }
-                        .padding(top = 12.dp),
+                    "本机保存的 AK/Key 只保存在应用私有加密存储中，不写入日志；开源构建默认不含任何真实密钥。",
+                    color = colors.dim,
+                    fontSize = 10.5.sp,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
             Spacer(Modifier.height(24.dp))
         }
     }
 
-    if (confirmResetAk) {
+    editing?.let { field ->
         AlertDialog(
-            onDismissRequest = { confirmResetAk = false },
-            title = { Text("重置巡航 AK") },
-            text = { Text("将清除本机保存的巡航 AK，改用当前安装包内置的 AK。此操作不可撤销。") },
+            onDismissRequest = { editing = null },
+            title = { Text(field.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(field.help, color = colors.muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = editText,
+                        onValueChange = { editText = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        placeholder = { Text(field.placeholder) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "留空不会保存；如需清除本机值，请使用“恢复内置”。",
+                        color = colors.dim,
+                        fontSize = 10.5.sp,
+                    )
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmResetAk = false
-                    onResetDirectAk()
-                }) { Text("重置") }
+                TextButton(
+                    enabled = editText.isNotBlank(),
+                    onClick = {
+                        val value = editText.trim()
+                        when (field) {
+                            SecretField.SERVER_AK -> onSaveServerAk(value)
+                            SecretField.SERVER_SK -> onSaveServerSk(value)
+                            SecretField.MIMO -> onSaveMimoKey(value)
+                            SecretField.MAP -> onSaveMapAk(value)
+                        }
+                        editing = null
+                        editText = ""
+                    },
+                ) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmResetAk = false }) { Text("取消") }
+                TextButton(onClick = { editing = null }) { Text("取消") }
             },
+        )
+    }
+
+    resetTarget?.let { field ->
+        AlertDialog(
+            onDismissRequest = { resetTarget = null },
+            title = { Text("恢复内置：${field.title}") },
+            text = {
+                Text(
+                    if (field == SecretField.MAP) {
+                        "将清除本机保存的地图 AK，改用构建内置值。重启 App 后生效。"
+                    } else {
+                        "将清除本机保存的值，改用构建内置值；若构建也未配置，则该项保持未配置。"
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (field) {
+                        SecretField.SERVER_AK -> onResetServerAk()
+                        SecretField.SERVER_SK -> onResetServerSk()
+                        SecretField.MIMO -> onResetMimoKey()
+                        SecretField.MAP -> onResetMapAk()
+                    }
+                    resetTarget = null
+                }) { Text("恢复") }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetTarget = null }) { Text("取消") }
+            },
+        )
+    }
+}
+
+private enum class SecretField(
+    val title: String,
+    val help: String,
+    val placeholder: String,
+) {
+    SERVER_AK(
+        "服务端 AK",
+        "百度服务端 AK（超视距/HTTP 巡航/红绿灯）。保存后立即重连。",
+        "粘贴服务端 AK",
+    ),
+    SERVER_SK(
+        "服务端 SK",
+        "可选。当前百度接口以 AK 鉴权，SK 只加密保存在本机。",
+        "粘贴服务端 SK（可选）",
+    ),
+    MIMO(
+        "MiMo / TTS Key",
+        "小米 MiMo 语音合成 Key；保存后下一次播报生效。",
+        "粘贴 MiMo Key",
+    ),
+    MAP(
+        "Android 应用端 AK",
+        "地图/导航/搜索 AK，必须绑定包名 com.zouhu.speedlimit 与签名 SHA-1；保存后重启 App。",
+        "粘贴 Android 应用端 AK",
+    ),
+}
+
+@Composable
+private fun SecretRow(
+    label: String,
+    masked: String,
+    configured: Boolean,
+    onEdit: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val colors = LocalSlmColors.current
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = colors.text, fontSize = 13.sp)
+            Text(
+                if (configured) "已配置：$masked" else "未配置",
+                color = if (configured) colors.muted else colors.amber,
+                fontSize = 10.5.sp,
+            )
+        }
+        Text(
+            "修改",
+            color = colors.mint,
+            fontSize = 11.sp,
+            modifier = Modifier.clickable(onClick = onEdit).padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
+        )
+        if (configured) {
+            Text(
+                "恢复内置",
+                color = colors.dim,
+                fontSize = 10.5.sp,
+                modifier = Modifier.clickable(onClick = onReset).padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ServiceStatusRow(label: String, health: ServiceHealth) {
+    val colors = LocalSlmColors.current
+    val color = when (health) {
+        ServiceHealth.ACTIVE -> colors.mint
+        ServiceHealth.EXPIRED, ServiceHealth.QUOTA, ServiceHealth.UNAVAILABLE -> colors.amber
+        ServiceHealth.CONNECTING -> colors.blue
+        ServiceHealth.UNCONFIGURED, ServiceHealth.IDLE -> colors.dim
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = colors.muted, fontSize = 11.5.sp)
+        Text(
+            if (health == ServiceHealth.UNCONFIGURED) "未配置（不请求）" else health.label(),
+            color = color,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
         )
     }
 }

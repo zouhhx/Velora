@@ -183,10 +183,10 @@ Android 真机/模拟器 UI 尚未验收：当前 adb 无连接设备，也无�
 
 交接前全目录备份（823 个文件，含原 APK、源码、构建文件和资源）：
 
-`D:\1\SpeedLimitMeter-before-backend-20261110-122319.zip`
+`<workspace>-before-backend-20261110-122319.zip`
 
 SHA-256：`bd906360609849629436dcd51b364d90af338b37356657573d4b9e49bced5978`
 
-逐文件摘要在相邻 `SpeedLimitMeter-before-backend-20261110-122319.manifest.json`。已验证 ZIP CRC、每项 SHA-256 与交接前磁盘文件一致。回滚时先停止构建/服务，把当前项目整个移到另一个目录留存，再将 ZIP 中的 SpeedLimitMeter 解压到 D:\1；不要直接覆盖目录，以免残留本次新增文件。
+逐文件摘要在相邻 `SpeedLimitMeter-before-backend-20261110-122319.manifest.json`。已验证 ZIP CRC、每项 SHA-256 与交接前磁盘文件一致。回滚时先停止构建/服务，把当前项目整个移到另一个目录留存，再将 ZIP 中的 SpeedLimitMeter 解压到 <workspace>；不要直接覆盖目录，以免残留本次新增文件。
 
 备份和旧 APK 仍包含原开发 AK，需仅本地私密保存；新的后端 .env 包含服务器 AK 和网关 token，不能发布/上传/提交。原 AK 曾内嵌客户端，建议在百度控制台轮换并收紧服务端 IP 白名单；本次不会擅自吊销现有 AK。

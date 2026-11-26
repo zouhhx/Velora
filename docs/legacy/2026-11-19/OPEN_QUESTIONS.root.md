@@ -25,7 +25,7 @@
 13. 红绿灯"黄闪全暗"等代码缺陷（D1-D6）修复优先级。
 
 ## D. 信息缺失/可能永久丢失（诚实承认）
-- 早期 SpeedMeter 加速/零百的**完整**算法/状态机细节：仅 transcript msg16 交接文+memory 概述，未逐行恢复；如需深入须读 D:\1\SpeedMeter 源码。
+- 早期 SpeedMeter 加速/零百的**完整**算法/状态机细节：仅 transcript msg16 交接文+memory 概述，未逐行恢复；如需深入须读 <workspace>\SpeedMeter 源码。
 - 11-09 多轮 UI 迭代中**被否决的中间变体**的具体样式：仅用户反馈文字，无完整存档（部分在 visualizations 目录）。
 - 早期权限闪退(B3)的**确切根因与复验记录**：transcript 有反馈但修复验证记录不全，标 🔧U。
 - 超视距**完整官方协议**（心跳/重连/错误码/计费）：公开文档不全，docs/BAIDU_PROTOCOL.md 已标待确认。
@@ -51,7 +51,7 @@
 - 现状：`probe_lamp` 最新日志 92 次全部 `status=5 msg=add point fail, not found service_id`；`status=5` 官方定义「上传轨迹点失败」。
 - 需要的证据：
   1. 百度控制台「红绿灯服务」页面的 AK 名称/App 名称/服务 ID 截图；
-  2. 该 AK 是否就是 `HORIZON_AK`（`ONEH10...`）；
+  2. 该 AK 是否就是 `HORIZON_AK`（`YOUR_SERVER_AK...`）；
   3. 是否有 lamp 的 `service_id`（不是 AK，不是 entity_name）；
   4. 若控制台无此字段，直接把完整请求/响应贴给百度工单，让官方确认绑定方式。
 - 关闭条件：`status=0` 且 `result[].lamps` 非空，或百度书面确认「该 AK 未绑定 lamp 服务/需重新开通」。

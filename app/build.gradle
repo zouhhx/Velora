@@ -10,6 +10,7 @@ plugins {
 def baiduMapAk = ''
 def mimoApiKey = ''
 def horizonAk = ''
+def horizonSk = ''
 def localProps = rootProject.file('local.properties')
 if (localProps.exists()) {
     def props = new Properties()
@@ -17,6 +18,7 @@ if (localProps.exists()) {
     baiduMapAk = props.getProperty('baidu.map.ak', '')
     mimoApiKey = props.getProperty('mimo.api.key', '')
     horizonAk = props.getProperty('horizon.ak', '')
+    horizonSk = props.getProperty('horizon.sk', '')
 }
 
 android {
@@ -35,12 +37,19 @@ android {
 
         manifestPlaceholders = [baiduMapAk: baiduMapAk]
         buildConfigField "boolean", "BAIDU_MAP_ENABLED", baiduMapAk ? "true" : "false"
+        // Build-time fallbacks for an open-source checkout. Users can override the
+        // two AKs and the MiMo key from Settings; these values are only used when
+        // no local override is stored. Never commit local.properties.
+        buildConfigField "String", "BAIDU_MAP_AK", "\"${baiduMapAk}\""
         // Direct MiMo TTS: user has no gateway; key is injected from gitignored
         // local.properties for this personal build. Never distribute this APK.
         buildConfigField "String", "MIMO_API_KEY", "\"${mimoApiKey}\""
-        // 超视距/巡航/红绿灯 AK (distinct from the map/navi AK). Injected from
-        // gitignored local.properties for this personal build; never distribute.
+        // Server AK for Horizon/HTTP cruise/lamp. Advanced services need a
+        // separate Baidu ticket; this is distinct from the Android map AK.
         buildConfigField "String", "HORIZON_AK", "\"${horizonAk}\""
+        // Optional: current Baidu endpoints authenticate with AK only. Kept as a
+        // build-time fallback for users who need an SK signing flow later.
+        buildConfigField "String", "HORIZON_SK", "\"${horizonSk}\""
 
         ndk {
             // Baidu ships ~19 MB of native map libs per ABI; ship arm64 only.
@@ -106,6 +115,9 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
     implementation 'androidx.datastore:datastore-preferences:1.1.1'
+    // Encrypted local storage for the two AKs / SK / MiMo key. The old
+    // no-backup DataStore remains only as a one-time migration source.
+    implementation 'androidx.security:security-crypto:1.0.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
     // Map-Navi ships its own map SDK 9.0.2; do not add BaiduMapSDK_Map alongside it.

@@ -1,7 +1,7 @@
 # Velora 项目文档
 
 > 本目录是 **Velora 项目的长期知识库（当前基线 v2.9.4 / 36）**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-11-22 19:20**（v2.9.4 / 36 最终稳定基线）。
+> 最后核对时间：**2026-11-26**（v2.9.4 / 36 基线 + 开源加固工作区；详见 §2.4/§19）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -30,12 +30,12 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
 | 当前 HEAD | **`16797e8`**（2.9.4 代码；最终文档提交后 tag `v2.9.4` 指向收官 commit） |
 | 当前开发批次 | **B5 完成；v2.9.4 / 36 为当前阶段最终稳定基线，开发暂告一段落** |
-| 2.9.4 代码状态 | **已封版**；工作区干净；后续仅凭实车道路日志重启道路项 |
+| 2.9.4 代码状态 | **已封版**；当前工作区另有未提交的开源加固（§2.4/§19），后续仅凭实车道路日志重启道路项 |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写）；**2.10.0 不再作为后续版本号** |
-| 工作区 | 干净；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
+| 工作区 | 含开源脱敏/双 AK/降级改动，未提交；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
 | `dist` APK | `dist/Velora-preview-debug.apk`，**2.9.4/36 封版**；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6` |
-| 当前可安装包 | `dist/Velora-preview-debug.apk`（2.9.4/36 封版）；`D:/1/Velora-2.9.4-debug.apk` 为同源候选 |
-| 当前单测 | **166 / 0 失败 / 2 live skipped**；instrumentation 4/4；M01/M03/F08 室内已验证；`lintDebug` 0 errors |
+| 当前可安装包 | `dist/Velora-preview-debug.apk`（2.9.4/36 封版）；`<workspace>/Velora-2.9.4-debug.apk` 为同源候选 |
+| 当前单测 | **175 / 0 失败 / 2 live skipped**（开源加固后）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` 0 errors |
 | 地图验收记录 | `MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-01/04 已按 SDK 边界关闭；MAP-03/06 保留历史残余 |
 
 > 读文档时先记住：**当前稳定基线是 v2.9.4 / 36（tag `v2.9.4`）。** 2.9.2/2.9.3 是历史基线；任何“已提交/已封版”的说法以 git tag/commit 为准。
@@ -77,6 +77,14 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 - 以上均有 JVM 单测；装机冒烟通过（主页定位/限速、演示、真实导航启停正常）。极窄后台/320ms/1.2s 与真实道路 `loc.ts` 留日常顺路观察，不阻塞封版。
 - **2026-11-22 起进入稳定基线维护**：不主动改代码；只有拿到真实道路日志后才重启 C01/G01/L01/G03 等道路项。
 
+### 2.4 开源加固（2026-11-26，工作区）
+
+- 全仓/历史扫描发现旧文档含真实百度 AK/SK 与 MiMo Key；当前工作区已脱敏，**Git 历史尚未重写**，等用户确认后清理。
+- 新增双 AK 配置：Android 应用端 AK（map/navi/search）与服务端 AK/SK（Horizon/HTTP/lamp）分离；设置页可加密保存并脱敏显示。
+- 服务端 AK 为空时不创建 Horizon/HTTP/lamp 请求；鉴权失败/服务到期进入长退避并在设置页温和提示，不崩溃、不伪造限速或红绿灯。
+- 地图 AK 使用 `SDKInitializer.setApiKey` 在初始化前注入，保存后需重启 App；`local.properties` 仍是编译期回退。
+- 详单见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19；`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读未修改。
+
 ## 3. 技术栈
 
 - Kotlin 2.2.20；Jetpack Compose（BOM 2024.06.00）；Material3。
@@ -84,7 +92,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 - 地图/导航：`com.baidu.lbsyun:BaiduMapSDK_Map-Navi:9.0.2`（自带地图 SDK，**不要**再单独加 `BaiduMapSDK_Map`）。
 - 搜索：`com.baidu.lbsyun:BaiduMapSDK_Search:9.0.0`。
 - 导航崩溃修复必需：`io.reactivex:rxjava:1.3.8`（见 DECISIONS/BUG）。
-- 网络：OkHttp 4.12；JSON：kotlinx.serialization；设置：DataStore Preferences。
+- 网络：OkHttp 4.12；JSON：kotlinx.serialization；设置：DataStore Preferences + EncryptedSharedPreferences（AK/SK/TTS）。
 - 音频：`MediaPlayer` + 小米 MiMo TTS（直连，不走网关）。
 - 构建：Gradle wrapper；`build.ps1` / `test.ps1`（PowerShell，内部调用 `gradlew.bat`）。
 - 后端：`backend/` 仅为历史资产，**当前 App 直连百度，不走网关**。
@@ -96,24 +104,41 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 - 一台 `arm64-v8a` Android 真机（当前测试机：三星 SM-S9210 / Android 16 / sdk36）。
 - 不需要 Android Studio 才能构建；有 Gradle wrapper 即可。
 
-### 4.1 本地密钥
+### 4.1 本地密钥与开源配置
 
-`local.properties`（**gitignored，禁止提交/分发**）读取：
+`local.properties`（**gitignored，禁止提交/分发**）读取；模板见 `local.properties.example`：
 
 ```properties
-baidu.map.ak=...      # 地图/导航/检索 AK，绑定包名 + SHA1
-horizon.ak=...        # 超视距/HTTP 巡航/红绿灯 AK
-mimo.api.key=...      # MiMo TTS
+baidu.map.ak=...      # Android 应用端 AK：地图/导航/检索，绑定包名 + SHA1
+horizon.ak=...        # 服务端 AK：超视距 WebSocket + HTTP 巡航 + 红绿灯
+horizon.sk=...        # 可选服务端 SK；当前百度接口以 AK 鉴权
+mimo.api.key=...      # 小米 MiMo TTS
 ```
 
-- `app/build.gradle` 将 `baidu.map.ak` 注入 `manifestPlaceholders` / `BuildConfig.BAIDU_MAP_ENABLED`；
-  把 `horizon.ak` 注入 `BuildConfig.HORIZON_AK`；把 `mimo.api.key` 注入 `BuildConfig.MIMO_API_KEY`。
-- 地图 AK 为空 → `BAIDU_MAP_ENABLED=false` → 走静态图/占位降级（`MapBackdrop` / `MapImageCache`）。
+首次开发可复制模板：`Copy-Item local.properties.example local.properties`，再填入自己的值。
+
+- `app/build.gradle` 将 `baidu.map.ak` 注入 Manifest 占位符和 `BuildConfig.BAIDU_MAP_AK`；
+  `horizon.ak` 注入 `BuildConfig.HORIZON_AK`；`horizon.sk` 注入 `BuildConfig.HORIZON_SK`；
+  `mimo.api.key` 注入 `BuildConfig.MIMO_API_KEY`。
+- **Android 应用端 AK**：`BaiduMapSDK_Map-Navi:9.0.2` 的 `SDKInitializer.setApiKey(String)` 已核实存在；
+  设置页保存的本机值会在地图 SDK 初始化前注入，**修改后需重启 App**。未填写时回退 `BuildConfig` / Manifest。
+  如果百度子 SDK 仍只读取 Manifest，按上面的 `baidu.map.ak` 编译期配置。
+- **申请方式**：Android 应用端 AK 需在百度控制台创建 Android 应用，填包名 `com.zouhu.speedlimit` 与本机签名 SHA-1，
+  启用地图/导航/检索；服务端 AK 需创建服务端应用，启用 HTTP 巡航 API；`超视距巡航（WebSocket）` 与
+  `红绿灯服务` 属于高级服务，**必须单独提交百度工单/权限申请**，普通地图 AK 不能替代。SK 仅作可选签名备用；
+  MiMo Key 在小米 MiMo 控制台申请。
+- **服务端 AK/SK、MiMo Key**：设置 → 数据服务中可输入、修改、重置；值保存在 `EncryptedSharedPreferences`
+  （Android Keystore 主密钥），列表脱敏显示，不写入明文日志。服务端 AK 保存后立即重建 Provider 并重连；
+  MiMo Key 在下一次播报生效；地图 AK 重启后生效。
+- **两套 AK 不通用**：地图 AK 不能代替服务端 AK。超视距/红绿灯属于百度高级服务，需要控制台工单单独开通；
+  未开通或到期时，巡航限速/红绿灯/电子眼数据会按“无有效数据”隐藏，不崩溃、不伪造。
+- 地图 AK 为空且没有本机地图 AK → `BaiduMapSdk.available=false` → 走静态图/占位降级（`MapBackdrop` / `MapImageCache`）。
 - 2.9.2 开发日志里写“`gradle.properties` 的 baidu.map.ak”，**与实际代码不符**：实际读取 `local.properties`（见 OPEN_QUESTIONS）。
+- 开源构建默认不包含任何真实密钥；`dist/`、`*.apk`、`*.jks`、`*.keystore`、日志文件均已加入 `.gitignore`。
 
 ## 5. 构建与运行
 
-在 `D:\1\SpeedLimitMeter` 下：
+在 `<workspace>` 下：
 
 ```powershell
 # 单测
@@ -124,11 +149,12 @@ mimo.api.key=...      # MiMo TTS
 ```
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
-- 当前构建：`BUILD SUCCESSFUL`，166 tests / 0 failures / 2 live skipped。
+- 当前构建：`BUILD SUCCESSFUL`，**175 tests / 0 failures / 2 live skipped**（2026-11-26 开源加固后）。
 - `dist/` 已替换为 **2.9.4(36) 封版**；`build.ps1` 会重新生成并覆盖同名 APK，发版后勿再覆盖旧包。
+  开源开发只想验证编译时可用 `gradlew.bat assembleDebug`，避免覆盖封版 APK。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
-- 当前分支没有 remote；仓库只有本机副本。
+- 当前分支没有 remote；仓库只有本机副本。开源上传前请先完成敏感历史清理（见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19）。
 
 ## 6. 项目入口与目录
 
@@ -141,7 +167,7 @@ mimo.api.key=...      # MiMo TTS
 - 数据：`provider/baidu/*`、`data/location/*`、`domain/*`。
 - 关键文档：`docs/VELORA_MAP_SPEC_2.9.2.md`（本版地图开发日志，**与当前代码冲突处以代码为准**）。
 - 备份：旧 `backups/` 已清理；2.9.2 以 git 基线 `v2.9.2` 为准，当前 APK 在 `dist/Velora-preview-debug.apk`。
-- 源码快照：`D:/1/archive/Velora-2.9.2-source.zip`（来自 tag `v2.9.2`，不含密钥）。
+- 源码快照：`<workspace>/archive/Velora-2.9.2-source.zip`（来自 tag `v2.9.2`，不含密钥）。
 
 ## 7. 本目录文档职责
 
@@ -159,7 +185,7 @@ mimo.api.key=...      # MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 166 tests / 0 failures / 2 live skipped。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **175 tests / 0 failures / 2 live skipped**（2.9.4 封版时为 166）。
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。
@@ -172,3 +198,4 @@ mimo.api.key=...      # MiMo TTS
 3. **不要改包名/签名**：百度 AK 绑定 `com.zouhu.speedlimit` + SHA1。
 4. **不要把 APK 外发**：BuildConfig 内含 HORIZON_AK / MiMo key。
 5. **根目录旧文档**（`HANDOFF.md`、`BUG_TRACKER.md` 等）是 2.3.9 前后的历史快照；本目录是 2.9.2 的当前知识库。
+6. **开源上传前先清理 Git 历史并轮换密钥**：工作区脱敏不等于历史脱敏；旧 commit 仍可能检出真实 AK/SK。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。

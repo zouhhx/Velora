@@ -19,10 +19,15 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Navigation voice: phone talks directly to Xiaomi MiMo TTS (no gateway), as
- * requested. The key is injected at build time from gitignored local.properties.
+ * Navigation voice: phone talks directly to Xiaomi MiMo TTS (no gateway).
+ * The key is supplied by the settings repository (encrypted local storage) and
+ * falls back to the build-time value for a local checkout. An empty key simply
+ * disables speech; it never triggers a request.
  */
-class TtsPlayer(private val context: Context) : NavSpeaker {
+class TtsPlayer(
+    private val context: Context,
+    private val apiKeyProvider: () -> String = { BuildConfig.MIMO_API_KEY },
+) : NavSpeaker {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -110,7 +115,7 @@ class TtsPlayer(private val context: Context) : NavSpeaker {
     }
 
     private fun directWav(text: String): ByteArray? {
-        val key = BuildConfig.MIMO_API_KEY
+        val key = apiKeyProvider().trim()
         if (key.isBlank() || text.length > 500) return null
         val body = JSONObject()
             .put("model", "mimo-v2.5-tts")

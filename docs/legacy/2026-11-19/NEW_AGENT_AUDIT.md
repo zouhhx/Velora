@@ -17,7 +17,7 @@
 4. **区间测速只有 UI，没有运行时状态机**：`IntervalEngine.advance()` 在生产代码中没有任何调用者，两个 Provider 都不写 `RoadData.interval`；区间电子眼会显示「进入区间测速 0米」并且永远不会进入/结束。旧 BUG_TRACKER 没有记录这个缺陷。
 5. **「无电子眼时超速不标红」与用户原话冲突**：代码与单测选择「无电子眼 → NORMAL，永不标红」；但 `PRODUCT_REQUIREMENTS.md` 记录的是「只标红、不闪」，用户 msg43 也明确说「只要标红就好了」。这是需求冲突，必须由用户裁决，不能默认代码正确。
 6. **导航闪退仍无定性证据**：项目里没有导航 crash 栈/tombstone；`build/crash.log` 是 11-10 的小米 QQ logcat，与本 App 无关。`crash.log` 处理器存在，但没有回传过导航崩溃日志。
-7. **11-13 的交叉复核报告已找到并读取**（`C:\Users\USER\.qoder\tmp\D--1\attachments\...\a9e76348-...txt`）：其中基于 Navi SDK 9.0.2 字节码明确**撤回了「必须等 TO_NAVI」的风险**，并确认 SUCCESS 足以作为启动条件；同时确认 fit 的最小修复方向。该报告不在项目仓库内，属于易丢失证据。
+7. **11-13 的交叉复核报告已找到并读取**（`<home>\.qoder\tmp\D--1\attachments\...\a9e76348-...txt`）：其中基于 Navi SDK 9.0.2 字节码明确**撤回了「必须等 TO_NAVI」的风险**，并确认 SUCCESS 足以作为启动条件；同时确认 fit 的最小修复方向。该报告不在项目仓库内，属于易丢失证据。
 
 ---
 
@@ -27,10 +27,10 @@
 
 | 检查项 | 命令/方式 | 结果 |
 |---|---|---|
-| git 仓库根 | `git rev-parse --show-toplevel` | `D:/1/SpeedLimitMeter` |
+| git 仓库根 | `git rev-parse --show-toplevel` | `<workspace>` |
 | 当前分支 | `git branch -vv` | `* main`，HEAD `6c9b02b` |
 | 工作区状态 | `git status --porcelain=v1` | 仅文档变更：`M HANDOFF.md`；`?? BUG_TRACKER.md`、`DECISIONS_AND_BOUNDARIES.md`、`DEVELOPMENT_HISTORY.md`、`OPEN_QUESTIONS.md`、`PRODUCT_REQUIREMENTS.md`、`docs/NAV_ISSUES_ANALYSIS_2026-11-13.md`。**没有任何业务源码改动** |
-| worktree 列表 | `git worktree list --porcelain` | 2 个：`D:/1/SpeedLimitMeter`（main）与 `D:/1/SpeedLimitMeter-navi`（feature/navi-phase0, `01a1bb6`） |
+| worktree 列表 | `git worktree list --porcelain` | 2 个：`<workspace>`（main）与 `<workspace>-navi`（feature/navi-phase0, `01a1bb6`） |
 | navi 成果是否并入 main | `git merge-base --is-ancestor 01a1bb6 main` | 是；`git log main..01a1bb6` = 0 条，`01a1bb6..main` = 16 条 |
 | navi 工作区 | `git status`（在 navi 内） | 干净，0 改动 |
 | remote / stash / tags | `git remote -v`、`git stash list`、`git tag -l` | **无 remote**、无 stash；标签 `frontend-baseline-2.3.4`、`frontend-baseline-nav-ui` |
@@ -38,14 +38,14 @@
 | 版本 | `app/build.gradle` | versionName 2.3.7 / versionCode 20 / compileSdk 34 / minSdk 26 / targetSdk 34 |
 | APK | `apksigner verify --print-certs` | 签名 SHA1 `BB:27:23:23:0A:06:55:5D:F9:51:2F:D4:F2:FE:07:26:CC:9F:D1:5E`，与交接一致 |
 | APK 与构建产物 | `md5sum` | `dist/Velora-preview-debug.apk` 与 `app/build/outputs/apk/debug/app-debug.apk` 完全一致 |
-| 旧项目 | `D:/1/SpeedMeter` 的 git/源码 | 独立仓库，HEAD `5ddd4d2`；**22 项未提交改动 + 4 个未跟踪文件**（11-08 的 UI 改造）；含 `SpeedEngine`/`SpeedEngineHub`/`ZeroHundredSession`/`PerformanceCalculator` 等加速/零百算法 |
-| 备份 | `D:/1` 根目录 | `SpeedLimitMeter-before-backend-20261110-122319.zip`（含 manifest/sha256）；`dist/` 下有 2.0.2–2.3.7 多个 APK/ZIP |
+| 旧项目 | `<workspace>/SpeedMeter` 的 git/源码 | 独立仓库，HEAD `5ddd4d2`；**22 项未提交改动 + 4 个未跟踪文件**（11-08 的 UI 改造）；含 `SpeedEngine`/`SpeedEngineHub`/`ZeroHundredSession`/`PerformanceCalculator` 等加速/零百算法 |
+| 备份 | `<workspace>` 根目录 | `SpeedLimitMeter-before-backend-20261110-122319.zip`（含 manifest/sha256）；`dist/` 下有 2.0.2–2.3.7 多个 APK/ZIP |
 
 ### 1.2 确认的事实
 
-- **唯一在研主目录**：`D:\1\SpeedLimitMeter`（main）。这一点与交接一致。
-- `D:\1\SpeedLimitMeter-navi` 是同一仓库的 linked worktree，HEAD 是 main 的祖先，**没有未合并成果**；当前工作区干净。它确实是冗余沙箱，但**不要删除/移动**（保留历史，且删除前需用户确认）。
-- `D:\1\SpeedMeter` 是独立旧项目；Velora 源码中没有任何 `com.zouhu.speed` 引用（grep 验证），**没有复用代码**。它的零百/加速算法可作为未来参考，但不是 Velora 的运行时依赖。
+- **唯一在研主目录**：`<workspace>`（main）。这一点与交接一致。
+- `<workspace>-navi` 是同一仓库的 linked worktree，HEAD 是 main 的祖先，**没有未合并成果**；当前工作区干净。它确实是冗余沙箱，但**不要删除/移动**（保留历史，且删除前需用户确认）。
+- `<workspace>\SpeedMeter` 是独立旧项目；Velora 源码中没有任何 `com.zouhu.speed` 引用（grep 验证），**没有复用代码**。它的零百/加速算法可作为未来参考，但不是 Velora 的运行时依赖。
 - 仓库**没有 remote**，所有提交只在本机；`dist/` 与 `local.properties`、`backend/.env` 均被 gitignore；git 历史中检索不到三个 AK/Key 明文（`git log -S` 为空）。
 - 备份 zip 是 11-10 的旧基线，**不包含 11-11 之后的前端重建和导航代码**；`dist/` 里的 APK/ZIP 是唯一的后期产物备份。
 
@@ -59,11 +59,11 @@
 ### 1.4 工作区结论
 
 ```
-在研：D:\1\SpeedLimitMeter (main, 6c9b02b)   ← 唯一开发位置
-冗余：D:\1\SpeedLimitMeter-navi (feature/navi-phase0, 01a1bb6, 已并入 main, 干净)
-历史：D:\1\SpeedMeter (独立仓库, 5ddd4d2, 有未提交 UI 改动, 仅参考)
-备份：D:\1\SpeedLimitMeter-before-backend-20261110-122319.zip（旧基线）
-产物：D:\1\SpeedLimitMeter\dist\Velora-preview-debug.apk（2.3.7/20, 与 HEAD 构建一致）
+在研：<workspace> (main, 6c9b02b)   ← 唯一开发位置
+冗余：<workspace>-navi (feature/navi-phase0, 01a1bb6, 已并入 main, 干净)
+历史：<workspace>\SpeedMeter (独立仓库, 5ddd4d2, 有未提交 UI 改动, 仅参考)
+备份：<workspace>-before-backend-20261110-122319.zip（旧基线）
+产物：<workspace>\dist\Velora-preview-debug.apk（2.3.7/20, 与 HEAD 构建一致）
 ```
 
 ---
@@ -130,7 +130,7 @@
 
 | # | 交接状态 | 审计判定 | 说明 |
 |---|---|---|---|
-| A1-A3 | 已修/已验证 | 无法复核 | 属于旧项目 `D:\1\SpeedMeter`，其工作区有 22 项未提交改动；本轮不修改、不验证 |
+| A1-A3 | 已修/已验证 | 无法复核 | 属于旧项目 `<workspace>\SpeedMeter`，其工作区有 22 项未提交改动；本轮不修改、不验证 |
 | A4 | 非 bug | 合理 | SpeedEngine 的 1Hz 外推行为，旧开发者已解释 |
 | A5 | 已修 | 无法复核 | 同上 |
 
@@ -259,7 +259,7 @@
 
 这份摘要（`a9e76348-...txt`，11-13 14:37）声称：
 - 「只有 fit 调用成功后才记录 fittedRoute；失败会保留重试机会」——当前 `MapScreen.kt:600-603` 仍是 `setMapStatus(...)` 后无条件 `fittedRoute = route`，**没有检查返回值**；`setMapStatus` 返回 Boolean，失败不抛异常，所以「失败保留重试」并未实现。
-- 「巡航 AK：未包含」——对 14:44 的 `Velora-2.3.7-navi-fix.apk` 成立（只含 MiMo key）；但 **18:05 的 `dist/Velora-preview-debug.apk` 已含 `ONEH10Hw...`（HORIZON_AK）**，因为 `horizon.ak` 在 11-13 18:45 才写入 local.properties，8b18c32/6c9b02b 之后重新构建把它编译进去了。结论要按「当前 APK」说，不能按 14:44 的包说。
+- 「巡航 AK：未包含」——对 14:44 的 `Velora-2.3.7-navi-fix.apk` 成立（只含 MiMo key）；但 **18:05 的 `dist/Velora-preview-debug.apk` 已含 `YOUR_SERVER_AK...`（HORIZON_AK）**，因为 `horizon.ak` 在 11-13 18:45 才写入 local.properties，8b18c32/6c9b02b 之后重新构建把它编译进去了。结论要按「当前 APK」说，不能按 14:44 的包说。
 - 「P2A 导航闪退」——摘要只列了缓解措施（先关搜索页 + 320ms + guide 可见 + 日志），**没有声称已修**；但后续 HANDOFF 的措辞容易被误读为「已处理」。实际 C1 仍是未修。
 
 ### 6.10 「SUCCESS 启动」不是风险，别再用它当根因
@@ -331,7 +331,7 @@
 ### 7.8 密钥被编译进 APK（安全事实，不是代码 bug）
 
 - `app/build.gradle` 用 `buildConfigField` 注入 `MIMO_API_KEY` 与 `HORIZON_AK`；
-- 实际检查 `dist/Velora-preview-debug.apk` 的 `classes*.dex`，能找到 `ONEH10Hw` 与 `sk-cfwx` 明文；
+- 实际检查 `dist/Velora-preview-debug.apk` 的 `classes*.dex`，能找到 `YOUR_SERVER_AK` 与 `YOUR_MIMO_API_KEY` 明文；
 - git 历史干净（`git log -S` 为空），`local.properties`/`.env` 未入库；
 - 但「密钥不入分发包」在执行层面意味着**这个 APK 不能外发**；交接应明确「APK 本身含密钥，只能自用」。
 
@@ -381,7 +381,7 @@
 | `backend/.env` 是否入库 | 否（gitignore；仅 `.env.example` 入库） |
 | git 历史是否含 AK/Key | 否（`git log -S` 对三个前缀均为空） |
 | `dist/` 是否入库 | 否 |
-| APK 是否含密钥 | **是**：DEX 中有 `ONEH10Hw...` 与 `sk-cfwx...`；地图 AK 在 manifest placeholder |
+| APK 是否含密钥 | **是**：DEX 中有 `YOUR_SERVER_AK...` 与 `YOUR_MIMO_API_KEY...`；地图 AK 在 manifest placeholder |
 | 结论 | 代码仓库安全；**APK 本身是含密钥的个人调试包，严禁外发** |
 
 ---
@@ -390,7 +390,7 @@
 
 1. **11-12 之前的逐条 git 历史**：只有 baseline 和 `HANDOVER.md` 摘要，无法恢复每次 UI 迭代的 diff。
 2. **导航闪退的 Java/native 栈**：项目内没有；可能还在用户手机的 `Android/data/com.zouhu.speedlimit/files/diag/crash.log` 或 `nav-trace.log`，也可能已被卸载/清数据删除。
-3. **旧 Agent 对 Agent A 报告的交叉审查结论**（msg130-132）：已找到并读取 `C:\Users\USER\.qoder\tmp\D--1\attachments\db65aabf-...\a9e76348-...txt`（11-13 14:26/14:37，含 P0–P3 修复摘要），本轮已复制到 `docs/evidence/2026-11-13_cross_review_and_p0_p3.txt`；原文件只在 Qoder 临时目录，未来可能被清理。
+3. **旧 Agent 对 Agent A 报告的交叉审查结论**（msg130-132）：已找到并读取 `<home>\.qoder\tmp\D--1\attachments\db65aabf-...\a9e76348-...txt`（11-13 14:26/14:37，含 P0–P3 修复摘要），本轮已复制到 `docs/evidence/2026-11-13_cross_review_and_p0_p3.txt`；原文件只在 Qoder 临时目录，未来可能被清理。
 4. **用户路测截图**：路线 1/3 的比例尺截图、红绿灯服务控制台 668 次调用截图，均未存入仓库。
 5. **msg135 的 horizon-diag.log**：用户从微信临时目录引用，当前工作区未找到该文件（只找到 `D:\下载\新版本路测.log` 和 `最版路测仍无红绿灯信息.log`）。
 6. **百度超视距工单的真实审批范围/计费/合规结论**：只有用户口头「已开通红绿灯服务」，没有官方书面结论入库。
@@ -442,8 +442,8 @@
 ### 13.2 控制台核对（只读）
 
 - 账号下有两个应用：
-  - 124671787 `Velora`，AK `5QQBt...`，类型 **Android 应用**（地图/导航/检索）。
-  - 124655383 `Velora`，AK `ONEH10...`，类型 **服务端**（超视距/红绿灯/鹰眼等）。
+  - 124671787 `Velora`，AK `YOUR_ANDROID_APP_AK...`，类型 **Android 应用**（地图/导航/检索）。
+  - 124655383 `Velora`，AK `YOUR_SERVER_AK...`，类型 **服务端**（超视距/红绿灯/鹰眼等）。
 - 服务端 AK 的「用量查询 → 红绿灯服务」有明确调用曲线（11-13/11-14 尖峰约 1300 次），说明**红绿灯服务确实已开通、调用也确实打到了百度**。
 - 但打开 **鹰眼轨迹管理台**（`https://lbsyun.baidu.com/trace/admin/service`）显示：
   **「您还没有创建鹰眼轨迹服务系统」**，服务列表为空，没有任何 `service_id`。

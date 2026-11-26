@@ -6,7 +6,7 @@
 - 目标平台：Android（首选 Kotlin + Jetpack Compose，研究确认后再定）
 - 产品：独立 GPS 智能限速测速仪（自由巡航 + 导航巡航 + 前方道路级限速 + 超速监测，无地图）
 
-> 本项目与 `D:\1\SpeedMeter`（加速计时 App）是**两个独立产品**，互不复用代码。
+> 本项目与 `<workspace>\SpeedMeter`（加速计时 App）是**两个独立产品**，互不复用代码。
 
 ---
 

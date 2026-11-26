@@ -37,6 +37,7 @@ import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.domain.model.TrafficLightState
 import com.zouhu.speedlimit.data.tts.NavSpeaker
 import com.zouhu.speedlimit.data.tts.navVoiceCue
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1126,9 +1127,10 @@ private val AUTH_SECRET_PATTERN =
 
 internal fun redactAuthMessage(msg: String?): String {
     if (msg.isNullOrBlank()) return ""
-    return msg.replace(AUTH_SECRET_PATTERN) { m ->
+    val jsonSafe = msg.replace(AUTH_SECRET_PATTERN) { m ->
         m.groupValues[1] + "***" + m.groupValues[2]
     }
+    return SecretRedaction.redact(jsonSafe)
 }
 
 

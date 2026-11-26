@@ -16,6 +16,12 @@ import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.IntervalSnapshot
 import com.zouhu.speedlimit.data.nav.NavTrace
+import com.zouhu.speedlimit.data.service.ServiceFailureKind
+import com.zouhu.speedlimit.data.service.ServiceFailurePolicy
+import com.zouhu.speedlimit.data.service.ServiceHealth
+import com.zouhu.speedlimit.data.service.ServiceStatusSink
+import com.zouhu.speedlimit.data.service.ServiceStatusStore
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.domain.model.RoadData
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +42,10 @@ class BaiduCruiseProvider(
     private val pollIntervalMs: Long = 5_000L,
     /** VA-C01 capture; null in production defaults and in most tests. */
     private val trace: CruiseTraceSink? = null,
+    /** AppGraph passes false when the server AK is blank; no request is attempted. */
+    private val enabled: Boolean = true,
+    private val statusSink: ServiceStatusSink = ServiceStatusStore,
+    private val authPauseMs: Long = ServiceFailurePolicy.AUTH_PAUSE_MS,
 ) : SpeedLimitProvider {
     private val requestPolicy = CruiseRequestPolicy()
     private val _roadData = MutableStateFlow(RoadData())
@@ -52,6 +62,10 @@ class BaiduCruiseProvider(
     private var latestGps: GpsSample? = null
     private var lastGpsAt = 0L
     private var intervalCooldownUntil = 0L
+
+    /** Auth/quota pause; no request while now < pausedUntil. */
+    private var pausedUntil = 0L
+    private var lastFailureLogKey: String? = null
 
     /** Incremented by every start/stop; late responses from an older run are rejected. */
     @Volatile
@@ -70,17 +84,29 @@ class BaiduCruiseProvider(
 
     override fun startCruise() {
         if (job?.isActive == true) return
+        if (!enabled) {
+            statusSink.update { it.copy(cruise = ServiceHealth.UNCONFIGURED) }
+            return
+        }
         val generation = ++runGeneration
         // A new cruise session must not inherit the previous trip's road, track or
         // interval accumulation. The interval carry below is only for one running
         // session across an HTTP refresh, never across start/stop.
         clearState(setOffline = false)
         requestPolicy.resetSession()
+        pausedUntil = 0L
+        lastFailureLogKey = null
+        statusSink.update { it.copy(cruise = ServiceHealth.CONNECTING) }
         val initialDataGeneration = synchronized(roadLock) { dataGeneration }
         job = scope.launch {
             var loopDataGeneration = initialDataGeneration
             while (isActive) {
                 if (generation != runGeneration) return@launch
+                val loopNow = nowMs()
+                if (loopNow < pausedUntil) {
+                    delay(pollIntervalMs)
+                    continue
+                }
                 // A stale-fix/explicit reset invalidates the previous road epoch. Reset
                 // the request schedule too, otherwise a fresh GPS fix could have to wait
                 // out the old 30 s refresh timer before any road data is requested.
@@ -112,18 +138,37 @@ class BaiduCruiseProvider(
                             val dataGen = synchronized(roadLock) { dataGeneration }
                             val resp = if (decision.detection) api.detection(snapshot) else api.refresh(snapshot)
                             if (generation != runGeneration || !isActive) return@launch
-                            if (requestPolicy.onResponse(now, resp.status)) {
-                                val remain = requestPolicy.quotaRemainingMs(now)
-                                NavTrace.log(
-                                    "HTTP",
-                                    "quota 302, blocked ${remain / 60_000}min status=${resp.status} msg=${resp.message}",
-                                )
-                                Log.w(TAG, "cruise quota exhausted, backoff ${remain / 60_000} min")
+                            val quotaBlocked = requestPolicy.onResponse(now, resp.status)
+                            val failure = ServiceFailurePolicy.classify(resp.status, resp.message)
+                            if (failure != ServiceFailureKind.NONE) {
                                 _status.value = ConnectionStatus.OFFLINE
-                            }
-                            if (resp.status != 0) {
-                                _status.value = ConnectionStatus.OFFLINE
-                                Log.w(TAG, "cruise response status=${resp.status} msg=${resp.message}")
+                                if (ServiceFailurePolicy.isServicePaused(failure)) {
+                                    pausedUntil = now + when (failure) {
+                                        ServiceFailureKind.AUTH -> authPauseMs
+                                        else -> ServiceFailurePolicy.QUOTA_PAUSE_MS
+                                    }
+                                    clearState()
+                                    statusSink.update {
+                                        it.copy(
+                                            cruise = if (failure == ServiceFailureKind.AUTH) {
+                                                ServiceHealth.EXPIRED
+                                            } else {
+                                                ServiceHealth.QUOTA
+                                            },
+                                        )
+                                    }
+                                    logFailureOnce(failure, resp.status, resp.message)
+                                } else {
+                                    statusSink.update { it.copy(cruise = ServiceHealth.UNAVAILABLE) }
+                                    logFailureOnce(failure, resp.status, resp.message)
+                                }
+                                if (quotaBlocked) {
+                                    val remain = requestPolicy.quotaRemainingMs(now)
+                                    NavTrace.log(
+                                        "HTTP",
+                                        "quota 302, blocked ${remain / 60_000}min status=${resp.status}",
+                                    )
+                                }
                             } else {
                                 val mapped = BaiduMappers.toRoadData(resp, gps, now)
                                 synchronized(roadLock) {
@@ -143,6 +188,10 @@ class BaiduCruiseProvider(
                                         } else {
                                             ConnectionStatus.OFFLINE
                                         }
+                                        if (road.isValid) {
+                                            statusSink.update { it.copy(cruise = ServiceHealth.ACTIVE) }
+                                        }
+                                        lastFailureLogKey = null
                                         logger?.log(road, gps)
                                     }
                                 }
@@ -150,7 +199,8 @@ class BaiduCruiseProvider(
                         } catch (e: Exception) {
                             if (generation == runGeneration && isActive) {
                                 _status.value = ConnectionStatus.OFFLINE
-                                Log.w(TAG, "cruise request failed: ${e.javaClass.simpleName}: ${e.message}")
+                                statusSink.update { it.copy(cruise = ServiceHealth.UNAVAILABLE) }
+                                logFailureOnce(ServiceFailureKind.TRANSIENT, null, e.message)
                             }
                         }
                     }
@@ -165,7 +215,21 @@ class BaiduCruiseProvider(
         job?.cancel()
         job = null
         api.cancelCurrent()
+        pausedUntil = 0L
+        lastFailureLogKey = null
         clearState()
+        statusSink.update {
+            it.copy(cruise = if (enabled) ServiceHealth.IDLE else ServiceHealth.UNCONFIGURED)
+        }
+    }
+
+    private fun logFailureOnce(kind: ServiceFailureKind, status: Int?, message: String?) {
+        val key = "$kind:$status"
+        if (key == lastFailureLogKey) return
+        lastFailureLogKey = key
+        val safe = SecretRedaction.redact(message)
+        Log.w(TAG, "cruise service $kind status=$status msg=$safe")
+        NavTrace.log("HTTP", "service $kind status=$status")
     }
 
     override fun updateLocation(sample: GpsSample) {

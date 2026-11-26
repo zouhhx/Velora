@@ -20,7 +20,7 @@
 13. 红绿灯"黄闪全暗"等代码缺陷（D1-D6）修复优先级。
 
 ## D. 信息缺失/可能永久丢失（诚实承认）
-- 早期 SpeedMeter 加速/零百的**完整**算法/状态机细节：仅 transcript msg16 交接文+memory 概述，未逐行恢复；如需深入须读 D:\1\SpeedMeter 源码。
+- 早期 SpeedMeter 加速/零百的**完整**算法/状态机细节：仅 transcript msg16 交接文+memory 概述，未逐行恢复；如需深入须读 <workspace>\SpeedMeter 源码。
 - 11-09 多轮 UI 迭代中**被否决的中间变体**的具体样式：仅用户反馈文字，无完整存档（部分在 visualizations 目录）。
 - 早期权限闪退(B3)的**确切根因与复验记录**：transcript 有反馈但修复验证记录不全，标 🔧U。
 - 超视距**完整官方协议**（心跳/重连/错误码/计费）：公开文档不全，docs/BAIDU_PROTOCOL.md 已标待确认。

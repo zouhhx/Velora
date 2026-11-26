@@ -5,6 +5,9 @@ import com.zouhu.speedlimit.data.map.baidu.BaiduResponse
 import com.zouhu.speedlimit.data.map.baidu.BaiduResult
 import com.zouhu.speedlimit.data.map.baidu.BaiduRoute
 import com.zouhu.speedlimit.data.map.baidu.CruiseRoadApi
+import com.zouhu.speedlimit.data.service.ServiceHealth
+import com.zouhu.speedlimit.data.service.ServiceStatus
+import com.zouhu.speedlimit.data.service.ServiceStatusSink
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
 import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.LocationSource
@@ -269,6 +272,82 @@ class BaiduCruiseProviderLifecycleTest {
             provider.stopCruise()
             provider.startCruise()
             assertEquals(RoadData(), provider.observeRoadData().value)
+        } finally {
+            provider.stopCruise()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `disabled provider performs no request`() {
+        val calls = AtomicInteger(0)
+        val api = object : CruiseRoadApi {
+            override fun detection(track: List<GpsSample>): BaiduResponse {
+                calls.incrementAndGet()
+                return response(speedCamera(60))
+            }
+            override fun refresh(track: List<GpsSample>): BaiduResponse = detection(track)
+            override fun cancelCurrent() = Unit
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var clock = System.currentTimeMillis()
+        val provider = BaiduCruiseProvider(
+            api = api,
+            scope = scope,
+            nowMs = { clock },
+            pollIntervalMs = 20L,
+            enabled = false,
+        )
+        try {
+            provider.connect()
+            provider.startCruise()
+            provider.updateLocation(validSample(clock))
+            Thread.sleep(120)
+            assertEquals(0, calls.get())
+            assertEquals(RoadData(), provider.observeRoadData().value)
+        } finally {
+            provider.stopCruise()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `auth failure clears stale road data and pauses requests`() {
+        val calls = AtomicInteger(0)
+        val api = object : CruiseRoadApi {
+            override fun detection(track: List<GpsSample>): BaiduResponse {
+                calls.incrementAndGet()
+                return BaiduResponse(status = 403, message = "服务未开通或已过期")
+            }
+            override fun refresh(track: List<GpsSample>): BaiduResponse = detection(track)
+            override fun cancelCurrent() = Unit
+        }
+        var status = ServiceStatus()
+        val sink = object : ServiceStatusSink {
+            override fun update(transform: (ServiceStatus) -> ServiceStatus) {
+                status = transform(status)
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var clock = System.currentTimeMillis()
+        val provider = BaiduCruiseProvider(
+            api = api,
+            scope = scope,
+            nowMs = { clock },
+            pollIntervalMs = 20L,
+            statusSink = sink,
+            authPauseMs = 60_000L,
+        )
+        try {
+            provider.connect()
+            provider.startCruise()
+            provider.updateLocation(validSample(clock))
+            waitUntil { calls.get() == 1 }
+            waitUntil { status.cruise == ServiceHealth.EXPIRED }
+            assertEquals(RoadData(), provider.observeRoadData().value)
+
+            Thread.sleep(150)
+            assertEquals(1, calls.get())
         } finally {
             provider.stopCruise()
             scope.cancel()

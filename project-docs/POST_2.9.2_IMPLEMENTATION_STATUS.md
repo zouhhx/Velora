@@ -6,7 +6,7 @@
 >
 > 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)。通过 `VA-*` 编号逐一对应。
 >
-> 最近更新：**2026-11-22（2.9.4 封版）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-11-26（开源脱敏/双 AK/高级服务降级，见 §19；2.9.4 封版记录保留）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -37,6 +37,7 @@
 | B3b | `57452d5`（post-2.9.2，未发版） | I02 区间配对、N01/N02/N03 失败闭环、N04 部分 guard | 最终 `testDebugUnitTest` 134/0 failures/2 skipped；`assembleDebug` 成功 | 未执行 |
 | B4 | 已收官（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`、`32ac15f`、`851aacb`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21、地图恢复、配额节流、AUTH 脱敏 | JVM `151/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
 | B5 | `16797e8`（2.9.4/36，封版） | 仅 F10/F01/F02/G03 四项：RESUMED 门控、启动 token 边界、真实/演示互斥、Horizon 真实 loc.ts | JVM `166/0/2`；lint 0；`assembleDebug` 成功 | 2026-11-22 装机冒烟通过：主页定位/限速、演示、真实导航启停正常；极窄窗口/G03 道路样本顺路观察 |
+| B6 | 工作区（基于 `614d24c`/v2.9.4，未提交） | 开源脱敏、双 AK 配置/加密存储、空配置与权限过期退避、日志脱敏 | JVM `175/0/2`；lint 0 errors；`assembleDebug` 成功 | 未真机；动态地图 AK 注入待验证 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -478,7 +479,7 @@
 | VA-D02 跨源字段新鲜度 | 失效源不贡献字段；identity/camera/interval 来源统一 | 按字段独立 timestamp、route_id/linkId 语义归一化；需源冲突真实样本 | 暂缓（数据） |
 | VA-E01 退役网关 | 网关实现与 22 条测试已删；NoOpProvider 占位 | 迁移与兼容设置字段仍保留（有意） | 已部分解决 |
 | VA-L02 灯时间戳 | 缺失/远未来时间戳隐藏；+2 测试 | 不同方向各自 timestamp 仍取首条；需原始响应 | 暂缓（数据） |
-| VA-E02 测试覆盖 | **166 JVM 测试**；4 条 instrumentation 在 SM-S9210 4/4 通过 | Compose/SDK 回调无可执行回归；完整点按流程未自动化 | 持续补测，不单独立项 |
+| VA-E02 测试覆盖 | **175 JVM 测试**（B6 新增 9：服务降级/脱敏/空配置/鉴权退避）；4 条 instrumentation 在 SM-S9210 4/4 通过 | Compose/SDK 回调无可执行回归；完整点按流程未自动化 | 持续补测，不单独立项 |
 | VA-F01 导航启动窗口 | 320ms 启动门、token 边界无效化与 instrumentation 4/4；新增 JVM 测试 | 手动 320ms 内改选未做 | 部分解决；真机快检 |
 | VA-F02 1.2s 内点总览 | F08 室内已验证；新增 NavModePolicy 真实/演示互斥 JVM 测试 | 手动 1.2s 连点未做 | 部分解决；真机快检 |
 
@@ -755,3 +756,57 @@
 
 - 对 `v2.9.2 → v2.9.4` 完成独立只读代码审查（不修改 `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`）：**0 阻断 Bug / 0 回归**。
 - 可选观察项：`HorizonLocStamp` 依赖 `GpsSample.timestampMs`（wall clock）；未开网络对时的设备可能存在时钟漂移，后续可选评估 `elapsedRealtimeNanos` 双时钟校验。当前不阻塞 v2.9.4，也不为此开联网测试。
+
+## 19. 开源脱敏、双 AK 配置与高级服务降级（2026-11-26，工作区）
+
+> 起点：`v2.9.4` / 36（HEAD `614d24c`）。本轮只改开源配置与降级保护，不改 `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`（保持只读），不改包名/签名，不跑百度在线 API 测试。
+
+### 19.1 扫描结果（仅报告，不重写历史）
+
+- 工作区真实密钥曾出现在：
+  - `docs/BAIDU_LANE_TICKET.md`（服务端 AK、Android 应用端 AK）；
+  - `docs/legacy/2026-11-19/_audit_user_messages.txt`（两套 AK、MiMo Key、历史百度 auth 的 token/sk/uid、历史微信缓存路径）；
+  - `docs/legacy/2026-11-19/handoff-original-2026-11-14/HANDOFF.md`（两套 AK、MiMo Key）；
+  - 以及被上述文档派生的旧根目录文档（如 `DEVELOPMENT_HISTORY`、`NEW_AGENT_AUDIT`）。
+- 已脱敏：当前工作区上述真实 AK/SK/MiMo Key 与 `wxid_*` 已替换为占位符；本地绝对路径（工作区/用户目录/旧微信缓存）已在非只读文档中替换为 `<workspace>` / `<home>` / `<local-path>`。
+- `local.properties`、`backend/.env` 仍在本机保留真实值，但已被 `.gitignore` 排除，当前未被 Git 跟踪；不得上传。`dist/*.apk`、`*.jks`、`*.keystore`、日志/JSONL 也已排除。
+- **仍需你确认的隐私内容**：`docs/legacy/2026-11-19/_audit_user_messages.txt` 虽已去除 AK/SK/MiMo/`wxid`，但仍含历史用户消息、GPS 轨迹/坐标和速度日志；若开源仓库不保留原始审计材料，建议在历史清理时一起移出公开树（本地归档保留）。`docs/evidence/` 也是历史证据材料，发布前应再次确认是否公开。
+- **Git 历史含密钥的 commit（尚未重写）**：
+  - `2c373f1`：`docs/BAIDU_LANE_TICKET.md`（两套 AK）；
+  - `a8cef2c`：`HANDOFF.md`、`NEW_AGENT_AUDIT.md`、`docs/handoff-original-2026-11-14/HANDOFF.md`（AK/MiMo）；
+  - `b979410`：根目录 `HANDOFF.md`、`BUG_TRACKER.md`、`NEW_AGENT_AUDIT.md`（AK/MiMo）；
+  - `7114631`：`docs/legacy/2026-11-19/_audit_user_messages.txt`（两套 AK、MiMo、`wxid_*`）。
+  - `local.properties` / `backend/.env` 从未被 Git 跟踪；历史中没有 `*.apk`。
+  - **`v2.9.4` tag（`614d24c`）的树仍包含旧文档密钥**；清理前不要推送 tag/分支，否则原样泄露。历史清理必须覆盖所有 refs/tags，或改用干净 orphan 仓库。
+- **历史清理方案（待确认后执行）**：优先新建干净 orphan 仓库/只推送脱敏快照；若保留历史，用 `git filter-repo --replace-text` 对上述 commit/路径做全 refs 重写并只向新 remote 强推。无论采用哪种方案，都应先轮换百度 AK/SK、MiMo Key（服务到期不等于密钥未泄露），并保留原私有仓库备份。
+
+### 19.2 双 AK 与安全存储
+
+- 新增 `data/settings/SecretStore.kt`：`EncryptedSharedPreferences`（Android Keystore）保存服务端 AK/SK、MiMo Key、Android 应用端 AK；旧的 no-backup DataStore `direct_ak` 只在启动时一次性迁移后删除。
+- 设置页“数据服务（可选）”提供四项输入/修改/恢复内置，列表只显示 `前4+••••+后2`；输入框使用密码视觉变换。服务端 AK 保存后由 `AppGraph` 重建 Provider 并重连；MiMo Key 下一次播报生效；地图 AK 需重启 App。
+- 服务端 AK/SK 与地图 AK 分离：服务端 AK 仍走 `HORIZON_AK` 逻辑及 `api_cruise`/lamp；地图 AK 走 `BuildConfig.BAIDU_MAP_AK` / Manifest，并在 `BaiduMapSdk.initialize` 前调用 `SDKInitializer.setApiKey`（已用 `base-9.0.0.aar` 的 `javap` 核实方法存在；真机动态生效仍待验证）。
+- `local.properties.example` 已加入；`README.md` §4.1 补充两套 AK 申请、包名+SHA-1、工单开通超视距/红绿灯、MiMo Key 与编译期回退说明。
+- SK 说明：当前百度接口仅以 AK 鉴权，SK 加密保存为可选的未来签名备用，不参与当前请求；空 AK 才视为服务端未配置。
+
+### 19.3 未配置/过期优雅降级
+
+- 服务端 AK 为空：`AppGraph` 使用 `NoOpProvider`，不创建 Horizon WebSocket/HTTP/lamp；设置页显示“未配置服务端 AK”，三项状态为“未配置（不请求）”。
+- 新增 `data/service/ServiceFailurePolicy.kt` 与 `ServiceStatusStore`：
+  - 302/配额：暂停 15 分钟；401/403 或“权限/未开通/过期/失效”等消息：暂停 30 分钟；普通网络/未知非 0 状态按 2s→30s 退避。
+  - Horizon 鉴权失败不再每 30s 重连刷日志：一次告警、长退避；lamp 失败时暂停轮询并按状态展示；HTTP 鉴权/配额失败清空旧 `RoadData`，避免旧电子眼/区间继续显示。
+  - 所有失败日志通过 `SecretRedaction` 脱敏；`NavTrace`、`CameraTraceJson`、`LampDynamicClient`、Horizon 诊断页均接入脱敏。
+- 设置页状态展示：超视距/红绿灯/HTTP 巡航分别为“未配置/连接中/正常/暂不可用/未开通或已过期/配额已用尽”；不影响基础 GPS 车速表、地图浏览与导航。
+
+### 19.4 本轮验证
+
+- JVM：**175 / 0 failures / 2 live skipped**（新增 `ServiceFailurePolicyTest` 4、`SecretRedactionTest` 3、`BaiduCruiseProviderLifecycleTest` 2：空配置不请求、鉴权失败清空并按 30 分钟暂停）。
+- `:app:lintDebug`：**0 errors**（49 warnings、6 hints，均为既有 debug 文本类提示）。
+- `assembleDebug`：**BUILD SUCCESSFUL**；未运行 `build.ps1`，未覆盖 `dist/Velora-preview-debug.apk`。
+- 未执行真机/道路/在线 API 测试；动态地图 AK 注入、设置页保存后重连、锁屏 TTS 仍需真机顺路验证。
+
+### 19.5 剩余风险 / 待确认
+
+- **Git 历史清理尚未执行**；当前 commit 仍可检出旧密钥。上传 GitHub 前必须先确认清理方案并轮换密钥。
+- `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 内含历史本地路径，因只读约束未改；如开源审核不接受路径，需要单独授权决定是否复制/脱敏发布版。
+- 服务端 SK 当前不参与签名；若后续百度要求 `sn`，需要新增签名实现与测试，不能假设 SK 已生效。
+- 高级服务权限/配额的真实返回码仍需用现有日志或控制台确认；本轮只按分类策略处理，不做在线探测。

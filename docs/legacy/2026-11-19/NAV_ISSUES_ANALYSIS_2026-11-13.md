@@ -1,7 +1,7 @@
 # Velora 导航问题分析报告
 
 - 日期：2026-11-13
-- 当前分析基线：`D:\1\SpeedLimitMeter` 工作树，版本 `2.3.6 / versionCode 19` 的源码与构建产物
+- 当前分析基线：`<workspace>` 工作树，版本 `2.3.6 / versionCode 19` 的源码与构建产物
 - 输入证据：用户提供的两张路线规划截图（南京南，路线 1 与路线 3），以及当前代码
 - 本轮状态：**仅分析、定位、制定计划；未修改任何业务代码或配置文件**
 - 不在本次范围：红绿灯胶囊、车道显示（等待路试反馈）；仪表盘限速显示（已修复，保持不动）
@@ -73,11 +73,11 @@ NavSearchScreen 选中 POI
 
 关键位置：
 
-- 搜索页传参：[NavSearchScreen.kt:163](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L163)、[NavSearchScreen.kt:173](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L173)
-- `fittedRoute` 状态：[MapScreen.kt:357](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L357)
-- 首次相机：[MapScreen.kt:454](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L454)
-- GPS recenter：[MapScreen.kt:490](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L490)
-- fit 逻辑：[MapScreen.kt:571](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L571)
+- 搜索页传参：[NavSearchScreen.kt:163](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L163)、[NavSearchScreen.kt:173](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L173)
+- `fittedRoute` 状态：[MapScreen.kt:357](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L357)
+- 首次相机：[MapScreen.kt:454](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L454)
+- GPS recenter：[MapScreen.kt:490](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L490)
+- fit 逻辑：[MapScreen.kt:571](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt#L571)
 
 ### 2.3 已确认的代码缺陷
 
@@ -176,13 +176,13 @@ NavSearchScreen "开始导航"
 
 关键位置：
 
-- 开始按钮：[NavSearchScreen.kt:214](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L214)
-- 路线成功/TO_NAVI：[BaiduNavSource.kt:184](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L184)
-- 选路：[BaiduNavSource.kt:235](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L235)
-- `startGuide`：[BaiduNavSource.kt:290](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L290)
-- `onCreate`：[BaiduNavSource.kt:316](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L316)
-- guide 宿主：[CruiseScreen.kt:150](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/CruiseScreen.kt#L150)
-- 搜索页移除：[CruiseScreen.kt:473](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/CruiseScreen.kt#L473)
+- 开始按钮：[NavSearchScreen.kt:214](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L214)
+- 路线成功/TO_NAVI：[BaiduNavSource.kt:184](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L184)
+- 选路：[BaiduNavSource.kt:235](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L235)
+- `startGuide`：[BaiduNavSource.kt:290](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L290)
+- `onCreate`：[BaiduNavSource.kt:316](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt#L316)
+- guide 宿主：[CruiseScreen.kt:150](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/CruiseScreen.kt#L150)
+- 搜索页移除：[CruiseScreen.kt:473](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/CruiseScreen.kt#L473)
 
 ### 3.3 已确认的代码风险
 
@@ -263,7 +263,7 @@ adb shell ls /data/tombstones
 
 ### 4.1 已确认的代码事实
 
-[NavSearchScreen.kt:82-119](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L82)：
+[NavSearchScreen.kt:82-119](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt#L82)：
 
 1. 要求 `gpsHasFix`；
 2. 使用 `GeoCoder.reverseGeoCode` 从当前定位解析城市；
@@ -364,11 +364,11 @@ adb shell ls /data/tombstones
 ## 8. 证据来源
 
 - 本仓库代码：
-  - [NavSearchScreen.kt](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt)
-  - [MapScreen.kt](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt)
-  - [BaiduNavSource.kt](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt)
-  - [CruiseScreen.kt](file:///D:/1/SpeedLimitMeter/app/src/main/java/com/zouhu/speedlimit/ui/screen/CruiseScreen.kt)
-  - [PHASE0_G0.md](file:///D:/1/SpeedLimitMeter/docs/PHASE0_G0.md)
+  - [NavSearchScreen.kt](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/nav/NavSearchScreen.kt)
+  - [MapScreen.kt](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/MapScreen.kt)
+  - [BaiduNavSource.kt](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/data/nav/BaiduNavSource.kt)
+  - [CruiseScreen.kt](file:///<workspace>/app/src/main/java/com/zouhu/speedlimit/ui/screen/CruiseScreen.kt)
+  - [PHASE0_G0.md](file:///<workspace>/docs/PHASE0_G0.md)
 - 百度 POI 检索官方文档：<https://lbs.baidu.com/index.php?title=androidsdk/guide/search/poi>
 - 百度地点检索文档（cityLimit 说明）：<https://lbsyun.baidu.com/index.php?oldid=14901&title=%E5%9C%B0%E7%82%B9%E6%A3%80%E7%B4%A2>
 

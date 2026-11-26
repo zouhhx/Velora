@@ -129,15 +129,15 @@
 
 - 用户决定：**只保留 2.9.2 源码基线 + 2.10.0 实验源码**；其他版本、旧包、旧备份不再保留/不再回滚。
 - 2.9.2 已提交到 `main`（代码基线 `bbdc2a6`），并打 tag `v2.9.2`。
-- 2.10.0 独立 `NavActivity` 仅作为实验源码归档到 `D:/1/archive/Velora-2.10.0-navactivity/`：
+- 2.10.0 独立 `NavActivity` 仅作为实验源码归档到 `<workspace>/archive/Velora-2.10.0-navactivity/`：
   - **实验性开发，已弃用，不用于后续开发**；
   - source.zip 已移除 `local.properties`，不携带密钥。
-- 零百加速旧项目归档到 `D:/1/archive/SpeedMeter-accel-zero100/`：
+- 零百加速旧项目归档到 `<workspace>/archive/SpeedMeter-accel-zero100/`：
   - **已过期、目前不需要、不参与 Velora 开发**。
 - 关键 2.9.3/2.9.4 提交：`6146e14`（地图模式/移除无效 JNI）、`16797e8`（2.9.4 四项加固）、`282d17d`（v2.9.4 封版文档）。
 - 旧交接/审计/计划文档统一归档到 `docs/legacy/2026-11-19/`，并加过期说明；当前知识库仍为 `project-docs/`。
 - 旧 `dist` 版本、旧 `backups`、旧 `apk-share`、冗余 `SpeedLimitMeter-navi` worktree、`app/build` 已清理；仅保留当前 `dist/Velora-preview-debug.apk`。
-- 清理后 `D:/1` 从约 4.6G 降至约 0.45G（以实际 `du` 为准）。
+- 清理后 `<workspace>` 从约 4.6G 降至约 0.45G（以实际 `du` 为准）。
 
 ## 8. post-2.9.2 审查修复批次（B1–B5，已进入 v2.9.4 基线）
 

@@ -12,7 +12,7 @@
 | Kotlin / compose / serialization plugin | 2.2.20 |
 | Compose BOM | 2024.06.00（Compose 1.6.8 / Material3 1.2.1） |
 | compileSdk / targetSdk / minSdk | 34 / 34 / 26 |
-| JDK | 17（`D:\1\.tools\jdk17`） |
+| JDK | 17（`<workspace>\.tools\jdk17`） |
 | 关键依赖 | core-ktx 1.13.1 · activity-compose 1.9.0 · lifecycle 2.8.2 · datastore-preferences 1.1.1 · coroutines 1.9.0 · OkHttp 4.12.0 · kotlinx-serialization-json 1.7.3 |
 
 > 锁定旧 BOM/androidx 以避开缺失的 android-35；首次依赖同步走阿里云镜像（settings.gradle），无需代理。

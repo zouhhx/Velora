@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.zouhu.speedlimit.data.audio.BeepPlayer
 import com.zouhu.speedlimit.data.location.LocationStatus
 import com.zouhu.speedlimit.data.location.LocationTier
+import com.zouhu.speedlimit.data.service.ServiceStatus
+import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.data.settings.AppSettings
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.engine.DistanceFormat
@@ -67,6 +69,14 @@ data class CruiseUiState(
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
     val directAk: String = "",
+    /** Optional server SK; never displayed raw. */
+    val serverSk: String = "",
+    /** TTS key for the masked Settings row. */
+    val mimoKey: String = "",
+    /** Map/navi/search AK; static-image fallback must not borrow the server AK. */
+    val mapAk: String = "",
+    /** Optional Baidu services health for a gentle Settings status. */
+    val serviceStatus: ServiceStatus = ServiceStatus(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -85,14 +95,25 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val roadFlow = AppGraph.providerFlow.flatMapLatest { it.observeRoadData() }
+            val settingsAndService = combine(
+                settingsRepo.settings,
+                ServiceStatusStore.state,
+            ) { settings, service -> settings to service }
             combine(
                 roadFlow,
                 locationRepo.latest,
                 locationRepo.status,
-                settingsRepo.settings,
+                settingsAndService,
                 _navActive,
-            ) { road, gps, status, settings, navActive ->
-                build(road, gps, status, settings, navActive)
+            ) { road, gps, status, settingsAndStatus, navActive ->
+                build(
+                    road,
+                    gps,
+                    status,
+                    settingsAndStatus.first,
+                    navActive,
+                    settingsAndStatus.second,
+                )
             }
                 .flowOn(Dispatchers.Default)
                 .distinctUntilChanged()
@@ -113,6 +134,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         status: LocationStatus,
         settings: AppSettings,
         navActive: Boolean,
+        serviceStatus: ServiceStatus,
     ): CruiseUiState {
         // Road data is withheld unless the position is current and link-accurate: a 500 m
         // network fix would otherwise produce a confident speed limit for the wrong road.
@@ -173,6 +195,10 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             latitude = gps.latitude,
             longitude = gps.longitude,
             directAk = settings.directAk,
+            serverSk = settings.serverSk,
+            mimoKey = settings.mimoKey,
+            mapAk = settings.mapAk,
+            serviceStatus = serviceStatus,
         )
     }
 
@@ -182,8 +208,14 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { settingsRepo.setKeepScreenOn(v) } }
     fun setDayNightMode(v: String) { viewModelScope.launch { settingsRepo.setDayNightMode(v) } }
     fun setDirectAk(v: String) { viewModelScope.launch { settingsRepo.setDirectAk(v) } }
+    fun setServerSk(v: String) { viewModelScope.launch { settingsRepo.setServerSk(v) } }
+    fun setMimoKey(v: String) { viewModelScope.launch { settingsRepo.setMimoKey(v) } }
+    fun setMapAk(v: String) { viewModelScope.launch { settingsRepo.setMapAk(v) } }
 
     fun resetDirectAk() { viewModelScope.launch { settingsRepo.resetDirectAk() } }
+    fun resetServerSk() { viewModelScope.launch { settingsRepo.resetServerSk() } }
+    fun resetMimoKey() { viewModelScope.launch { settingsRepo.resetMimoKey() } }
+    fun resetMapAk() { viewModelScope.launch { settingsRepo.resetMapAk() } }
 
     override fun onCleared() {
         beepPlayer.release()

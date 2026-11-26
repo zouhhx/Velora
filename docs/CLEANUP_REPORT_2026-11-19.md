@@ -1,16 +1,16 @@
 # 清理执行报告（2026-11-19，已执行）
 
-> 范围：`D:\1`（工作区根）与 `D:\1\SpeedLimitMeter`（主项目）。
+> 范围：`<workspace>`（工作区根）与 `<workspace>`（主项目）。
 > 原则：**先备份/归档，再删除；不删源码、备份、设计资产、密钥、`.git`、`.workbuddy`**。
 > 当前状态：**已执行。** 2.9.2 已提交为 `main` 基线（`bbdc2a6` / tag `v2.9.2`）；2.10.0 实验源码已脱敏归档；旧文档已归档；旧版本/旧包/旧备份已清理。
-> 清理后：`D:/1` 约从 **4.6G → 0.45G**；`SpeedLimitMeter/dist` 仅保留当前 2.9.2 APK。
+> 清理后：`<workspace>` 约从 **4.6G → 0.45G**；`SpeedLimitMeter/dist` 仅保留当前 2.9.2 APK。
 > 第 2–7 节是执行前的分类/方案；实际执行结果见 §8。
 
 ---
 
 ## 1. 总览
 
-`D:\1` 总大小约 **4.6G**，主要占用：
+`<workspace>` 总大小约 **4.6G**，主要占用：
 
 | 目录/文件 | 大小 | 性质 |
 |---|---:|---|
@@ -50,7 +50,7 @@
 - 状态：`git status` 干净，分支 `feature/navi-phase0`，HEAD `01a1bb6`。
 - 性质：Phase0 探针 worktree；项目文档已多次标注“已并入 main、冗余”。
 - 影响：`git worktree remove` 只移除工作区，不删除分支；需要时可重新 checkout。
-- 建议：确认后 `git worktree remove D:/1/SpeedLimitMeter-navi`。
+- 建议：确认后 `git worktree remove <workspace>-navi`。
 - 预计回收：**约 764M**。
 
 ### A4. `apk-share/`（121M）
@@ -161,7 +161,7 @@
 
 ## 6. 建议执行顺序（确认后）
 
-1. 先建 `D:\1\backups\cleanup-2026-11-19\`，把要删的旧 APK/ZIP 的**文件名+大小+SHA256**写成清单；必要时先移动到这里，不直接删。
+1. 先建 `<workspace>\backups\cleanup-2026-11-19\`，把要删的旧 APK/ZIP 的**文件名+大小+SHA256**写成清单；必要时先移动到这里，不直接删。
 2. 清理 A 类（app/build、根 build、apk-share、重复 APK、navi worktree）。
 3. 按版本整理 `dist`：保留当前 2.9.2 + 2.7/2.8 稳定 + 2.9.3/2.10 实验归档；旧版本先移到 `backups/cleanup-2026-11-19/dist-old/`，确认后再删除。
 4. 旧文档只归档/加导航，不删除。
@@ -179,9 +179,9 @@
 ## 8. 实际执行结果（2026-11-19）
 
 - 2.9.2 代码 + 当前文档 -> `main` 基线 commit `bbdc2a6`，tag `v2.9.2`。
-- 2.10.0 实验源码 -> `D:/1/archive/Velora-2.10.0-navactivity/source.zip`（已移除 `local.properties`），目录内 README 明确“实验性、已弃用、不用于开发”。
-- 零百加速旧项目 -> `D:/1/archive/SpeedMeter-accel-zero100/`，README 明确“已过期、目前不需要”。
-- 旧文档 -> `D:/1/SpeedLimitMeter/docs/legacy/2026-11-19/`，含过期说明；根目录不再留有旧交接文档。
+- 2.10.0 实验源码 -> `<workspace>/archive/Velora-2.10.0-navactivity/source.zip`（已移除 `local.properties`），目录内 README 明确“实验性、已弃用、不用于开发”。
+- 零百加速旧项目 -> `<workspace>/archive/SpeedMeter-accel-zero100/`，README 明确“已过期、目前不需要”。
+- 旧文档 -> `<workspace>/docs/legacy/2026-11-19/`，含过期说明；根目录不再留有旧交接文档。
 - 已删除：旧 `dist` 43 个历史 APK/ZIP、`backups/`、`apk-share/`、`SpeedLimitMeter-navi/`、`app/build/`、项目根 `build/`、旧 before-backend zip/manifest、旧 feature/navi worktree/分支。
 - 保留：当前 `dist/Velora-preview-debug.apk`（2.9.2，MD5 `7ff14ca1…`）、`project-docs/`、`docs/` 当前资料、`brand-name-icon/`、`research/`、`.tools/`、`.workbuddy/`。
-- 清单：`D:/1/archive/CLEANUP_MANIFEST_2026-11-19.txt`。
+- 清单：`<workspace>/archive/CLEANUP_MANIFEST_2026-11-19.txt`。

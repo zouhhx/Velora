@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.data.log
 
 import com.zouhu.speedlimit.data.map.baidu.CruiseCallTrace
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.domain.model.GpsSample
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -75,7 +76,7 @@ internal object CameraTraceJson {
                 "resp",
                 buildJsonObject {
                     put("status", trace.response.status)
-                    put("message", trace.response.message)
+                    put("message", SecretRedaction.redact(trace.response.message))
                     put(
                         "routes",
                         buildJsonArray {
@@ -119,7 +120,7 @@ internal object CameraTraceJson {
                 buildJsonObject {
                     put("bytes", raw.toByteArray(Charsets.UTF_8).size)
                     put("truncated", truncated)
-                    put("body", body)
+                    put("body", SecretRedaction.redact(body))
                 },
             )
         }.toString()

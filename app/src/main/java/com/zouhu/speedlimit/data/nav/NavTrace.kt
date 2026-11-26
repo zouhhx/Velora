@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -75,7 +76,7 @@ internal object NavTrace {
     }
 
     fun log(tag: String, message: String) {
-        val line = "${clock.format(Date())} [$tag] $message"
+        val line = "${clock.format(Date())} [$tag] ${SecretRedaction.redact(message)}"
         Log.i("VeloraNavTrace", line)
         synchronized(lock) {
             runCatching { file?.appendText(line + "\n") }
@@ -89,7 +90,7 @@ internal object NavTrace {
         val d = dir ?: return
         val block = buildString {
             appendLine("==== $stamp thread=${thread.name} armedAt=$armedReason")
-            appendLine(throwable.stackTraceToString())
+            appendLine(SecretRedaction.redact(throwable.stackTraceToString()))
             appendLine()
         }
         runCatching {

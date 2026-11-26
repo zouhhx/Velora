@@ -249,8 +249,8 @@ Velora 的地图 = **百度地图 SDK 9.0.2 的原生地图视图**（底图、�
 
 **备份**
 
-- 2.9.2 基线：`D:\1\backups\Velora-2.9.2-20261118-0925\`（`source.zip` + `SHA256SUMS.txt` + APK + `RESTORE.md`）
-- 2.10.0 留档：`D:\1\backups\Velora-2.10.0-navactivity-20261118-1048\source.zip`
+- 2.9.2 基线：`<workspace>\backups\Velora-2.9.2-20261118-0925\`（`source.zip` + `SHA256SUMS.txt` + APK + `RESTORE.md`）
+- 2.10.0 留档：`<workspace>\backups\Velora-2.10.0-navactivity-20261118-1048\source.zip`
 
 ---
 

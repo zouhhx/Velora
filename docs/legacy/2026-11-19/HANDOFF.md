@@ -12,7 +12,7 @@ Velora 是独立 Android GPS 限速巡航测速仪（Kotlin + Compose，`com.zou
 
 | 项 | 实际状态 |
 |---|---|
-| 主仓库 | `D:\1\SpeedLimitMeter`，唯一开发位置 |
+| 主仓库 | `<workspace>`，唯一开发位置 |
 | 分支 | `main` |
 | HEAD | `0469507`（2026-11-15 13:19，docs: clarify personalized map pricing/compliance wording） |
 | 提交数 | **25** |

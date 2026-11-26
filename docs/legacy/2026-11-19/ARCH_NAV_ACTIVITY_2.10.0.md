@@ -2,7 +2,7 @@
 
 - 版本：2.10.0 / versionCode 36
 - APK：`dist/Velora-2.10.0.zip`（MD5 `6e28a18a…`）
-- 回退基线：`D:\1\backups\Velora-2.9.2-20261118-0925\`（未改动，随时可回）
+- 回退基线：`<workspace>\backups\Velora-2.9.2-20261118-0925\`（未改动，随时可回）
 
 ---
 
@@ -64,5 +64,5 @@ MainActivity（onResume → 重新绑定导航源 → 地图复位）
 
 ## 6. 回退
 
-- 装回 `D:\1\backups\Velora-2.9.2-20261118-0925\Velora-2.9.2.zip`；
+- 装回 `<workspace>\backups\Velora-2.9.2-20261118-0925\Velora-2.9.2.zip`；
 - 或按该目录 `RESTORE.md` 还原源码（`NavActivity` 可留着不引用，不影响 2.9.2 行为）。
