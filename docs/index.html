@@ -1,0 +1,1084 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Velora · 巡航 UI 交互演示</title>
+<style>
+  :root{
+    --bg:#050506;
+    --panel:rgba(20,20,22,.82);
+    --surface:#1c1c1e;
+    --surface2:#2c2c2e;
+    --surface3:#3a3a3c;
+    --gauge-track:#2b2b2e;
+    --text:#fff;
+    --muted:#98989d;
+    --dim:#636366;
+    --mint:#0a84ff;
+    --amber:#ff9f0a;
+    --red:#ff453a;
+    --sign:#ff3b30;
+    --blue:#64d2ff;
+    --green:#30d158;
+    --line:rgba(255,255,255,.10);
+    --radius:26px;
+    --sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{min-width:300px;background:var(--bg)}
+  body{
+    margin:0;
+    min-height:100vh;
+    color:var(--text);
+    font-family:var(--sans);
+    background:
+      radial-gradient(ellipse at 16% 0%, rgba(10,132,255,.10), transparent 34%),
+      radial-gradient(ellipse at 90% 8%, rgba(100,210,255,.07), transparent 28%),
+      linear-gradient(180deg,#08090c 0%,#030304 100%);
+    -webkit-font-smoothing:antialiased;
+  }
+  button,input{font:inherit}
+  button{color:inherit}
+  .page{max-width:1500px;margin:0 auto;padding:30px 30px 44px}
+  .hero{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:0 2px 24px}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+  .brand-mark{
+    width:34px;height:34px;border-radius:12px;
+    display:grid;place-items:center;
+    background:linear-gradient(145deg,rgba(10,132,255,.34),rgba(100,210,255,.08));
+    border:1px solid rgba(100,210,255,.28);
+    box-shadow:0 0 24px rgba(10,132,255,.14);
+    font-weight:700;font-size:16px;color:#bfe6ff;
+  }
+  .brand-name{font-size:13px;font-weight:700;letter-spacing:.22em}
+  .brand-sub{font-size:10px;color:var(--dim);letter-spacing:.08em;margin-top:2px}
+  h1{font-size:clamp(24px,3vw,38px);line-height:1.12;letter-spacing:-.035em;font-weight:650;margin:0;max-width:760px}
+  .hero p{color:var(--muted);font-size:13px;line-height:1.7;max-width:700px;margin:12px 0 0}
+  .hero-meta{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:0 0 auto;padding-bottom:4px}
+  .pill{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border:1px solid var(--line);background:rgba(255,255,255,.035);border-radius:999px;font-size:10.5px;color:var(--muted);white-space:nowrap}
+  .pill .dot{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(48,209,88,.65)}
+  .ghost-link{font-size:11px;color:var(--dim);text-decoration:none;border-bottom:1px solid rgba(255,255,255,.12);padding-bottom:2px}
+  .ghost-link:hover{color:var(--blue);border-color:var(--blue)}
+  .layout{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(360px,.82fr);gap:22px;align-items:start}
+  .panel{
+    position:relative;
+    background:linear-gradient(180deg,rgba(28,28,30,.76),rgba(14,14,16,.88));
+    border:1px solid rgba(255,255,255,.09);
+    border-radius:var(--radius);
+    box-shadow:0 24px 70px rgba(0,0,0,.36), inset 0 1px 0 rgba(255,255,255,.04);
+    overflow:hidden;
+  }
+  .sim-panel{padding:18px}
+  .phone-panel{padding:22px 22px 18px;display:flex;flex-direction:column;align-items:center}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:2px 2px 15px}
+  .panel-kicker{font-size:9.5px;letter-spacing:.18em;color:var(--dim);font-weight:700}
+  .panel-title{font-size:14px;font-weight:600;margin-top:3px}
+  .live-chip{display:inline-flex;align-items:center;gap:7px;font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 9px;background:rgba(255,255,255,.025)}
+  .live-chip i{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px rgba(10,132,255,.8)}
+  .live-chip.paused i{background:var(--amber);box-shadow:none}
+  .control-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .btn{
+    border:1px solid rgba(255,255,255,.11);
+    background:rgba(255,255,255,.045);
+    border-radius:12px;padding:9px 12px;font-size:11.5px;font-weight:600;
+    cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:.18s ease;
+    white-space:nowrap;
+  }
+  .btn:hover{border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.075)}
+  .btn.primary{background:var(--mint);border-color:var(--mint);color:#fff;box-shadow:0 7px 20px rgba(10,132,255,.18)}
+  .btn.primary:hover{background:#1b91ff}
+  .btn .mini-state{font-size:9.5px;font-weight:500;color:var(--dim);border-left:1px solid rgba(255,255,255,.14);padding-left:8px}
+  .btn.on{border-color:rgba(10,132,255,.5);background:rgba(10,132,255,.12);color:#bfe6ff}
+  .btn.on .mini-state{color:var(--blue)}
+  .speed-control{display:flex;align-items:center;gap:10px;margin-left:auto;min-width:220px;flex:1;max-width:360px}
+  .speed-control label{font-size:10.5px;color:var(--muted);white-space:nowrap;display:flex;align-items:center;gap:5px}
+  .speed-control strong{color:var(--text);font-size:12px;min-width:28px;text-align:right}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;height:4px;border-radius:999px;flex:1;
+    background:linear-gradient(90deg,rgba(10,132,255,.7),rgba(100,210,255,.28));
+    outline:none;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid var(--mint);box-shadow:0 0 0 4px rgba(10,132,255,.12)}
+  input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:#fff;border:3px solid var(--mint)}
+  .scene-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .scene-btn{
+    appearance:none;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.025);
+    border-radius:12px;padding:9px 7px;text-align:left;cursor:pointer;transition:.18s ease;min-width:0;
+  }
+  .scene-btn:hover{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16)}
+  .scene-btn .idx{display:block;font-size:9px;font-weight:700;color:var(--dim);letter-spacing:.08em;margin-bottom:6px}
+  .scene-btn .label{display:block;font-size:10.5px;line-height:1.25;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .scene-btn.active{background:linear-gradient(180deg,rgba(10,132,255,.18),rgba(10,132,255,.07));border-color:rgba(10,132,255,.46)}
+  .scene-btn.active .idx,.scene-btn.active .label{color:#bfe6ff}
+  .road-stage{
+    position:relative;width:100%;aspect-ratio:1.58;min-height:330px;border-radius:19px;overflow:hidden;
+    background:#07090d;border:1px solid rgba(255,255,255,.08);
+    box-shadow:inset 0 0 80px rgba(0,0,0,.35);
+  }
+  #roadCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .stage-hud{position:absolute;inset:14px 16px auto 16px;display:flex;justify-content:space-between;gap:14px;pointer-events:none}
+  .stage-hud .eyebrow{font-size:8.5px;letter-spacing:.18em;color:rgba(255,255,255,.38);font-weight:700;display:block;margin-bottom:3px}
+  .stage-hud strong{font-size:14px;font-weight:600;letter-spacing:-.01em}
+  .stage-distance{font-size:10.5px;color:var(--muted);background:rgba(8,10,14,.55);border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:6px 9px;backdrop-filter:blur(10px);white-space:nowrap}
+  .stage-distance b{color:var(--text);font-size:12px}
+  .stage-bottom{position:absolute;left:16px;right:16px;bottom:13px;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;pointer-events:none}
+  .stage-limit{display:flex;align-items:center;gap:8px;background:rgba(8,10,14,.60);border:1px solid rgba(255,255,255,.10);border-radius:12px;padding:7px 10px;backdrop-filter:blur(12px);font-size:10.5px;color:var(--muted)}
+  .stage-limit b{font-size:17px;color:var(--text);line-height:1}
+  .stage-limit .ring{width:13px;height:13px;border:3px solid var(--sign);border-radius:50%;background:#fff}
+  .stage-hint{font-size:9.5px;color:rgba(255,255,255,.44);text-align:right;max-width:56%;line-height:1.5}
+  .legend{display:flex;justify-content:space-between;gap:12px;margin:10px 3px 0;color:var(--dim);font-size:9.5px;line-height:1.6}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:5px;height:5px;border-radius:50%;background:var(--mint);display:inline-block}
+  .phone-shell{
+    width:min(100%,390px);border-radius:54px;padding:11px;background:linear-gradient(145deg,#343438,#151517 32%,#0b0b0c 72%,#2b2b2f);
+    border:1px solid rgba(255,255,255,.17);box-shadow:0 34px 90px rgba(0,0,0,.62), inset 0 0 0 1px rgba(0,0,0,.7), inset 0 0 0 2px rgba(255,255,255,.035);
+    position:relative;
+  }
+  .phone-shell::before{content:"";position:absolute;left:35%;right:35%;top:5px;height:4px;border-radius:9px;background:#080809;box-shadow:inset 0 1px 1px rgba(255,255,255,.13)}
+  .phone-screen{
+    position:relative;aspect-ratio:393/852;width:100%;border-radius:43px;overflow:hidden;background:#000;
+    isolation:isolate;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .phone-map{position:absolute;inset:0;overflow:hidden;background:
+    radial-gradient(ellipse at 68% 18%,rgba(10,132,255,.22),transparent 42%),
+    radial-gradient(ellipse at 20% 62%,rgba(48,209,88,.07),transparent 32%),
+    linear-gradient(160deg,#0a0e15 0%,#05070b 58%,#020304 100%);
+  }
+  .phone-map::before{
+    content:"";position:absolute;inset:-34%;opacity:.34;
+    background-image:linear-gradient(rgba(255,255,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.055) 1px,transparent 1px);
+    background-size:38px 38px;transform:rotate(-19deg) scale(1.1);
+    mask-image:linear-gradient(180deg,#000 0%,rgba(0,0,0,.7) 58%,transparent 100%);
+  }
+  .phone-map::after{
+    content:"";position:absolute;left:-15%;right:-15%;top:35%;height:50%;
+    background:linear-gradient(110deg,transparent 30%,rgba(100,210,255,.06) 50%,transparent 70%);
+    transform:rotate(-16deg);
+  }
+  .map-road{position:absolute;height:1.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.20),rgba(100,210,255,.34),transparent);transform-origin:center;filter:drop-shadow(0 0 5px rgba(10,132,255,.36))}
+  .map-road.one{width:150%;left:-25%;top:22%;transform:rotate(-22deg);opacity:.55}
+  .map-road.two{width:120%;left:-6%;top:72%;transform:rotate(31deg);opacity:.40}
+  .map-road.three{width:90%;left:20%;top:13%;transform:rotate(74deg);opacity:.22}
+  .mini-map{position:absolute;right:15px;top:51px;width:68px;height:58px;border-radius:13px;background:rgba(16,19,24,.72);border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(12px);overflow:hidden;z-index:3;box-shadow:0 8px 18px rgba(0,0,0,.22)}
+  .mini-map span{position:absolute;left:7px;top:5px;font-size:7.5px;color:var(--dim);letter-spacing:.08em;z-index:2}
+  .mini-map svg{position:absolute;inset:12px 5px 4px;width:calc(100% - 10px);height:calc(100% - 16px)}
+  .app-status{position:absolute;left:20px;right:20px;top:19px;z-index:4;display:flex;align-items:center;gap:7px;font-size:10px;color:var(--muted);letter-spacing:.01em}
+  .app-status .gps{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(48,209,88,.7)}
+  .app-status .clock{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+  .app-content{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;padding:49px 18px 82px}
+  .gauge-zone{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;transition:padding .2s ease}
+  .gauge-and-sign{position:relative;width:76%;max-width:292px;aspect-ratio:1;display:grid;place-items:center}
+  .gauge-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .gauge-track{fill:none;stroke:var(--gauge-track);stroke-width:13;stroke-linecap:round}
+  .gauge-arc{fill:none;stroke:url(#gaugeGrad);stroke-width:13;stroke-linecap:round;transition:stroke-dasharray .23s ease,stroke .2s ease}
+  .gauge-svg.hot .gauge-arc{stroke:var(--red)!important}
+  .gauge-center{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:translateY(2px)}
+  .speed-number{
+    font-size:clamp(65px,23vw,104px);line-height:.84;font-weight:200;letter-spacing:-.075em;
+    font-variant-numeric:tabular-nums;color:var(--text);transition:color .2s ease;
+  }
+  .speed-number.hot{color:var(--red)}
+  .speed-number.severe{animation:blink .8s ease-in-out infinite}
+  .speed-unit{font-size:10px;letter-spacing:.35em;color:var(--dim);margin-top:12px;font-weight:500}
+  .status-badge{
+    display:none;margin-top:13px;padding:5px 12px;border-radius:999px;font-size:10px;font-weight:600;
+    color:var(--red);background:rgba(255,69,58,.16);border:1px solid rgba(255,69,58,.15);white-space:nowrap;
+  }
+  .status-badge.show{display:inline-flex}
+  .status-badge.severe{color:#fff;background:var(--red);border-color:var(--red);animation:blink .8s ease-in-out infinite}
+  .limit-sign{
+    position:absolute;z-index:3;left:-3%;top:50%;transform:translateY(-50%);
+    width:clamp(56px,18vw,73px);height:clamp(56px,18vw,73px);border-radius:50%;
+    background:#fff;border:clamp(5px,1.7vw,8px) solid var(--sign);
+    display:grid;place-items:center;color:#1a1c20;font-weight:800;
+    font-size:clamp(23px,7vw,33px);letter-spacing:-.04em;
+    box-shadow:0 8px 25px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.18);
+    transition:opacity .25s ease,transform .25s ease;
+  }
+  .limit-sign.hidden{opacity:0;transform:translateY(-50%) scale(.7);pointer-events:none}
+  .avg-wrap{display:none;width:104px;height:104px;flex:0 0 auto;margin-top:1px}
+  .avg-wrap.show{display:block}
+  .avg-ring{
+    width:100%;height:100%;border-radius:50%;padding:7px;
+    background:conic-gradient(from -90deg,var(--ring,var(--mint)) 0 var(--deg,0deg),rgba(255,255,255,.08) var(--deg,0deg));
+    transition:background .2s linear;
+    box-shadow:0 0 22px rgba(10,132,255,.07);
+  }
+  .avg-ring.hot{--ring:var(--red)}
+  .avg-inner{width:100%;height:100%;border-radius:50%;background:rgba(10,10,12,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.05)}
+  .avg-num{font-size:29px;line-height:1;font-weight:250;font-variant-numeric:tabular-nums;color:var(--text)}
+  .avg-num.hot{color:var(--red)}
+  .avg-label{font-size:8.5px;color:var(--dim);margin-top:6px;letter-spacing:.08em}
+  .capsule-stack{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;padding-bottom:1px}
+  .capsule{
+    display:flex;align-items:center;gap:10px;min-height:45px;
+    padding:7px 15px 7px 8px;border-radius:999px;background:rgba(28,28,30,.94);
+    border:1px solid rgba(255,255,255,.16);box-shadow:0 9px 24px rgba(0,0,0,.30);
+    backdrop-filter:blur(18px);white-space:nowrap;
+  }
+  .capsule.hidden{display:none}
+  .mini-sign{width:36px;height:36px;border-radius:50%;background:#fff;border:5px solid var(--sign);display:grid;place-items:center;color:#1a1c20;font-weight:800;font-size:16px;flex:0 0 auto}
+  .cam-icon{width:19px;height:19px;color:var(--red);flex:0 0 auto}
+  .camera-copy{font-size:11.5px;color:var(--muted);letter-spacing:.01em}
+  .camera-copy b{color:var(--text);font-size:12px}
+  .light-capsule{background:rgba(28,28,30,.95);border:1px solid rgba(255,255,255,.16);border-radius:21px;padding:8px 14px;display:flex;flex-direction:column;gap:5px;min-width:148px;box-shadow:0 9px 24px rgba(0,0,0,.30);backdrop-filter:blur(18px)}
+  .light-capsule.hidden{display:none}
+  .light-row{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted)}
+  .flow{width:14px;text-align:center;color:rgba(255,255,255,.66);font-size:13px;line-height:1}
+  .light-dot{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.11);flex:0 0 auto}
+  .light-dot.on.red{background:var(--red);box-shadow:0 0 8px rgba(255,69,58,.62)}
+  .light-dot.on.amber{background:var(--amber);box-shadow:0 0 8px rgba(255,159,10,.62)}
+  .light-dot.on.green{background:var(--green);box-shadow:0 0 8px rgba(48,209,88,.62)}
+  .light-count{margin-left:3px;color:var(--text);font-size:13px;font-weight:600;min-width:15px;font-variant-numeric:tabular-nums}
+  .voice-caption{
+    position:absolute;left:16px;right:16px;bottom:27px;z-index:5;
+    display:flex;align-items:center;gap:9px;min-height:43px;padding:9px 12px;
+    border-radius:16px;background:rgba(28,28,30,.82);border:1px solid rgba(255,255,255,.10);
+    box-shadow:0 10px 30px rgba(0,0,0,.28);backdrop-filter:blur(20px);
+  }
+  .voice-icon{width:23px;height:23px;border-radius:50%;background:rgba(10,132,255,.14);color:var(--blue);display:grid;place-items:center;flex:0 0 auto}
+  .voice-icon svg{width:12px;height:12px}
+  #voiceText{font-size:10.5px;line-height:1.5;color:rgba(255,255,255,.82)}
+  .home-indicator{position:absolute;left:50%;bottom:7px;width:104px;height:4px;border-radius:9px;background:rgba(255,255,255,.42);transform:translateX(-50%);z-index:7}
+  .phone-note{margin:14px 2px 0;color:var(--dim);font-size:9.5px;line-height:1.7;text-align:center;max-width:340px}
+  .phone-note b{color:var(--muted);font-weight:500}
+  .footer{display:flex;justify-content:space-between;gap:16px;margin-top:18px;padding:0 3px;color:var(--dim);font-size:9.5px;line-height:1.6}
+  .footer a{color:var(--muted);text-decoration:none;border-bottom:1px solid rgba(255,255,255,.12)}
+  .footer a:hover{color:var(--blue)}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.36}}
+  @media (max-width:1050px){
+    .layout{grid-template-columns:minmax(0,1fr) minmax(330px,.78fr)}
+    .phone-shell{width:min(100%,340px)}
+    .scene-btn .label{font-size:9.5px}
+  }
+  @media (max-width:900px){
+    .page{padding:22px 18px 34px}
+    .hero{align-items:flex-start;flex-direction:column}
+    .hero-meta{align-items:flex-start;flex-direction:row;flex-wrap:wrap}
+    .layout{grid-template-columns:1fr}
+    .phone-panel{order:2;padding:18px}
+    .sim-panel{order:1}
+    .phone-shell{width:min(100%,390px)}
+  }
+  @media (max-width:620px){
+    .page{padding:17px 12px 28px}
+    .hero{margin-bottom:17px}
+    .hero p{font-size:12px}
+    .sim-panel{padding:13px}
+    .control-bar{gap:7px}
+    .speed-control{margin-left:0;max-width:none;flex-basis:100%;order:5}
+    .scene-row{grid-template-columns:repeat(5,minmax(66px,1fr));overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+    .scene-row::-webkit-scrollbar{display:none}
+    .road-stage{min-height:285px;aspect-ratio:1.22}
+    .stage-hud{inset:12px 12px auto}
+    .stage-bottom{left:12px;right:12px;bottom:10px}
+    .stage-hint{font-size:8.5px;max-width:52%}
+    .legend{font-size:8.5px;gap:8px}
+    .phone-panel{padding:14px}
+    .phone-shell{padding:8px;border-radius:44px}
+    .phone-screen{border-radius:36px}
+    .voice-caption{left:13px;right:13px;bottom:22px;padding:8px 10px}
+    #voiceText{font-size:9.5px}
+    .footer{flex-direction:column;gap:7px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div>
+      <div class="brand">
+        <div class="brand-mark">V</div>
+        <div>
+          <div class="brand-name">VELORA</div>
+          <div class="brand-sub">GPS CRUISE · SPEED LIMIT</div>
+        </div>
+      </div>
+      <h1>一眼读懂巡航状态，<br>在道路发生之前。</h1>
+      <p>基于 Velora v2.9.4 Compose 主页的交互式演示：速度环、限速圆牌、电子眼胶囊、区间平均与多方向红绿灯共用同一套状态。所有图形和动画均为本地 Canvas / CSS，无外部依赖。</p>
+    </div>
+    <div class="hero-meta">
+      <span class="pill"><span class="dot"></span> v2.9.4 · UI PREVIEW</span>
+      <a class="ghost-link" href="../project-docs/README.md">项目文档 ↗</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel sim-panel" aria-label="道路实况模拟">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">ROAD SIMULATION</div>
+          <div class="panel-title">路况实况</div>
+        </div>
+        <span class="live-chip" id="liveChip"><i></i><span id="liveState">运行中</span></span>
+      </div>
+
+      <div class="control-bar">
+        <button class="btn primary" id="playBtn" type="button"><span id="playIcon">❚❚</span><span id="playLabel">暂停演示</span></button>
+        <button class="btn" id="autoBtn" type="button"><span>自动连播</span><span class="mini-state" id="autoState">关</span></button>
+        <div class="speed-control">
+          <label for="speedRange">手动车速 <strong id="speedOut">52</strong> km/h</label>
+          <input id="speedRange" type="range" min="0" max="160" step="1" value="52" aria-label="手动车速">
+        </div>
+      </div>
+
+      <div class="scene-row" id="sceneRow" role="group" aria-label="场景切换">
+        <button class="scene-btn active" type="button" data-scene="normal"><span class="idx">01</span><span class="label">正常巡航</span></button>
+        <button class="scene-btn" type="button" data-scene="camera"><span class="idx">02</span><span class="label">前方测速</span></button>
+        <button class="scene-btn" type="button" data-scene="overspeed"><span class="idx">03</span><span class="label">超速预警</span></button>
+        <button class="scene-btn" type="button" data-scene="interval"><span class="idx">04</span><span class="label">区间测速</span></button>
+        <button class="scene-btn" type="button" data-scene="lights"><span class="idx">05</span><span class="label">红绿灯</span></button>
+      </div>
+
+      <div class="road-stage" id="roadStage">
+        <canvas id="roadCanvas" aria-label="动态道路模拟"></canvas>
+        <div class="stage-hud">
+          <div><span class="eyebrow">SIMULATION</span><strong id="stageTitle">正常巡航</strong></div>
+          <div class="stage-distance" id="stageDistance">自由巡航</div>
+        </div>
+        <div class="stage-bottom">
+          <div class="stage-limit"><span class="ring"></span><span>限速 <b id="stageLimit">60</b></span></div>
+          <div class="stage-hint" id="stageHint">地图跟随 · 道路数据正常</div>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i></i>车道线随车速流动</span>
+        <span>拖动车速滑块可实时改变状态</span>
+      </div>
+    </section>
+
+    <section class="panel phone-panel" aria-label="Velora App 画面">
+      <div class="phone-shell">
+        <div class="phone-screen">
+          <div class="phone-map">
+            <div class="map-road one"></div>
+            <div class="map-road two"></div>
+            <div class="map-road three"></div>
+            <div class="mini-map" aria-hidden="true">
+              <span>MAP</span>
+              <svg viewBox="0 0 60 42" fill="none">
+                <path d="M-4 31C10 24 13 17 28 18C40 19 43 11 64 4" stroke="rgba(10,132,255,.75)" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M8 45C17 31 31 32 38 22C44 13 47 7 54 -3" stroke="rgba(255,255,255,.28)" stroke-width="1.4" stroke-linecap="round"/>
+                <circle cx="29" cy="18" r="3" fill="#0a84ff" stroke="#fff" stroke-width="1.4"/>
+              </svg>
+            </div>
+            <div class="app-status"><span class="gps"></span><span>巡航中 · GPS 良好</span><span class="clock" id="appClock">21:08</span></div>
+          </div>
+
+          <div class="app-content">
+            <div class="gauge-zone" id="gaugeZone">
+              <div class="gauge-and-sign">
+                <div class="limit-sign" id="limitSign"><span id="limitValue">60</span></div>
+                <svg class="gauge-svg" id="gaugeSvg" viewBox="0 0 300 300" role="img" aria-label="车速表">
+                  <defs>
+                    <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stop-color="#0a84ff"/>
+                      <stop offset="1" stop-color="#64d2ff"/>
+                    </linearGradient>
+                  </defs>
+                  <circle class="gauge-track" cx="150" cy="150" r="126" stroke-dasharray="593.76 791.68" transform="rotate(45 150 150)"/>
+                  <circle class="gauge-arc" id="gaugeArc" cx="150" cy="150" r="126" stroke-dasharray="0 791.68" transform="rotate(45 150 150)"/>
+                </svg>
+                <div class="gauge-center">
+                  <div class="speed-number" id="speedValue">52</div>
+                  <div class="speed-unit">KM/H</div>
+                  <div class="status-badge" id="statusBadge">超速</div>
+                </div>
+              </div>
+              <div class="avg-wrap" id="avgWrap">
+                <div class="avg-ring" id="avgRing">
+                  <div class="avg-inner">
+                    <div class="avg-num" id="avgValue">72</div>
+                    <div class="avg-label">区间平均</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="capsule-stack">
+              <div class="capsule camera-capsule hidden" id="cameraCapsule">
+                <div class="mini-sign" id="camSign">60</div>
+                <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10l5-2v8l-5-2"/><circle cx="9.5" cy="12" r="2.4"/>
+                </svg>
+                <span class="camera-copy"><b id="camDist">800m</b> 后 · <span id="camLabel">测速拍照</span></span>
+              </div>
+              <div class="light-capsule hidden" id="lightCapsule"></div>
+            </div>
+          </div>
+
+          <div class="voice-caption">
+            <span class="voice-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9.5a4 4 0 0 1 0 5"/></svg>
+            </span>
+            <span id="voiceText">前方道路畅通，当前限速 60。</span>
+          </div>
+          <div class="home-indicator" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="phone-note"><b>手机画面</b> · 与左侧道路同步更新。区间场景会展开平均圆盘；红绿灯场景显示直行/左转/右转三组读秒。</div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Velora UI Preview · 纯前端单文件 · 不连接百度服务</span>
+    <span>实现依据：<a href="../project-docs/ARCHITECTURE.md">ARCHITECTURE.md</a> · <a href="../project-docs/PRODUCT_REQUIREMENTS.md">PRODUCT_REQUIREMENTS.md</a></span>
+  </footer>
+</div>
+<script>
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const fmtDistance = (m) => {
+    if (!Number.isFinite(m) || m < 0) return "0 m";
+    return m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.max(0, Math.round(m)) + " m";
+  };
+  const stateLabel = (s) => s === "RED" ? "红灯" : s === "YELLOW" ? "黄灯" : s === "GREEN" ? "绿灯" : "熄灭";
+
+  const SCENES = {
+    normal: {
+      title: "正常巡航", limit: 60, speed: 52, hint: "地图跟随 · 道路数据正常",
+      voice: "前方道路畅通，当前限速 60。"
+    },
+    camera: {
+      title: "前方测速", limit: 60, speed: 52, camera: 800, cameraLimit: 60,
+      cameraLabel: "测速拍照", hint: "800m 电子眼门架 · 距离递减",
+      voice: "前方 800 米有测速拍照，限速 60。"
+    },
+    overspeed: {
+      title: "超速预警", limit: 60, speed: 78, camera: 420, cameraLimit: 60,
+      cameraLabel: "测速拍照", hint: "车速 78 · 超过阈值，红色警示态",
+      voice: "您已超速，请减速；前方 420 米有测速拍照。"
+    },
+    interval: {
+      title: "区间测速", limit: 80, speed: 76, camera: 620, cameraLimit: 80,
+      cameraLabel: "区间测速结束", hint: "区间平均圆盘 · 限速 80",
+      interval: { avg: 72, progress: 0.42, remaining: 1240 },
+      voice: "区间测速路段，限速 80，当前平均 72。"
+    },
+    lights: {
+      title: "多方向红绿灯", limit: 60, speed: 34, light: 180,
+      hint: "前方路口 · 直行 / 左转 / 右转",
+      voice: "前方路口，直行绿灯，左转红灯。"
+    }
+  };
+  const SCENE_ORDER = ["normal", "camera", "overspeed", "interval", "lights"];
+
+  const sim = {
+    scene: "normal",
+    running: true,
+    auto: false,
+    speed: 52,
+    limit: 60,
+    distance: 0,
+    interval: null,
+    lightClock: 0,
+    roadOffset: 0,
+    autoElapsed: 0,
+    lastVoice: "",
+    lastPhoneAt: 0
+  };
+
+  const canvas = $("roadCanvas");
+  const ctx = canvas.getContext("2d");
+  let canvasW = 1;
+  let canvasH = 1;
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvasW = Math.max(1, rect.width);
+    canvasH = Math.max(1, rect.height);
+    canvas.width = Math.round(canvasW * dpr);
+    canvas.height = Math.round(canvasH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function initScene(key, fromAuto = false) {
+    const s = SCENES[key] || SCENES.normal;
+    sim.scene = key;
+    sim.speed = s.speed;
+    sim.limit = s.limit;
+    sim.distance = s.camera != null ? s.camera : (s.light != null ? s.light : 0);
+    sim.interval = s.interval ? { ...s.interval } : null;
+    sim.lightClock = 0;
+    sim.autoElapsed = 0;
+    sim.roadOffset = 0;
+    sim.lastVoice = "";
+    if (!fromAuto) sim.auto = false;
+    sim.running = true;
+    syncControls();
+    updatePhone(true);
+  }
+
+  function syncControls() {
+    $("playLabel").textContent = sim.running ? "暂停演示" : "开始演示";
+    $("playIcon").textContent = sim.running ? "❚❚" : "▶";
+    $("liveChip").classList.toggle("paused", !sim.running);
+    $("liveState").textContent = sim.running ? "运行中" : "已暂停";
+    $("autoBtn").classList.toggle("on", sim.auto);
+    $("autoState").textContent = sim.auto ? "开" : "关";
+    $("speedRange").value = String(Math.round(sim.speed));
+    $("speedOut").textContent = String(Math.round(sim.speed));
+    document.querySelectorAll(".scene-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.scene === sim.scene);
+    });
+  }
+
+  function overState() {
+    if (sim.limit == null) return "NORMAL";
+    const cameraAhead = sim.scene === "camera" || sim.scene === "overspeed" || sim.scene === "interval";
+    if (!cameraAhead) return "NORMAL";
+    if (sim.scene === "interval") return sim.speed > sim.limit ? "OVER" : "NORMAL";
+    if (sim.speed > sim.limit * 1.10) return "SEVERE";
+    if (sim.speed > sim.limit) return "OVER";
+    return "NORMAL";
+  }
+
+  function lightState(flow, t) {
+    const x = ((t % 60) + 60) % 60;
+    if (flow === "STRAIGHT") {
+      if (x < 22) return { state: "GREEN", remain: Math.max(1, Math.ceil(22 - x)) };
+      if (x < 25) return { state: "YELLOW", remain: Math.max(1, Math.ceil(25 - x)) };
+      return { state: "RED", remain: Math.max(1, Math.ceil(60 - x)) };
+    }
+    if (flow === "LEFT") {
+      if (x < 8) return { state: "RED", remain: Math.max(1, Math.ceil(8 - x)) };
+      if (x < 28) return { state: "GREEN", remain: Math.max(1, Math.ceil(28 - x)) };
+      if (x < 31) return { state: "YELLOW", remain: Math.max(1, Math.ceil(31 - x)) };
+      return { state: "RED", remain: Math.max(1, Math.ceil(60 - x)) };
+    }
+    if (x < 38) return { state: "RED", remain: Math.max(1, Math.ceil(38 - x)) };
+    if (x < 50) return { state: "GREEN", remain: Math.max(1, Math.ceil(50 - x)) };
+    if (x < 53) return { state: "YELLOW", remain: Math.max(1, Math.ceil(53 - x)) };
+    return { state: "RED", remain: Math.max(1, Math.ceil(60 - x)) };
+  }
+
+  function lightRows() {
+    return [
+      { flow: "STRAIGHT", glyph: "↑", reading: lightState("STRAIGHT", sim.lightClock) },
+      { flow: "LEFT", glyph: "↰", reading: lightState("LEFT", sim.lightClock) },
+      { flow: "RIGHT", glyph: "↱", reading: lightState("RIGHT", sim.lightClock) }
+    ];
+  }
+
+  function voiceFor() {
+    if (sim.scene === "lights") {
+      const rows = lightRows();
+      const straight = rows[0].reading;
+      const left = rows[1].reading;
+      return `前方路口，直行${stateLabel(straight.state)} ${straight.remain} 秒，左转${stateLabel(left.state)} ${left.remain} 秒。`;
+    }
+    if (sim.scene === "interval") {
+      if (sim.speed > sim.limit) return `区间测速，当前车速已超过 ${sim.limit}，请减速。`;
+      return `区间测速路段，限速 ${sim.limit}，当前平均 ${Math.round(sim.interval.avg)}。`;
+    }
+    if (sim.scene === "camera" || sim.scene === "overspeed") {
+      const over = overState();
+      if (over === "SEVERE") return `您已超速，请减速；前方 ${fmtDistance(sim.distance)} 有测速拍照。`;
+      if (over === "OVER") return `当前车速超过限速 ${sim.limit}，请减速。`;
+      if (sim.distance < 22) return "已通过测速点，继续巡航。";
+      return `前方 ${fmtDistance(sim.distance)} 有测速拍照，限速 ${sim.limit}。`;
+    }
+    return SCENES[sim.scene].voice;
+  }
+
+  function updatePhone(force = false) {
+    const speed = Math.round(sim.speed);
+    const over = overState();
+    const arc = $("gaugeArc");
+    const circumference = 2 * Math.PI * 126;
+    const arcLength = circumference * 0.75;
+    const frac = clamp(sim.speed / 200, 0, 1);
+    arc.setAttribute("stroke-dasharray", `${(arcLength * frac).toFixed(2)} ${circumference.toFixed(2)}`);
+    $("gaugeSvg").classList.toggle("hot", over === "OVER" || over === "SEVERE");
+    $("speedValue").textContent = String(speed);
+    $("speedValue").classList.toggle("hot", over === "OVER" || over === "SEVERE");
+    $("speedValue").classList.toggle("severe", over === "SEVERE");
+    $("limitValue").textContent = String(sim.limit);
+    $("limitSign").classList.toggle("hidden", sim.limit == null);
+
+    const badge = $("statusBadge");
+    badge.classList.toggle("show", over === "OVER" || over === "SEVERE");
+    badge.classList.toggle("severe", over === "SEVERE");
+    badge.textContent = over === "SEVERE" ? "超速 · 前方测速" : "超速";
+
+    const cameraAhead = (sim.scene === "camera" || sim.scene === "overspeed" || sim.scene === "interval") && sim.distance <= 800;
+    $("cameraCapsule").classList.toggle("hidden", !cameraAhead);
+    if (cameraAhead) {
+      const s = SCENES[sim.scene];
+      $("camSign").textContent = String(s.cameraLimit || sim.limit);
+      $("camDist").textContent = fmtDistance(sim.distance);
+      $("camLabel").textContent = s.cameraLabel || "测速拍照";
+    }
+
+    const showLights = sim.scene === "lights" && sim.distance <= 300;
+    $("lightCapsule").classList.toggle("hidden", !showLights);
+    if (showLights) {
+      $("lightCapsule").innerHTML = lightRows().map((row) => {
+        const st = row.reading;
+        const dot = (color) => `<span class="light-dot ${st.state === color ? "on " + color.toLowerCase() : ""}"></span>`;
+        return `<div class="light-row"><span class="flow">${row.glyph}</span>${dot("RED")}${dot("YELLOW")}${dot("GREEN")}<span class="light-count">${st.remain}</span></div>`;
+      }).join("");
+    }
+
+    const showAvg = sim.scene === "interval" && sim.interval != null;
+    $("avgWrap").classList.toggle("show", showAvg);
+    if (showAvg) {
+      const avg = Math.round(sim.interval.avg);
+      $("avgValue").textContent = String(avg);
+      $("avgValue").classList.toggle("hot", avg > sim.limit);
+      $("avgRing").classList.toggle("hot", avg > sim.limit);
+      $("avgRing").style.setProperty("--deg", `${(clamp(sim.interval.progress, 0, 1) * 360).toFixed(1)}deg`);
+    }
+
+    const voice = voiceFor();
+    if (force || voice !== sim.lastVoice) {
+      sim.lastVoice = voice;
+      $("voiceText").textContent = voice;
+    }
+
+    const stage = SCENES[sim.scene];
+    $("stageTitle").textContent = stage.title;
+    $("stageLimit").textContent = String(sim.limit);
+    $("stageHint").textContent = stage.hint;
+    if (sim.scene === "camera" || sim.scene === "overspeed") {
+      $("stageDistance").innerHTML = `前方 <b>${fmtDistance(sim.distance)}</b>`;
+    } else if (sim.scene === "interval") {
+      $("stageDistance").innerHTML = `剩余 <b>${fmtDistance(sim.interval.remaining)}</b>`;
+    } else if (sim.scene === "lights") {
+      $("stageDistance").innerHTML = `前方 <b>${fmtDistance(sim.distance)}</b>`;
+    } else {
+      $("stageDistance").textContent = "自由巡航";
+    }
+  }
+
+  function step(dt) {
+    if (!sim.running) return;
+    sim.roadOffset = (sim.roadOffset + sim.speed * dt * 0.55) % 1;
+    if (sim.scene === "camera" || sim.scene === "overspeed") {
+      sim.distance -= (sim.speed / 3.6) * dt * 2.8;
+      if (sim.distance < 18) sim.distance = SCENES[sim.scene].camera;
+    } else if (sim.scene === "lights") {
+      sim.distance -= (sim.speed / 3.6) * dt * 2.8;
+      if (sim.distance < 18) sim.distance = SCENES.lights.light;
+      sim.lightClock += dt;
+    } else if (sim.scene === "interval") {
+      sim.distance -= (sim.speed / 3.6) * dt * 2.4;
+      if (sim.distance < 18) sim.distance = SCENES.interval.camera;
+      sim.interval.progress = clamp(sim.interval.progress + (sim.speed / 3.6) * dt / 2400, 0.02, 0.98);
+      sim.interval.remaining = Math.max(0, Math.round((1 - sim.interval.progress) * 2400));
+      sim.interval.avg += (sim.speed - sim.interval.avg) * dt * 0.08;
+    }
+    if (sim.auto) {
+      sim.autoElapsed += dt;
+      if (sim.autoElapsed >= 9) {
+        const i = SCENE_ORDER.indexOf(sim.scene);
+        initScene(SCENE_ORDER[(i + 1) % SCENE_ORDER.length], true);
+      }
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function drawRoad() {
+    const w = canvasW;
+    const h = canvasH;
+    if (w < 2 || h < 2) return;
+    const cx = w * 0.52;
+    const horizon = h * 0.29;
+    const roadTop = w * 0.055;
+    const roadBottom = w * 0.43;
+
+    ctx.clearRect(0, 0, w, h);
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#0b111b");
+    sky.addColorStop(0.30, "#0a1018");
+    sky.addColorStop(0.62, "#07090d");
+    sky.addColorStop(1, "#040507");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    const glow = ctx.createRadialGradient(cx, horizon - h * 0.06, 0, cx, horizon - h * 0.06, w * 0.52);
+    glow.addColorStop(0, "rgba(10,132,255,.16)");
+    glow.addColorStop(0.45, "rgba(10,132,255,.045)");
+    glow.addColorStop(1, "rgba(10,132,255,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = "rgba(8,13,20,.92)";
+    for (let i = 0; i < 18; i++) {
+      const bw = (i % 4 + 1) * w * 0.022;
+      const bh = (i % 5 + 1) * h * 0.026;
+      const bx = i * w * 0.061 - w * 0.06;
+      ctx.fillRect(bx, horizon - bh, bw, bh);
+      if (i % 3 === 0) {
+        ctx.fillStyle = "rgba(100,210,255,.10)";
+        ctx.fillRect(bx + bw * 0.25, horizon - bh + bh * 0.25, Math.max(1, bw * 0.12), Math.max(1, bh * 0.08));
+        ctx.fillStyle = "rgba(8,13,20,.92)";
+      }
+    }
+
+    const ground = ctx.createLinearGradient(0, horizon, 0, h);
+    ground.addColorStop(0, "#10161b");
+    ground.addColorStop(0.52, "#0a0f12");
+    ground.addColorStop(1, "#050708");
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, horizon, w, h - horizon);
+
+    ctx.fillStyle = "rgba(10,132,255,.035)";
+    ctx.beginPath();
+    ctx.moveTo(cx - roadTop * 1.55, horizon);
+    ctx.lineTo(cx - roadBottom * 1.22, h);
+    ctx.lineTo(cx - roadBottom, h);
+    ctx.lineTo(cx - roadTop, horizon);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx + roadTop * 1.55, horizon);
+    ctx.lineTo(cx + roadBottom * 1.22, h);
+    ctx.lineTo(cx + roadBottom, h);
+    ctx.lineTo(cx + roadTop, horizon);
+    ctx.closePath();
+    ctx.fill();
+
+    const asphalt = ctx.createLinearGradient(0, horizon, 0, h);
+    asphalt.addColorStop(0, "#23282d");
+    asphalt.addColorStop(0.45, "#191d21");
+    asphalt.addColorStop(1, "#111417");
+    ctx.fillStyle = asphalt;
+    ctx.beginPath();
+    ctx.moveTo(cx - roadTop, horizon);
+    ctx.lineTo(cx + roadTop, horizon);
+    ctx.lineTo(cx + roadBottom, h);
+    ctx.lineTo(cx - roadBottom, h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(220,230,240,.22)";
+    ctx.lineWidth = 2;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + side * roadTop, horizon);
+      ctx.lineTo(cx + side * roadBottom, h);
+      ctx.stroke();
+    }
+
+    const dashPhase = sim.roadOffset;
+    ctx.lineCap = "round";
+    for (let i = 0; i < 16; i++) {
+      const t0 = (i / 16 + dashPhase) % 1;
+      const t1 = Math.min(1, t0 + 0.038);
+      if (t0 < 0.012 || t1 <= t0) continue;
+      const y0 = horizon + (h - horizon) * Math.pow(t0, 1.7);
+      const y1 = horizon + (h - horizon) * Math.pow(t1, 1.7);
+      const half0 = roadTop + (roadBottom - roadTop) * t0;
+      const half1 = roadTop + (roadBottom - roadTop) * t1;
+      const alpha = 0.12 + t0 * 0.48;
+      ctx.strokeStyle = `rgba(230,238,245,${alpha.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, 1 + t0 * 6);
+      for (const lane of [-1 / 3, 0, 1 / 3]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + half0 * lane, y0);
+        ctx.lineTo(cx + half1 * lane, y1);
+        ctx.stroke();
+      }
+    }
+
+    for (let i = 0; i < 12; i++) {
+      const t = ((i / 12 + dashPhase * 0.55) % 1);
+      if (t < 0.04) continue;
+      const y = horizon + (h - horizon) * Math.pow(t, 1.7);
+      const half = roadTop + (roadBottom - roadTop) * t;
+      const x = cx + (i % 2 === 0 ? -1 : 1) * half * 1.34;
+      const s = 0.15 + t * 1.1;
+      ctx.strokeStyle = "rgba(75,105,88,.38)";
+      ctx.lineWidth = Math.max(1, 1.4 * s);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y - 16 * s);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(44,86,61,.40)";
+      ctx.beginPath();
+      ctx.ellipse(x, y - 20 * s, 8 * s, 12 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawSpeedSign(cx + roadBottom * 0.93, h - h * 0.19, 0.56, sim.limit);
+
+    if (sim.scene === "camera" || sim.scene === "overspeed") {
+      drawGantry(sim.distance, "测速拍照", "#ff453a", true);
+    } else if (sim.scene === "interval") {
+      drawGantry(sim.distance, "区间测速", "#64d2ff", false);
+    } else if (sim.scene === "lights") {
+      drawTrafficLight(sim.distance);
+    }
+
+    drawCar(cx, h - 14, Math.min(w * 0.20, 164));
+  }
+
+  function drawSpeedSign(x, y, scale, value) {
+    const r = 22 * scale;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(0,0,0,.32)";
+    ctx.beginPath();
+    ctx.ellipse(0, r + 18 * scale, r * 0.8, 5 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(180,190,200,.4)";
+    ctx.lineWidth = 3 * scale;
+    ctx.beginPath();
+    ctx.moveTo(0, r);
+    ctx.lineTo(0, r + 28 * scale);
+    ctx.stroke();
+    ctx.fillStyle = "#f8f8f8";
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ff3b30";
+    ctx.lineWidth = 5 * scale;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 2.5 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#1a1c20";
+    ctx.font = `800 ${Math.round(17 * scale)}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(value || 60), 0, 1);
+    ctx.restore();
+  }
+
+  function drawGantry(distance, label, color, withCamera) {
+    if (!Number.isFinite(distance) || distance > 1000) return;
+    const w = canvasW;
+    const h = canvasH;
+    const cx = w * 0.52;
+    const horizon = h * 0.29;
+    const roadTop = w * 0.055;
+    const roadBottom = w * 0.43;
+    const z = clamp(1 - distance / 900, 0, 1);
+    if (z <= 0.01) return;
+    const t = Math.pow(z, 1.38);
+    const y = horizon + (h - horizon) * t;
+    const half = roadTop + (roadBottom - roadTop) * t;
+    const scale = 0.18 + t * 1.15;
+    const left = cx - half * 0.98;
+    const right = cx + half * 0.98;
+    const top = y - 36 * scale;
+    ctx.save();
+    ctx.globalAlpha = clamp(0.25 + z * 1.2, 0, 1);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.2, 2.4 * scale);
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 10 * scale;
+    ctx.beginPath();
+    ctx.moveTo(left, y + 8 * scale);
+    ctx.lineTo(left, top);
+    ctx.lineTo(right, top);
+    ctx.lineTo(right, y + 8 * scale);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (withCamera) {
+      ctx.fillStyle = "rgba(20,22,26,.92)";
+      roundRect(cx - 30 * scale, top - 11 * scale, 34 * scale, 13 * scale, 3 * scale);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, 1.4 * scale);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(cx - 13 * scale, top - 4.5 * scale, 3.5 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(cx + 4 * scale, top - 8 * scale, 9 * scale, 7 * scale);
+    }
+    const bw = 48 * scale;
+    const bh = 17 * scale;
+    ctx.fillStyle = "rgba(18,22,27,.96)";
+    roundRect(cx - bw / 2, top - 31 * scale, bw, bh, 3 * scale);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, 1.2 * scale);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.font = `700 ${Math.max(5, 8 * scale)}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, cx, top - 22.5 * scale);
+    ctx.fillStyle = "rgba(255,255,255,.62)";
+    ctx.font = `500 ${Math.max(6, 8 * scale)}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.fillText(fmtDistance(distance), cx, Math.min(h - 6, y + 20 * scale));
+    ctx.restore();
+  }
+
+  function drawTrafficLight(distance) {
+    if (!Number.isFinite(distance) || distance > 340) return;
+    const w = canvasW;
+    const h = canvasH;
+    const cx = w * 0.52;
+    const horizon = h * 0.29;
+    const roadTop = w * 0.055;
+    const roadBottom = w * 0.43;
+    const z = clamp(1 - distance / 300, 0, 1);
+    const t = Math.pow(z, 1.5);
+    const y = horizon + (h - horizon) * t;
+    const half = roadTop + (roadBottom - roadTop) * t;
+    const scale = 0.22 + t * 1.2;
+    const x = cx + half * 0.86;
+    const top = y - 68 * scale;
+    const straight = lightState("STRAIGHT", sim.lightClock);
+    const color = straight.state === "RED" ? "#ff453a" : straight.state === "YELLOW" ? "#ff9f0a" : "#30d158";
+    ctx.save();
+    ctx.globalAlpha = clamp(0.25 + z * 1.1, 0, 1);
+    ctx.strokeStyle = "rgba(180,195,205,.5)";
+    ctx.lineWidth = Math.max(1, 2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(x, y + 8 * scale);
+    ctx.lineTo(x, top + 21 * scale);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(15,18,21,.96)";
+    roundRect(x - 10 * scale, top, 20 * scale, 45 * scale, 4 * scale);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.18)";
+    ctx.stroke();
+    const lamps = ["RED", "YELLOW", "GREEN"];
+    lamps.forEach((lamp, i) => {
+      const ly = top + (9 + i * 13.5) * scale;
+      const lit = straight.state === lamp;
+      ctx.beginPath();
+      ctx.arc(x, ly, 4.6 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? (lamp === "RED" ? "#ff453a" : lamp === "YELLOW" ? "#ff9f0a" : "#30d158") : "rgba(255,255,255,.10)";
+      if (lit) {
+        ctx.shadowColor = ctx.fillStyle;
+        ctx.shadowBlur = 9 * scale;
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    });
+    ctx.fillStyle = color;
+    ctx.font = `700 ${Math.max(5, 8 * scale)}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.fillText(String(straight.remain), x, top - 5 * scale);
+    ctx.restore();
+  }
+
+  function drawCar(cx, baseY, carW) {
+    const carH = carW * 0.49;
+    ctx.save();
+    ctx.translate(cx, baseY);
+    const shadow = ctx.createRadialGradient(0, 2, carW * 0.06, 0, 2, carW * 0.58);
+    shadow.addColorStop(0, "rgba(0,0,0,.72)");
+    shadow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = shadow;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, carW * 0.58, carW * 0.13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const bodyTop = -carH;
+    const body = ctx.createLinearGradient(0, bodyTop, 0, 0);
+    body.addColorStop(0, "#30353b");
+    body.addColorStop(0.55, "#181c21");
+    body.addColorStop(1, "#0a0c0e");
+    ctx.fillStyle = body;
+    roundRect(-carW / 2, bodyTop, carW, carH, carW * 0.07);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(10,14,18,.98)";
+    roundRect(-carW * 0.36, bodyTop - carH * 0.32, carW * 0.72, carH * 0.40, carW * 0.06);
+    ctx.fill();
+    const glass = ctx.createLinearGradient(0, bodyTop - carH * 0.28, 0, bodyTop);
+    glass.addColorStop(0, "rgba(80,135,165,.22)");
+    glass.addColorStop(1, "rgba(20,30,40,.44)");
+    ctx.fillStyle = glass;
+    roundRect(-carW * 0.32, bodyTop - carH * 0.27, carW * 0.64, carH * 0.26, carW * 0.04);
+    ctx.fill();
+
+    ctx.fillStyle = "#ff3b30";
+    roundRect(-carW * 0.38, bodyTop + carH * 0.31, carW * 0.16, carH * 0.055, 2);
+    ctx.fill();
+    roundRect(carW * 0.22, bodyTop + carH * 0.31, carW * 0.16, carH * 0.055, 2);
+    ctx.fill();
+    ctx.shadowColor = "#ff3b30";
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = "rgba(255,59,48,.78)";
+    roundRect(-carW * 0.37, bodyTop + carH * 0.32, carW * 0.14, carH * 0.035, 2);
+    ctx.fill();
+    roundRect(carW * 0.23, bodyTop + carH * 0.32, carW * 0.14, carH * 0.035, 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = "rgba(220,225,230,.22)";
+    roundRect(-carW * 0.13, bodyTop + carH * 0.70, carW * 0.26, carH * 0.12, 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#050607";
+    roundRect(-carW * 0.52, bodyTop + carH * 0.68, carW * 0.15, carH * 0.26, carW * 0.03);
+    ctx.fill();
+    roundRect(carW * 0.37, bodyTop + carH * 0.68, carW * 0.15, carH * 0.26, carW * 0.03);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - (frame.last || now)) / 1000);
+    frame.last = now;
+    step(dt);
+    drawRoad();
+    if (now - sim.lastPhoneAt > 80) {
+      sim.lastPhoneAt = now;
+      updatePhone();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  $("playBtn").addEventListener("click", () => {
+    sim.running = !sim.running;
+    syncControls();
+  });
+  $("autoBtn").addEventListener("click", () => {
+    sim.auto = !sim.auto;
+    if (sim.auto) sim.running = true;
+    syncControls();
+  });
+  $("speedRange").addEventListener("input", (event) => {
+    sim.speed = Number(event.target.value);
+    $("speedOut").textContent = String(Math.round(sim.speed));
+    updatePhone(true);
+  });
+  document.querySelectorAll(".scene-btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      initScene(button.dataset.scene || "normal", false);
+    });
+  });
+
+  function setClock() {
+    const d = new Date();
+    $("appClock").textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  window.addEventListener("resize", resizeCanvas);
+  if (window.ResizeObserver) new ResizeObserver(resizeCanvas).observe($("roadStage"));
+  resizeCanvas();
+  initScene("normal");
+  setClock();
+  setInterval(setClock, 30000);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

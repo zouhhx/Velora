@@ -7,6 +7,13 @@
 
 ---
 
+## 0. UI 演示与截图
+
+- **交互式 UI 演示**：[`../docs/index.html`](../docs/index.html)。单文件、零依赖；桌面左右分栏，手机上下自适应；场景含正常巡航、800m 电子眼、超速预警、区间测速、多方向红绿灯。
+- **GitHub Pages**：仓库 Settings → Pages → Source 选择 `main` 分支的 `/docs` 目录，访问 `https://<user>.github.io/<repo>/`。
+- **真机截图占位**：`../docs/images/cruise.png`、`camera.png`、`traffic-light.png`、`interval.png`；说明见 `../docs/images/README.md`。
+- 演示页与截图不得包含真实车牌、住址、账号或密钥。
+
 ## 1. 项目是什么
 
 Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡航/测速 App，核心是：
