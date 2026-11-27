@@ -937,3 +937,26 @@
 
 - 未执行 `git push`；未推 tags。
 - `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读，未修改。
+
+## 24. README 首页重写与再次公开同步（2026-11-27）
+
+### 24.1 README
+
+- 根 `README.md` 重写为面向访客/贡献者的 GitHub 首页：
+  - 一句话定位 + 在线交互演示入口 + 6 图 3×2 网格；
+  - 核心功能、下载 APK、源码构建、设置与密钥、已知限制、技术栈、参与贡献、安全；
+  - 图片直接内嵌：`cruise.png`、`camera.png`、`overspeed.png`、`overspeed-severe.png`、`traffic-light.png`、`interval.png`；
+  - 删除“复用旧零百状态机”“serverSk 兼容字段”“build.ps1 覆盖旧包”“MAP-01/MAP-04”等内部表述；
+  - AK 说明仅保留一张表 + 一段配置指引。
+- `docs/images/前方有电子眼，但未超速状态.png` 已重命名为 `docs/images/camera.png`；`docs/images/` 收敛为 6 张展示图。
+- 提交：`ae88714`（`docs: rewrite README as public project homepage`）+ `719b619`（措辞收口）。本轮未改 Kotlin/Gradle。
+
+### 24.2 public-main 再次同步
+
+- 重建单 root commit：`581c80432d9dcf26cd4a0d6e619927ee87a35604`；tree `dfa9d10b37d31f60cf73822792d00738e33317b0`；**183 个文件**；无父提交，`git rev-list --count public-main` = **1**。
+- `README.md`、`docs/index.html`、6 张公开截图与源码内容和 `main` 一致；与 `main` 的差异仍仅为 94 个有意排除文件。
+- 再次全树复扫：
+  - 真实 map AK / horizon AK / MiMo Key、`wxid`、本地路径、token/私钥模式：**0 命中**；
+  - 6 张图片 EXIF 均为 **0**，无 GPS/XMP/文本元数据；`camera.png` 仅保留 sRGB/gamma/dpi 色彩辅助块。
+- 公开 APK 未重建；`D:/1/Velora-public-release.apk` 保持 SHA-256 `57354fb3be0e7a2da0017a9fd93433a365924bbf9897b2e37d91c552893bafd5`。
+- 未执行 `git push`；审计总报告保持只读。
