@@ -986,3 +986,45 @@
 - 单 root commit：`e7a0a8c63d71ad2a578a28ab39c8e81af29a0fbe`；tree `1a131488bb314b547f4449b5d666a3fd0cb4aec2`；**183 个文件**；无父提交，`git rev-list --count public-main` = **1**。
 - 再次全树复扫：真实 map AK / horizon AK / MiMo Key、`wxid`、本地路径、token/私钥模式均为 **0 命中**；6 张展示图无敏感元数据，GIF 无文本块。
 - 未执行 `git push`；审计总报告保持只读。
+
+## 26. 移除地图演示导航 + 零百辅助文案（2026-11-27）
+
+### 26.1 清理清单
+
+- 地图页顶栏删除遗留「演示」按钮及 `onToggleDemo`/`demo` 参数。
+- 删除仅服务于模拟演示导航的：
+  - `data/nav/SimNavSource.kt`
+  - `data/nav/SimNavSourceTest.kt`
+  - `ui/nav/NavModePolicy.kt`
+  - `ui/nav/NavModePolicyTest.kt`
+  - `ConnectionStatus.SIMULATION`
+  - `BaiduNavSource.startGuide(simulate)` 的模拟参数；现在固定 `IS_REALNAVI=true`
+- `CruiseScreen` 删除 demo 状态、模拟 Job、demo 返回分支与 demo/真实导航互斥包装；真实导航仍由 `navActive`、`NavStartGate`、`NavStartWindowEffect` 驱动。
+- `NavSource` 接口从 `SimNavSource.kt` 拆到独立 `data/nav/NavSource.kt`，真实桥接继续实现。
+- 保留并核对真实导航链路：`GuideStartGate`、`NavStartGate`、`NavStartWindow`、`restoreCruiseScene`、`BaiduNavSource.stop()`、`NaviGuideHost`。
+- `NavStartWindowTest` 删除 demo 场景，改为“离开地图页取消 pending start”；`assembleDebugAndroidTest` 编译通过。
+- `AccelScreen` 右上胶囊文案改为 `加速度计辅助计算 开/关/不可用`；字号 9.5sp、水平内边距 8dp、单行不换行。
+- 同步更新 `ARCHITECTURE.md`、`project-docs/README.md`、`HANDOFF.md`、`BUG_TRACKER.md` 中已失效的 demo/NavModePolicy 描述。
+- 提交：`5974273`（`refactor: remove map demo navigation and clarify accel assist`）。
+
+### 26.2 验证
+
+- `testDebugUnitTest`：**188 / 0 failures / 2 live skipped**（删除 4 条 NavModePolicy + 6 条 SimNavSource 测试）。
+- `lintDebug`：**0 errors**（52 warnings / 6 hints；均为既有依赖/旧 SDK/调试文案提示）。
+- `assembleDebug`：成功。
+- `assembleDebugAndroidTest`：成功。
+
+### 26.3 公开 APK
+
+- 构建前临时清空 `horizon.ak`、`horizon.sk`、`mimo.api.key`，仅保留 `baidu.map.ak`；`assembleDebug --rerun-tasks` 成功。
+- BuildConfig：`BAIDU_MAP_AK` 存在；`HORIZON_AK`/`HORIZON_SK`/`MIMO_API_KEY` 为空。
+- 产物：`D:/1/Velora-public-release.apk`；**127,239,137 bytes（121.34 MiB）**；SHA-256 `50b89b6b1e056fe8f2b93cad670fc68a49cc0651e317467c2c99685323a65378`。
+- 版本 `2.9.4` / 36；Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`。
+- APK 内嵌扫描：map AK 存在；horizon AK / MiMo Key 不存在；`SimNavSource`/`NavModePolicy`/旧「演示」按钮字符串均不存在；`加速度计辅助计算` 存在。
+- `local.properties` 按原始字节恢复，哈希一致；`dist/Velora-preview-debug.apk` 未覆盖。
+
+### 26.4 public-main
+
+- 单 root commit：`4ef32cd34a7404d72d02030e16dac1b069dfa798`；tree `de3208e139160b25e02aebf3cd7e1a22c52d852f`；**180 个文件**；无父提交，`git rev-list --count public-main` = **1**。
+- 全树复扫：真实 map/horizon AK、MiMo Key、`wxid`、本地路径、token/私钥模式均 **0 命中**；6 张展示图无敏感 EXIF/文本元数据；GIF 仅含循环/帧时长信息。
+- 未执行 `git push`；审计总报告保持只读。
