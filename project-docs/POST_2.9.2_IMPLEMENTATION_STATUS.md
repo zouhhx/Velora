@@ -894,3 +894,46 @@
 - 新测试 APK：`D:/1/Velora-zero100-test-debug.apk`；大小 **121.57 MiB**；SHA-256 `29c41a99a6830371bfa62b7933e3f6fe793ef72a8cc54a36cbe1b94d1af38e60`；`dist/Velora-preview-debug.apk` 未覆盖。
 - 未真机/真车测试；传感器注册、SHA-1 复制、设置二级页与极简 UI 需实机确认。
 - 未触碰 `public-main`，未 `git push`；审计总报告保持只读。
+
+## 23. 开源发布前同步与公开包构建（2026-11-27）
+
+### 23.1 最终演示页字与车模
+
+- `docs/index.html` 保持既有布局、配色、4 段剧本和右侧手机 UI；本轮只收口两处：
+  - 红绿灯倒计时改为独立真实时钟，阶段①按 `1.0x` 推进，读秒严格 1:1；其他阶段仍为 `2.5x`。实测 2.11s 挂钟时间读秒 `16 → 14`，车辆前进 30.6m，左右两侧同步。
+  - 左侧车模重绘为更端正的高角度车尾：收窄下包围外扩、抬高车顶轮廓、规整梯形后窗、小后视镜、宽厚后轮、连续贯穿式 LED 尾灯与克制接地阴影。
+- 浏览器验证：4 段切换、暂停/开始、重播和左右同步正常；Console 0 个页面错误。
+
+### 23.2 main 文档与提交
+
+- 根 `README.md` 补齐：
+  - 设置 → 性能测试 → 零百加速，以及默认关闭、仅前台准备/测试注册的加速度计起步辅助；
+  - 设置 → 数据服务与密钥，三项配置、服务端 SK 隐藏兼容、Android 应用端 AK 的 SHA-1/包名一键复制；
+  - 公开发布包只内置 `baidu.map.ak`，不内置服务端 AK/SK 与 MiMo Key。
+- 已提交到本地 `main`：`b0e8ab2`（`docs/index.html` + 根 `README.md`）。本轮未改 Kotlin/Gradle/Manifest，沿用 198/0/2 单测基线。
+
+### 23.3 public-main 单 root 快照
+
+- `public-main` 重建为无父提交的 root commit：`abc48284d5a53e4ea44c0b4228b4a71d20a65f0d`；tree `907d7c7cd33e92772e5a0430cdfe83eabbebac51`；188 个文件；`git rev-list --count public-main` = **1**。
+- 与 `main` 的差异仅为有意排除的 94 个文件（`backend/`、`prototype/`、历史/证据/审计文档、dist/build 等）；所有公开源码、`docs/index.html`、`docs/images/` 与精选公开文档内容与 main 一致。
+- 全树复扫结果：
+  - `local.properties` 中真实 map AK / horizon AK / MiMo Key：**0 命中**；
+  - `wxid`：**0**；
+  - 本地路径 / 用户目录 / AppData：**0**；
+  - token、私钥、GitHub/OpenAI/阿里云/Google/Slack 密钥模式：**0**；
+  - `docs/images/*` EXIF 0 条、PNG text/info chunk 0 个；
+  - 仅公开包按设计包含 `baidu.map.ak`，供地图/导航/基础车速与零百开箱使用。
+
+### 23.4 公开 APK
+
+- 构建前临时将 `local.properties` 的 `horizon.ak`、`horizon.sk`、`mimo.api.key` 置空，仅保留 `baidu.map.ak`；`assembleDebug --rerun-tasks` 成功。
+- 生成 BuildConfig 核对：`BAIDU_MAP_AK` 存在；`HORIZON_AK`、`HORIZON_SK`、`MIMO_API_KEY` 为空。
+- 产物：`D:/1/Velora-public-release.apk`；大小 **127,239,137 bytes（121.34 MiB）**；SHA-256 `57354fb3be0e7a2da0017a9fd93433a365924bbf9897b2e37d91c552893bafd5`。
+- 版本：`2.9.4` / versionCode `36`；签名仍为 Android Debug 证书（SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`）。
+- APK 内嵌扫描：map AK 存在；horizon AK、MiMo Key **均不存在**。
+- `local.properties` 已按原始字节恢复，SHA-256 与构建前一致；`dist/Velora-preview-debug.apk` 未覆盖。
+
+### 23.5 边界
+
+- 未执行 `git push`；未推 tags。
+- `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读，未修改。
