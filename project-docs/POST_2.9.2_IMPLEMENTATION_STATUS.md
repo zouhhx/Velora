@@ -1028,3 +1028,45 @@
 - 单 root commit：`4ef32cd34a7404d72d02030e16dac1b069dfa798`；tree `de3208e139160b25e02aebf3cd7e1a22c52d852f`；**180 个文件**；无父提交，`git rev-list --count public-main` = **1**。
 - 全树复扫：真实 map/horizon AK、MiMo Key、`wxid`、本地路径、token/私钥模式均 **0 命中**；6 张展示图无敏感 EXIF/文本元数据；GIF 仅含循环/帧时长信息。
 - 未执行 `git push`；审计总报告保持只读。
+
+## 27. 实机截图整理、README 图解与公开同步（2026-11-27）
+
+### 27.1 11 张新增图片
+
+| 原文件 | 新文件名 | 内容 |
+|---|---|---|
+| `d62ac5120d9f8771132a1a79b3e0ac53.jpg` | `nav-search.jpg` | 百度地点搜索结果 |
+| `dc7e05dd034a35364ee62af3cda12347.jpg` | `nav-route.jpg` | 多方案路线预览 |
+| `c1b3a916ba627f8a062f6a9ce50e057f.jpg` | `nav-3d.jpg` | 3D 导航 |
+| `8bcfd6b33d1954073591662b0daf79dc.jpg` | `settings-home.jpg` | 设置首页 |
+| `934df641ea2cbdb9de2f6c267bfe5b3d.jpg` | `map-browse.jpg` | 完整地图页 |
+| `ecb5c19e59dbaf07efc32747cf9851d8.jpg` | `zero100.jpg` | 零百加速与辅助开关 |
+| `屏幕截图 2026-11-27 171116.png` | `baidu-console-advanced-websocket.png` | 高级服务 / 超视距巡航 |
+| `屏幕截图 2026-11-27 171202.png` | `baidu-console-server-app.png` | 创建服务端应用 |
+| `屏幕截图 2026-11-27 171231.png` | `baidu-console-traffic-light.png` | 红绿灯服务工单提示 |
+| `屏幕截图 2026-11-27 171402.png` | `baidu-console-android-app.png` | 创建 Android 应用 |
+| `屏幕截图 2026-11-27 171449.png` | `baidu-console-android-sha1.png` | 包名 / SHA-1 表单 |
+
+- 逐张人工检查：**没有完整 AK/SK、真实姓名、手机号、微信号**；控制台截图均为空表单或服务列表，未包含账号/密钥。无图片需要剔除。
+- 地图截图仅包含南京市/仙林一带的粗略位置与公共 POI，无精确住址。
+- 所有图片重新编码去除 EXIF/文本元数据：PNG info 为空；JPEG 仅保留 JFIF 格式标记；GIF 仅保留循环/帧时长。
+- `README.md` 顶部保留 3×2 巡航图画廊和 `overspeed-severe.gif`；新增 6 张导航/设置/零百实机图与 5 张百度控制台图，全部放进 `<details>` 折叠块，避免主页变长。
+
+### 27.2 README 与提交
+
+- 保留用户原有口吻，补齐：
+  - 真实数据边界、粗略定位/高精 GPS 的界面表现；
+  - 设置入口与空白地图仍可点击；
+  - 零百入口与「加速度计辅助计算」；
+  - 导航真实吐槽；
+  - 百度高级服务 15 天试用与两套 AK 手把手教程；
+  - 在线演示 `https://zouhhx.github.io/Velora/`、仓库 `https://github.com/zouhhx/Velora`。
+- 提交：`8e34962`（`docs: organize screenshots and rewrite README`）。
+
+### 27.3 public-main
+
+- 单 root commit：`c517e12196bbafe09d0a38fbd32ecce181f4f87c`；tree `e5c6ca139bce5102e0eb1e078c971cf58049bb33`；**191 个文件**；无父提交，`git rev-list --count public-main` = **1**。
+- 全树复扫：真实 AK/SK、MiMo Key、`wxid`、本地路径、token/私钥模式 **0 命中**；17 张图片 EXIF/文本元数据均为 0。
+- 手机号正则唯一命中为 `BaiduHorizonProtocolTest.kt` 中百度路网 `link_id=16289313980`（4 次），人工确认不是手机号；未改 Kotlin。
+- 公开 APK 未重建；仍为 SHA-256 `50b89b6b1e056fe8f2b93cad670fc68a49cc0651e317467c2c99685323a65378`。
+- 未执行 `git push`；审计总报告保持只读。
