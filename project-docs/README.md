@@ -1,7 +1,7 @@
 # Velora 项目文档
 
 > 本目录是 **Velora 项目的长期知识库（当前基线 v2.9.4 / 36）**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-11-27**（v2.9.4 / 36 基线 + 零百整合 + 开源加固工作区；详见 `PRODUCT_REQUIREMENTS.md` §2.10 与实施台账 §19/§21）。
+> 最后核对时间：**2026-11-27**（v2.9.4 / 36 基线 + 零百整合/辅助 + 开源加固工作区；详见 `PRODUCT_REQUIREMENTS.md` §2.10 与实施台账 §19/§21/§22）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -42,7 +42,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 工作区 | 含开源脱敏/双 AK/降级改动，未提交；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
 | `dist` APK | `dist/Velora-preview-debug.apk`，**2.9.4/36 封版**；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6` |
 | 当前可安装包 | `dist/Velora-preview-debug.apk`（2.9.4/36 封版）；`<workspace>/Velora-2.9.4-debug.apk` 为同源候选 |
-| 当前单测 | **195 / 0 失败 / 2 live skipped**（零百整合后）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` 0 errors |
+| 当前单测 | **198 / 0 失败 / 2 live skipped**（设置收口/辅助/UI 减法后）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` 0 errors |
 | 地图验收记录 | `MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-01/04 已按 SDK 边界关闭；MAP-03/06 保留历史残余 |
 
 > 读文档时先记住：**当前稳定基线是 v2.9.4 / 36（tag `v2.9.4`）。** 2.9.2/2.9.3 是历史基线；任何“已提交/已封版”的说法以 git tag/commit 为准。
@@ -156,7 +156,7 @@ mimo.api.key=...      # 小米 MiMo TTS
 ```
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
-- 当前构建：`BUILD SUCCESSFUL`，**195 tests / 0 failures / 2 live skipped**（2026-11-27 零百整合后）。
+- 当前构建：`BUILD SUCCESSFUL`，**198 tests / 0 failures / 2 live skipped**（2026-11-27 设置收口/辅助/UI 减法后）。
 - `dist/` 已替换为 **2.9.4(36) 封版**；`build.ps1` 会重新生成并覆盖同名 APK，发版后勿再覆盖旧包。
   开源开发只想验证编译时可用 `gradlew.bat assembleDebug`，避免覆盖封版 APK。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
@@ -192,7 +192,7 @@ mimo.api.key=...      # 小米 MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **195 tests / 0 failures / 2 live skipped**（2.9.4 封版时为 166）。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **198 tests / 0 failures / 2 live skipped**（2.9.4 封版时为 166）。
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。

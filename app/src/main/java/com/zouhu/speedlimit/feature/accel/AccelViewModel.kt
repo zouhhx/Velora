@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.feature.accel
 
 import android.app.Application
+import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -52,6 +53,9 @@ data class AccelUiState(
     val progress: Float = 0f,
     val hasFix: Boolean = false,
     val bestText: String = "—",
+    val assistEnabled: Boolean = false,
+    val assistAvailable: Boolean = true,
+    val assistToggleEnabled: Boolean = true,
     val action: AccelAction = AccelAction.START,
     val result: AccelResultUi? = null,
 )
@@ -68,6 +72,12 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     private val store = TestStore(app)
     private val filter = AccelSpeedFilter()
     private val recent = ArrayDeque<GnssFix>()
+    private val prefs = app.getSharedPreferences("velora_accel_prefs", Context.MODE_PRIVATE)
+    private var assistEnabled = prefs.getBoolean(KEY_ASSIST, false)
+    private val assistSensor = AccelAssistSensor(app) { linear, gyro, eventNs ->
+        session?.onAccel(linear, gyro, eventNs)
+    }
+    private var assistAvailable = assistSensor.available
 
     private var session: ZeroHundredSession? = null
     private var lastRecord: TestRecord? = null
@@ -92,6 +102,7 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
                 newBest = oldBest == null || oldBest <= 0L || record.durationMs < oldBest
             }
             updateState()
+            assistSensor.stop()
             if (record != null) saveRecord(record)
         }
     }
@@ -111,15 +122,51 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onHostStart() {
         foreground = true
+        syncAssistSensor()
         updateState()
     }
 
     fun onHostStop() {
         foreground = false
+        assistSensor.stop()
         // Same contract as the old zero-to-100 page: leaving while timing invalidates
         // the run; waiting/finished sessions stay visible if the screen comes back.
         session?.let { if (it.isRunningLike) it.stopAndInvalidate() }
         updateState()
+    }
+
+    fun setAssistEnabled(enabled: Boolean) {
+        if (session?.isRunningLike == true) return
+        assistEnabled = enabled
+        prefs.edit().putBoolean(KEY_ASSIST, enabled).apply()
+        session?.setAssistEnabled(enabled)
+        syncAssistSensor()
+        updateState()
+    }
+
+    private fun syncAssistSensor() {
+        if (!assistAvailable) {
+            assistSensor.stop()
+            session?.setAssistSensorMissing(true)
+            return
+        }
+        val current = session
+        val should = AccelAssistPolicy.shouldRegister(
+            assistEnabled = assistEnabled,
+            foreground = foreground,
+            sessionActive = current != null,
+            sessionFinished = current?.isFinishedLike == true,
+            sensorAvailable = assistAvailable,
+        )
+        if (should) {
+            if (!assistSensor.start()) {
+                assistAvailable = false
+                session?.setAssistSensorMissing(true)
+            }
+        } else {
+            assistSensor.stop()
+        }
+        session?.setAssistEnabled(assistEnabled)
     }
 
     fun onPrimaryAction() {
@@ -135,6 +182,7 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
                 // Cancel standby before the run has started.
                 session = null
                 lastRecord = null
+                assistSensor.stop()
                 updateState()
             }
         }
@@ -145,6 +193,7 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         session = null
         lastRecord = null
         newBest = false
+        assistSensor.stop()
         filter.reset()
         updateState()
     }
@@ -152,8 +201,9 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     private fun startPrepare() {
         if (session != null) return
         val next = ZeroHundredSession(listener, mode)
-        next.setAssistEnabled(false)
+        next.setAssistEnabled(assistEnabled)
         next.setForcedStart(false)
+        next.setAssistSensorMissing(!assistAvailable)
         if (mode.isStationary) {
             // Reuse the old page's pre-roll injection so a driver who just stopped
             // does not have to wait another full two seconds after pressing start.
@@ -167,6 +217,7 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         lastRecord = null
         newBest = false
         session = next
+        syncAssistSensor()
         updateState()
     }
 
@@ -175,6 +226,7 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         session = null
         lastRecord = null
         newBest = false
+        assistSensor.stop()
         updateState()
     }
 
@@ -243,6 +295,9 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
             bestText = bestRecord?.takeIf { it.durationMs > 0L }?.let {
                 formatDuration(it.durationMs, it.gpsRateHz) + " s"
             } ?: "—",
+            assistEnabled = assistEnabled,
+            assistAvailable = assistAvailable,
+            assistToggleEnabled = AccelAssistPolicy.canToggle(current?.isRunningLike == true),
             action = action,
             result = lastRecord?.let { buildResult(it) },
         )
@@ -315,8 +370,13 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         else -> "数据不足"
     }
 
+    private companion object {
+        const val KEY_ASSIST = "zero100_assist"
+    }
+
     override fun onCleared() {
         store.close()
+        assistSensor.stop()
         super.onCleared()
     }
 }

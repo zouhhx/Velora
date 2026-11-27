@@ -1,6 +1,11 @@
 package com.zouhu.speedlimit.ui.screen
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +54,7 @@ import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.label
+import com.zouhu.speedlimit.data.settings.AppSigningInfo
 import com.zouhu.speedlimit.feature.accel.ui.AccelActivity
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 
@@ -89,13 +95,22 @@ fun SettingsScreen(
 ) {
     val colors = LocalSlmColors.current
     val context = LocalContext.current
-    var editing by remember { mutableStateOf<SecretField?>(null) }
-    var editText by remember { mutableStateOf("") }
-    var resetTarget by remember { mutableStateOf<SecretField?>(null) }
+    var showDataServices by remember { mutableStateOf(false) }
 
-    fun openEditor(field: SecretField) {
-        editing = field
-        editText = ""
+    BackHandler(enabled = showDataServices) { showDataServices = false }
+
+    if (showDataServices) {
+        DataServicesPage(
+            state = state,
+            onSaveServerAk = onSaveServerAk,
+            onSaveMimoKey = onSaveMimoKey,
+            onSaveMapAk = onSaveMapAk,
+            onResetServerAk = onResetServerAk,
+            onResetMimoKey = onResetMimoKey,
+            onResetMapAk = onResetMapAk,
+            onBack = { showDataServices = false },
+        )
+        return
     }
 
     Column(
@@ -215,66 +230,33 @@ fun SettingsScreen(
                 }
             }
 
-            SectionLabel("数据服务（可选）")
+            SectionLabel("服务")
             SettingsCard {
-                Text(
-                    "服务端 AK 用于超视距、HTTP 巡航和红绿灯；它与 Android 地图 AK 是两套权限。",
-                    color = colors.muted,
-                    fontSize = 11.5.sp,
-                )
-                if (!state.serverAkConfigured) {
-                    Text(
-                        "未配置服务端 AK：不会发起超视距、HTTP 巡航或红绿灯请求。",
-                        color = colors.amber,
-                        fontSize = 11.5.sp,
-                    )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showDataServices = true }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "数据服务与密钥",
+                            color = colors.text,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            serviceSummary(state),
+                            color = colors.muted,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                    Text("›", color = colors.dim, fontSize = 20.sp)
                 }
-                SecretRow(
-                    label = "服务端 AK",
-                    masked = state.serverAkMasked,
-                    configured = state.serverAkConfigured,
-                    onEdit = { openEditor(SecretField.SERVER_AK) },
-                    onReset = { resetTarget = SecretField.SERVER_AK },
-                )
-                SecretRow(
-                    label = "服务端 SK（可选）",
-                    masked = state.serverSkMasked,
-                    configured = state.serverSkConfigured,
-                    onEdit = { openEditor(SecretField.SERVER_SK) },
-                    onReset = { resetTarget = SecretField.SERVER_SK },
-                )
-                Text(
-                    "当前百度接口以 AK 鉴权，SK 仅加密保存在本机，留作签名场景备用。",
-                    color = colors.dim,
-                    fontSize = 10.5.sp,
-                )
-                SecretRow(
-                    label = "MiMo / TTS Key",
-                    masked = state.mimoMasked,
-                    configured = state.mimoConfigured,
-                    onEdit = { openEditor(SecretField.MIMO) },
-                    onReset = { resetTarget = SecretField.MIMO },
-                )
-                SecretRow(
-                    label = "Android 应用端 AK",
-                    masked = state.mapAkMasked,
-                    configured = state.mapAkConfigured,
-                    onEdit = { openEditor(SecretField.MAP) },
-                    onReset = { resetTarget = SecretField.MAP },
-                )
-                Text(
-                    "地图 AK 绑定包名 + 签名 SHA-1；修改后需重启 App 生效。未填写时使用构建内置值。",
-                    color = colors.dim,
-                    fontSize = 10.5.sp,
-                )
-                ServiceStatusRow("超视距", state.serviceStatus.horizon)
-                ServiceStatusRow("红绿灯", state.serviceStatus.lamp)
-                ServiceStatusRow("HTTP 巡航", state.serviceStatus.cruise)
-                Text(
-                    "超视距/红绿灯是百度高级服务，需在控制台单独工单开通；未开通或到期时只影响巡航数据，不影响车速表、地图和导航。",
-                    color = colors.dim,
-                    fontSize = 10.5.sp,
-                )
             }
 
             if (BuildConfig.DEBUG) {
@@ -340,6 +322,129 @@ fun SettingsScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+private enum class SecretField(
+    val title: String,
+    val help: String,
+    val placeholder: String,
+) {
+    SERVER_AK(
+        "服务端 AK",
+        "百度服务端 AK（超视距/HTTP 巡航/红绿灯）。保存后立即重连。",
+        "粘贴服务端 AK",
+    ),
+    MIMO(
+        "MiMo / TTS Key",
+        "小米 MiMo 语音合成 Key；保存后下一次播报生效。",
+        "粘贴 MiMo Key",
+    ),
+    MAP(
+        "Android 应用端 AK",
+        "地图/导航/搜索 AK，必须绑定包名 com.zouhu.speedlimit 与签名 SHA-1；保存后重启 App。",
+        "粘贴 Android 应用端 AK",
+    ),
+}
+
+@Composable
+private fun DataServicesPage(
+    state: SettingsUi,
+    onSaveServerAk: (String) -> Unit,
+    onSaveMimoKey: (String) -> Unit,
+    onSaveMapAk: (String) -> Unit,
+    onResetServerAk: () -> Unit,
+    onResetMimoKey: () -> Unit,
+    onResetMapAk: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val colors = LocalSlmColors.current
+    val context = LocalContext.current
+    var editing by remember { mutableStateOf<SecretField?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var resetTarget by remember { mutableStateOf<SecretField?>(null) }
+
+    fun openEditor(field: SecretField) {
+        editing = field
+        editText = ""
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.bg)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(20.dp)) {
+                    val path = Path().apply {
+                        moveTo(size.width * 0.62f, size.height * 0.2f)
+                        lineTo(size.width * 0.35f, size.height * 0.5f)
+                        lineTo(size.width * 0.62f, size.height * 0.8f)
+                    }
+                    drawPath(
+                        path,
+                        colors.text,
+                        style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+            }
+            Text(
+                "数据服务与密钥",
+                color = colors.text,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            SettingsCard {
+                SecretRow(
+                    label = "服务端 AK",
+                    masked = state.serverAkMasked,
+                    configured = state.serverAkConfigured,
+                    onEdit = { openEditor(SecretField.SERVER_AK) },
+                    onReset = { resetTarget = SecretField.SERVER_AK },
+                )
+                SecretRow(
+                    label = "Android 应用端 AK",
+                    masked = state.mapAkMasked,
+                    configured = state.mapAkConfigured,
+                    onEdit = { openEditor(SecretField.MAP) },
+                    onReset = { resetTarget = SecretField.MAP },
+                )
+                SecurityCodeRow(context)
+                SecretRow(
+                    label = "MiMo / TTS Key",
+                    masked = state.mimoMasked,
+                    configured = state.mimoConfigured,
+                    onEdit = { openEditor(SecretField.MIMO) },
+                    onReset = { resetTarget = SecretField.MIMO },
+                )
+                ServiceStatusRow("超视距", state.serviceStatus.horizon)
+                ServiceStatusRow("红绿灯", state.serviceStatus.lamp)
+                ServiceStatusRow("HTTP 巡航", state.serviceStatus.cruise)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
 
     editing?.let { field ->
         AlertDialog(
@@ -370,7 +475,6 @@ fun SettingsScreen(
                         val value = editText.trim()
                         when (field) {
                             SecretField.SERVER_AK -> onSaveServerAk(value)
-                            SecretField.SERVER_SK -> onSaveServerSk(value)
                             SecretField.MIMO -> onSaveMimoKey(value)
                             SecretField.MAP -> onSaveMapAk(value)
                         }
@@ -402,7 +506,6 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     when (field) {
                         SecretField.SERVER_AK -> onResetServerAk()
-                        SecretField.SERVER_SK -> onResetServerSk()
                         SecretField.MIMO -> onResetMimoKey()
                         SecretField.MAP -> onResetMapAk()
                     }
@@ -416,31 +519,75 @@ fun SettingsScreen(
     }
 }
 
-private enum class SecretField(
-    val title: String,
-    val help: String,
-    val placeholder: String,
-) {
-    SERVER_AK(
-        "服务端 AK",
-        "百度服务端 AK（超视距/HTTP 巡航/红绿灯）。保存后立即重连。",
-        "粘贴服务端 AK",
-    ),
-    SERVER_SK(
-        "服务端 SK",
-        "可选。当前百度接口以 AK 鉴权，SK 只加密保存在本机。",
-        "粘贴服务端 SK（可选）",
-    ),
-    MIMO(
-        "MiMo / TTS Key",
-        "小米 MiMo 语音合成 Key；保存后下一次播报生效。",
-        "粘贴 MiMo Key",
-    ),
-    MAP(
-        "Android 应用端 AK",
-        "地图/导航/搜索 AK，必须绑定包名 com.zouhu.speedlimit 与签名 SHA-1；保存后重启 App。",
-        "粘贴 Android 应用端 AK",
-    ),
+@Composable
+private fun SecurityCodeRow(context: Context) {
+    val colors = LocalSlmColors.current
+    val sha1 = remember(context) { AppSigningInfo.sha1(context) }
+    val packageName = context.packageName
+    val copyText = "SHA-1: $sha1; package: $packageName"
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "当前安全码（SHA-1;包名）",
+                color = colors.muted,
+                fontSize = 10.sp,
+            )
+            Text(
+                sha1,
+                color = colors.text,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+            Text(
+                packageName,
+                color = colors.dim,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            "复制",
+            color = colors.mint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Velora signing", copyText))
+                    Toast.makeText(context, "安全码已复制", Toast.LENGTH_SHORT).show()
+                }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+    }
+}
+
+private fun serviceSummary(state: SettingsUi): String {
+    if (!state.serverAkConfigured) return "未配置服务端 AK"
+    val http = when (state.serviceStatus.cruise) {
+        ServiceHealth.ACTIVE -> "HTTP 正常"
+        ServiceHealth.EXPIRED -> "HTTP 不可用"
+        ServiceHealth.QUOTA -> "HTTP 配额用尽"
+        ServiceHealth.CONNECTING -> "HTTP 连接中"
+        else -> "HTTP 待连接"
+    }
+    val advanced = when {
+        state.serviceStatus.horizon == ServiceHealth.ACTIVE &&
+            state.serviceStatus.lamp == ServiceHealth.ACTIVE -> "超视距/红绿灯正常"
+        state.serviceStatus.horizon == ServiceHealth.EXPIRED ||
+            state.serviceStatus.lamp == ServiceHealth.EXPIRED -> "超视距/红绿灯不可用"
+        state.serviceStatus.horizon == ServiceHealth.QUOTA ||
+            state.serviceStatus.lamp == ServiceHealth.QUOTA -> "超视距/红绿灯配额用尽"
+        else -> "超视距/红绿灯检查中"
+    }
+    return "$http · $advanced"
 }
 
 @Composable

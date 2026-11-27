@@ -39,6 +39,7 @@
 | B5 | `16797e8`（2.9.4/36，封版） | 仅 F10/F01/F02/G03 四项：RESUMED 门控、启动 token 边界、真实/演示互斥、Horizon 真实 loc.ts | JVM `166/0/2`；lint 0；`assembleDebug` 成功 | 2026-11-22 装机冒烟通过：主页定位/限速、演示、真实导航启停正常；极窄窗口/G03 道路样本顺路观察 |
 | B6 | 工作区（基于 `614d24c`/v2.9.4，未提交） | 开源脱敏、双 AK 配置/加密存储、空配置与权限过期退避、日志脱敏 | JVM `175/0/2`；lint 0 errors；`assembleDebug` 成功 | 未真机；动态地图 AK 注入待验证 |
 | B7 | 工作区（基于 `main`，未提交） | 零百加速整合：设置入口 + 独立 Activity + 旧核心状态机/计算/记录 + 浅色 UI | JVM `195/0/2`；lint 0 errors；`assembleDebug` 成功 | 未真机/真车；无 adb 设备 |
+| B8 | 工作区（基于 `main`，未提交） | 设置二级页/SHA-1 复制、加速度计辅助接回、零百 UI 极简化 | JVM `198/0/2`；lint 0 errors；`assembleDebug` 成功 | 未真机/真车；传感器与二级页待实测 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -851,5 +852,45 @@
   - `ZeroHundredSessionTest` 9；
   - `AccelSpeedFilterTest` 3。
 - 本地验证：`testDebugUnitTest` **195 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**（49 warnings/6 hints，均为既有 debug 文案/旧 SDK 提示）；`assembleDebug` 成功。
-- 未执行真机/真车 0–100；当前无 adb 设备；没有精度结论。加速度计辅助未接线（session 固定 `assistEnabled=false`），不把传感器值当成绩。
+- 未执行真机/真车 0–100；当前无 adb 设备；没有精度结论。首版加速度计辅助未接线（session 固定 `assistEnabled=false`），§22 已接回；不把传感器值当成绩。
 - 未触碰 `public-main`，未 `git push`。
+
+## 22. 设置收口 + 加速度计辅助 + 零百 UI 减法（2026-11-27）
+
+### 22.1 设置页收口
+
+- 设置首页的「数据服务」收敛为一张 `数据服务与密钥` 入口卡，副标题实时概括 `HTTP / 超视距 / 红绿灯`（例如“HTTP 正常 · 超视距/红绿灯不可用”）。
+- 二级 `DataServicesPage`：只保留服务端 AK、Android 应用端 AK、MiMo Key 三项配置 + 超视距/红绿灯/HTTP 三个状态；服务端 SK 从 UI 隐藏，`AppSettings.serverSk` 与 `SettingsRepository` 兼容字段保留。
+- 大段内联说明移除，填写说明只在“修改”弹窗中出现；保留恢复内置/确认流程。
+- Android 应用端 AK 下方显示本包真实签名 `SHA-1` 与包名，并提供一键复制；读取失败显示 `—`，不伪造。
+- 系统返回从数据服务页回到设置首页，不直接关闭设置。
+
+### 22.2 加速度计辅助接回
+
+- 从旧项目历史 `79cefff`/`ZeroHundredActivity` 读取原始传感器实现并接入 `feature/accel`：
+  - `TYPE_LINEAR_ACCELERATION` 优先；无该传感器时回退 `TYPE_ACCELEROMETER` + `alpha=0.80` 重力高通；
+  - `TYPE_GYROSCOPE` 计算角速度模长，>0.8 rad/s 排除转弯误触发；
+  - `SENSOR_DELAY_GAME`，使用 `event.timestamp`（与 GNSS elapsedRealtime 同时基）；
+  - 沿用 `ZeroHundredSession` 的 1.2 m/s²、持续 150ms、GNSS 2s 内确认、只对静止项目生效。
+- 开关持久化在 `velora_accel_prefs/zero100_assist`，默认关闭；只注册于 `AccelActivity` 前台且存在未结束的准备/测试会话；退出、退后台、结束、重置立即 `unregisterListener`。
+- 零百页右上角提供克制的 `辅助 开/关/不可用` 胶囊；运行/终点确认期间锁定，不能中途改辅助。
+- 新增 JVM `AccelAssistPolicyTest` 3 条（注册条件、禁用/无传感器、运行中锁定）。
+
+### 22.3 零百 UI 减法
+
+- 顶部仅保留 `< 零百加速` + 右上辅助胶囊；删除“性能测试 / 0–100 km/h / 静止起步 · 分段计时”重复文字。
+- 中央计时数字改为 `FontWeight.ExtraLight` + `tnum`；保留 296dp、45°/270° 开口弧、灰轨道、品牌蓝进度和主页同源留白。
+- 删除“准备就绪”和“成绩”两张大白卡：
+  - 状态压缩为圆环下方一行轻提示；
+  - `0–60 / 0–100 / 历史最佳` 改为低高度、无边框/低对比的横排胶囊；
+  - 底部主操作改为浅色描边胶囊（文字使用品牌蓝/浅红），不再使用粗大纯蓝实心按钮；“重置”保持纯文字轻操作。
+- 数据服务/性能测试入口只在设置页，巡航主页未新增任何按钮或浮层。
+
+### 22.4 本轮验证
+
+- JVM：**198 / 0 failures / 2 live skipped**（195 + `AccelAssistPolicyTest` 3）。
+- `lintDebug`：**0 errors**（35 warnings / 6 hints；均为既有 debug 文案/旧 SDK 提示）。
+- `assembleDebug`：成功。
+- 新测试 APK：`D:/1/Velora-zero100-test-debug.apk`；大小 **121.57 MiB**；SHA-256 `29c41a99a6830371bfa62b7933e3f6fe793ef72a8cc54a36cbe1b94d1af38e60`；`dist/Velora-preview-debug.apk` 未覆盖。
+- 未真机/真车测试；传感器注册、SHA-1 复制、设置二级页与极简 UI 需实机确认。
+- 未触碰 `public-main`，未 `git push`；审计总报告保持只读。

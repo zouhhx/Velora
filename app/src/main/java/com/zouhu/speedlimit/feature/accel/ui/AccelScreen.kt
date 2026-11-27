@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,9 +63,13 @@ fun AccelScreen(viewModel: AccelViewModel, onBack: () -> Unit) {
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        val gaugeSize = if (maxWidth < 340.dp) (maxWidth - 32.dp).coerceAtLeast(220.dp) else 296.dp
+        val gaugeSize = if (maxWidth < 340.dp) (maxWidth - 34.dp).coerceAtLeast(220.dp) else 296.dp
         Column(Modifier.fillMaxSize()) {
-            Header(onBack)
+            Header(
+                state = state,
+                onBack = onBack,
+                onToggleAssist = viewModel::setAssistEnabled,
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -73,37 +78,13 @@ fun AccelScreen(viewModel: AccelViewModel, onBack: () -> Unit) {
                     .padding(horizontal = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    state.modeLabel,
-                    color = colors.muted,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.4.sp,
-                )
-                Text(
-                    "静止起步 · 分段计时",
-                    color = colors.dim,
-                    fontSize = 10.5.sp,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
-                Spacer(Modifier.height(10.dp))
-                AccelGauge(
-                    state = state,
-                    diameter = gaugeSize,
-                )
-                Spacer(Modifier.height(12.dp))
-                StatusPill(state)
-                Spacer(Modifier.height(14.dp))
-                ScoreCard(state)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "成绩只保存在本机；不发起百度请求，也不影响巡航主页。",
-                    color = colors.dim,
-                    fontSize = 9.5.sp,
-                    lineHeight = 14.sp,
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
+                Spacer(Modifier.height(30.dp))
+                AccelGauge(state, gaugeSize)
+                Spacer(Modifier.height(18.dp))
+                StatusLine(state)
+                Spacer(Modifier.height(22.dp))
+                ScoreStrip(state)
+                Spacer(Modifier.height(20.dp))
             }
             ActionBar(state, viewModel)
         }
@@ -111,7 +92,11 @@ fun AccelScreen(viewModel: AccelViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Header(onBack: () -> Unit) {
+private fun Header(
+    state: AccelUiState,
+    onBack: () -> Unit,
+    onToggleAssist: (Boolean) -> Unit,
+) {
     val colors = LocalSlmColors.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
@@ -137,15 +122,54 @@ private fun Header(onBack: () -> Unit) {
                 )
             }
         }
-        Column(Modifier.padding(start = 6.dp)) {
-            Text(
-                "零百加速",
-                color = colors.text,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
+        Text(
+            "零百加速",
+            color = colors.text,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        AssistPill(state, onToggleAssist)
+    }
+}
+
+@Composable
+private fun AssistPill(state: AccelUiState, onToggle: (Boolean) -> Unit) {
+    val colors = LocalSlmColors.current
+    val available = state.assistAvailable
+    val toggleEnabled = available && state.assistToggleEnabled
+    val label = when {
+        !available -> "辅助不可用"
+        state.assistEnabled -> "辅助 开"
+        else -> "辅助 关"
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                if (state.assistEnabled && available) colors.mint.copy(alpha = 0.10f) else colors.surface,
             )
-            Text("性能测试", color = colors.dim, fontSize = 10.sp, modifier = Modifier.padding(top = 1.dp))
-        }
+            .border(
+                1.dp,
+                if (state.assistEnabled && available) colors.mint.copy(alpha = 0.32f)
+                else colors.text.copy(alpha = 0.10f),
+                RoundedCornerShape(999.dp),
+            )
+            .clickable(enabled = toggleEnabled) { onToggle(!state.assistEnabled) }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = when {
+                !available -> colors.dim
+                state.assistEnabled -> colors.mint
+                else -> colors.muted
+            },
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -183,140 +207,100 @@ private fun AccelGauge(state: AccelUiState, diameter: Dp) {
             Text(
                 state.timerText,
                 color = colors.text,
-                fontSize = (diameter.value * 0.27f).sp,
-                lineHeight = (diameter.value * 0.30f).sp,
-                fontWeight = FontWeight.Light,
+                fontSize = (diameter.value * 0.30f).sp,
+                lineHeight = (diameter.value * 0.32f).sp,
+                fontWeight = FontWeight.ExtraLight,
                 style = tabular,
             )
             Text(
                 "SEC",
                 color = colors.dim,
-                fontSize = 11.sp,
-                letterSpacing = 3.sp,
-                modifier = Modifier.padding(top = 7.dp),
+                fontSize = 10.sp,
+                letterSpacing = 2.6.sp,
+                modifier = Modifier.padding(top = 9.dp),
             )
             Text(
                 "${state.speedKmh} km/h",
                 color = colors.muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Light,
                 style = tabular,
-                modifier = Modifier.padding(top = 12.dp),
+                modifier = Modifier.padding(top = 14.dp),
             )
         }
     }
 }
 
 @Composable
-private fun StatusPill(state: AccelUiState) {
+private fun StatusLine(state: AccelUiState) {
     val colors = LocalSlmColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(1.dp, RoundedCornerShape(999.dp), clip = false)
-            .clip(RoundedCornerShape(999.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.text.copy(alpha = 0.10f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            state.statusTitle,
-            color = colors.text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            state.statusDetail,
-            color = colors.muted,
-            fontSize = 10.5.sp,
-            lineHeight = 15.sp,
-            modifier = Modifier.padding(top = 3.dp),
-        )
+    val text = when {
+        state.statusTitle == "完成" || state.statusTitle == "无效" ->
+            "${state.statusTitle} · ${state.statusDetail}"
+        !state.hasFix -> "等待 GPS 定位"
+        else -> state.statusDetail
     }
+    Text(
+        text,
+        color = if (state.statusTitle == "无效") colors.amber else colors.muted,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+    )
 }
 
 @Composable
-private fun ScoreCard(state: AccelUiState) {
+private fun ScoreStrip(state: AccelUiState) {
     val colors = LocalSlmColors.current
     val result = state.result
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(1.dp, RoundedCornerShape(18.dp), clip = false)
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.text.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clip(RoundedCornerShape(999.dp))
+            .background(colors.surface.copy(alpha = 0.72f))
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "成绩",
-                color = colors.text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (result?.isNewBest == true) {
-                Text("新最佳", color = colors.mint, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ScoreMetric(
-                label = "0–60",
-                value = result?.zeroTo60Text ?: "—",
-                modifier = Modifier.weight(1f),
-            )
-            ScoreMetric(
-                label = "0–100",
-                value = result?.zeroTo100Text ?: "—",
-                modifier = Modifier.weight(1f),
-            )
-            ScoreMetric(
-                label = "历史最佳",
-                value = result?.bestText ?: state.bestText,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (result != null) {
-            Text(
-                buildString {
-                    append(result.qualityText)
-                    if (result.isNewBest) append(" · 新最佳")
-                    result.reason?.let { append(" · ").append(it) }
-                },
-                color = if (result.valid) colors.muted else colors.amber,
-                fontSize = 10.5.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(top = 10.dp),
-            )
-        }
+        ScoreMetric("0–60", result?.zeroTo60Text ?: "—", Modifier.weight(1f), colors)
+        ThinDivider(colors)
+        ScoreMetric("0–100", result?.zeroTo100Text ?: "—", Modifier.weight(1f), colors)
+        ThinDivider(colors)
+        ScoreMetric("历史最佳", result?.bestText ?: state.bestText, Modifier.weight(1f), colors)
     }
 }
 
 @Composable
-private fun ScoreMetric(label: String, value: String, modifier: Modifier = Modifier) {
-    val colors = LocalSlmColors.current
+private fun ThinDivider(colors: com.zouhu.speedlimit.ui.theme.SlmColors) {
+    Box(
+        Modifier
+            .width(1.dp)
+            .height(24.dp)
+            .background(colors.text.copy(alpha = 0.07f)),
+    )
+}
+
+@Composable
+private fun ScoreMetric(
+    label: String,
+    value: String,
+    modifier: Modifier,
+    colors: com.zouhu.speedlimit.ui.theme.SlmColors,
+) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             value,
             color = colors.text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
             style = tabular,
             maxLines = 1,
         )
         Text(
             label,
             color = colors.dim,
-            fontSize = 9.5.sp,
-            modifier = Modifier.padding(top = 4.dp),
+            fontSize = 9.sp,
+            modifier = Modifier.padding(top = 3.dp),
         )
     }
 }
@@ -329,29 +313,37 @@ private fun ActionBar(state: AccelUiState, viewModel: AccelViewModel) {
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(52.dp)
+                .height(48.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(if (state.action == AccelAction.END) colors.red else colors.mint)
+                .background(
+                    if (state.action == AccelAction.END) colors.red.copy(alpha = 0.08f)
+                    else colors.mint.copy(alpha = 0.08f),
+                )
+                .border(
+                    1.dp,
+                    if (state.action == AccelAction.END) colors.red.copy(alpha = 0.38f)
+                    else colors.mint.copy(alpha = 0.38f),
+                    RoundedCornerShape(999.dp),
+                )
                 .clickable { viewModel.onPrimaryAction() },
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 actionLabel(state.action),
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                color = if (state.action == AccelAction.END) colors.red else colors.mint,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
             )
         }
         Text(
             "重置",
             color = colors.muted,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
                 .clickable { viewModel.reset() }
