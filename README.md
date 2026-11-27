@@ -1,89 +1,134 @@
 # Velora
 
-> GPS 限速巡航与测速仪 · Android · `com.zouhu.speedlimit`
+**一款把限速、电子眼、红绿灯与导航收进同一块克制界面的开源 Android 驾驶助手。**
+
+Velora 只在有可信定位和真实道路数据时显示数值；没有有效数据时宁可不显示，也不猜测或伪造。  
+Android 8.0+ · arm64-v8a · v2.9.4
+
+[在线交互演示](#在线交互演示) · [下载 APK](../../releases) · [项目文档](project-docs/README.md)
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="docs/images/cruise.png"><img src="docs/images/cruise.png" width="220" alt="巡航限速界面"></a><br>
+      <sub>巡航限速</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/camera.png"><img src="docs/images/camera.png" width="220" alt="前方电子眼，未超速"></a><br>
+      <sub>前方电子眼</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/overspeed.png"><img src="docs/images/overspeed.png" width="220" alt="超速预警"></a><br>
+      <sub>超速预警</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="docs/images/overspeed-severe.png"><img src="docs/images/overspeed-severe.png" width="220" alt="严重超速"></a><br>
+      <sub>严重超速</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/traffic-light.png"><img src="docs/images/traffic-light.png" width="220" alt="路口红绿灯倒计时"></a><br>
+      <sub>红绿灯倒计时</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/interval.png"><img src="docs/images/interval.png" width="220" alt="区间测速"></a><br>
+      <sub>区间测速</sub>
+    </td>
+  </tr>
+</table>
+
+## 在线交互演示
+
+左侧是动态道路舞台，右侧是 Velora 手机界面，两边由同一套 4 段路况剧本同步驱动：正常巡航 → 路口绿灯 → 电子眼超速 → 区间测速。
+
+> **GitHub Pages**：仓库 `Settings → Pages → Source` 选择 `main` / `/docs`，然后访问  
+> `https://<your-user>.github.io/<repo>/`
 >
-> 当前开源预览基于 **v2.9.4 (versionCode 36)**。地图/导航/检索使用百度地图 SDK；巡航数据可选接入百度服务端超视距与红绿灯服务。
+> **本地预览**：下载 [`docs/index.html`](docs/index.html)，双击用浏览器打开即可。单文件、零依赖，不需要服务器。
 
-Velora 把当前道路限速、前方测速电子眼、区间测速和多方向红绿灯放在同一块克制的驾驶界面上。所有数值只在有可信定位和真实数据时出现；无有效数据时不显示、不猜、不伪造。
+## 核心功能
 
-## UI 演示与截图
+- **极简巡航限速**：当前道路限速、车速环与可调超速阈值；数据不可信时自动隐藏。
+- **800m 电子眼与区间测速**：显示前方测速距离、区间起终点、平均速度与剩余里程。
+- **路口红绿灯倒计时**：多方向灯态与倒计时；导航 HUD 独立显示。
+- **百度地图与导航**：地图浏览、地点搜索、路线导航；导航语音支持后台与锁屏播报。
+- **0–100 km/h 加速测试**：设置页独立入口，读取 GPS 计算成绩并保存历史最佳；可选加速度计起步辅助，默认关闭，不参与计时。
+- **无数据不伪造**：服务未配置、过期或信号不足时，只显示等待/不可用，不编造限速、灯态或成绩。
 
-- **[交互式 UI 演示（单文件、零依赖）](docs/index.html)**：左侧动态道路模拟，右侧 Velora 手机画面；支持 4 段剧本切换、暂停/开始与重播，左右状态同步。
-- GitHub Pages：仓库 **Settings → Pages → Build from branch → `main` / `/docs`**，访问 `https://<your-user>.github.io/<repo>/` 即可打开演示。
-- 真机截图展示位（待补充）：
-  - `docs/images/cruise.png`：主页巡航态、限速圆牌与速度环
-  - `docs/images/camera.png`：前方测速电子眼胶囊
-  - `docs/images/traffic-light.png`：多方向盘红绿灯倒计时
-  - `docs/images/interval.png`：区间测速平均圆盘
+## 快速上手
 
-## 功能
+### 方式一：下载 APK
 
-- 当前道路限速与超速阈值（0/5/10/15/20%）。
-- 前方 800m 测速电子眼胶囊；区间测速起终点、平均速度与剩余距离。
-- 巡航红绿灯（static + dynamic 多方向灯态/倒计时）与导航 HUD 灯（独立链路）。
-- 百度地图/导航/检索；导航语音支持后台/锁屏继续播报。
-- 设置 → 性能测试 → 零百加速（0–100 km/h）：复用旧零百状态机与本地历史成绩；只读使用现有 GPS，不发起百度请求。
-- 零百加速度计起步辅助为可选开关（默认关闭）：仅在 `AccelActivity` 前台准备/测试期间注册，辅助候选仍需 GNSS 速度确认，不参与成绩，也不把传感器值当作时间。
-- 服务端 AK 未配置或高级服务到期时优雅降级：不影响基础 GPS 车速、地图浏览和导航。
+前往 [GitHub Releases](../../releases) 下载最新公开 APK。
 
-## 设置与密钥
+公开包已内置地图 AK，安装后即可使用地图、导航、基础车速表与 0–100 km/h 加速测试。  
+超视距、红绿灯与语音播报属于可选服务：在 `设置 → 数据服务与密钥` 填入自己的服务 AK 或 TTS Key 即可。页面会显示本包名与签名 SHA-1（百度控制台绑定 Android 应用所需的安全码），支持一键复制。
 
-- 设置首页 → `数据服务与密钥`：二级页只显示服务端 AK、Android 应用端 AK、MiMo/TTS Key 三项配置，以及超视距/红绿灯/HTTP 三个服务状态。
-- 服务端 SK 从界面隐藏；底层 `serverSk` 兼容字段保留，避免旧配置丢失。
-- Android 应用端 AK 下显示当前包真实 `SHA-1` 与包名，支持一键复制，便于在百度控制台绑定签名。
-- 所有密钥加密保存在本机并脱敏显示；`local.properties` 只作为编译期回退。
+> 当前公开包使用 debug 签名，适合直接体验。如需上架或长期分发，请配置自己的 release 签名，并重新绑定百度地图 AK。
 
-## 本地构建
+### 方式二：从源码构建
 
-环境：Windows PowerShell、JDK 17、Android SDK 36、`arm64-v8a` 真机。
+需要 Windows PowerShell、JDK 17、Android SDK 36。
 
 ```powershell
-# 1. 配置本地密钥（不要提交）
+git clone https://github.com/<your-user>/<repo>.git
+cd <repo>
 Copy-Item local.properties.example local.properties
-# 填入 baidu.map.ak / horizon.ak / mimo.api.key
 
-# 2. 单测
+# 填入 baidu.map.ak；可选填入 horizon.ak / mimo.api.key
 .\test.ps1
-
-# 3. 构建 debug APK（不会覆盖 dist/ 封版包）
 .\gradlew.bat assembleDebug
 ```
 
-- 构建产物：`app/build/outputs/apk/debug/app-debug.apk`。
-- `build.ps1` 会额外把 APK 复制到 `dist/`；发布后请勿覆盖旧包。
-- `local.properties`、`*.jks`、`*.keystore`、`dist/*.apk`、日志/JSONL 均被 `.gitignore` 排除。
+- 构建产物：`app/build/outputs/apk/debug/app-debug.apk`
+- `local.properties` 已被 `.gitignore` 排除，请勿提交或分享。
+- 地图 AK 需要绑定包名 `com.zouhu.speedlimit` 与本机签名 SHA-1；App 设置页可直接复制这两项。
 
-## 两套 AK（不要混用）
+## 设置与密钥
 
-| 配置 | 用途 | 申请/绑定 |
+所有配置都在 App 的 `设置 → 数据服务与密钥` 中管理。值加密保存在本机并脱敏显示；地图 AK 修改后需重启 App，服务 AK 保存后立即重连。
+
+| 配置 | 用途 | 获取方式 |
 |---|---|---|
-| `baidu.map.ak` / Android 应用端 AK | 地图、导航、搜索 | 百度控制台 Android 应用；绑定包名 `com.zouhu.speedlimit` + 签名 SHA-1 |
-| `horizon.ak` / 服务端 AK | 超视距 WebSocket、HTTP 巡航、红绿灯 lamp | 服务端应用；HTTP 巡航可直接启用，**超视距/红绿灯属高级服务，需百度工单单独开通** |
-| `horizon.sk` | 可选服务端 SK | 当前百度接口仅以 AK 鉴权；保留给未来签名流程 |
-| `mimo.api.key` | 小米 MiMo TTS | 小米 MiMo 控制台 |
+| `baidu.map.ak` | 地图、导航、地点搜索 | 百度地图开放平台 Android 应用；绑定包名 + 签名 SHA-1。公开 APK 已内置 |
+| `horizon.ak` | 超视距、HTTP 巡航、红绿灯服务 | 百度服务端应用；高级服务需提交百度工单单独开通 |
+| `mimo.api.key` | 导航语音 TTS | 小米 MiMo 控制台 |
 
-设置 → **数据服务与密钥** 可加密保存/修改并脱敏显示服务端 AK、Android 应用端 AK 和 MiMo Key；服务端 SK 在界面隐藏但兼容字段保留。服务端 AK 保存后立即重连，地图 AK 修改后需重启 App。未配置服务端 AK 时不会发起 Horizon/HTTP/lamp 请求。
+从源码构建时，`local.properties` 只作为编译期回退；运行时的本机配置优先。未配置服务 AK 或 TTS Key 时，基础地图、导航、车速表与加速测试仍可正常使用。
 
-## 公开发布
+## 已知限制
 
-- 用于 GitHub Releases 的公开 APK 只内置 `baidu.map.ak`，保证地图、导航、检索、基础车速表与零百加速开箱可用。
-- `horizon.ak`、`horizon.sk`、`mimo.api.key` 不进入公开包，由使用者自行在设置中填写。
-- `local.properties`、签名证书、`dist/*.apk`、诊断日志和真实密钥均不进入公开仓库。
+- **百度地图/导航 SDK 9.0.2**：退出导航后，底图兴趣点与单指拖动在个别情况下不会立即恢复；重新进入地图或重启 App 可恢复浏览。
+- 部分导航场景仍可能显示备选路线；当前 SDK 版本无法可靠地只保留主路线。
+- 巡航态的车道级引导需要百度车信商业授权，因此默认不显示；导航态的车道图属于另一条链路。
+- 超视距与红绿灯服务属于百度高级服务，需要单独申请工单；未开通时相关卡片会显示不可用，不影响基础功能。
+- 没有配置 TTS Key 时，导航语音不会播报。
+
+## 技术栈
+
+- Kotlin 2.2 + Jetpack Compose（Material 3）
+- `compileSdk 36` / `minSdk 26` / `targetSdk 34`，`arm64-v8a`
+- 百度地图导航 SDK 9.0.2、百度检索 SDK 9.0.0
+- OkHttp、kotlinx.serialization、DataStore、EncryptedSharedPreferences
+
+## 参与贡献
+
+欢迎提交 Issue 和 Pull Request。
+
+- 提交前请运行 `.\test.ps1` 与 `.\gradlew.bat assembleDebug`。
+- 请勿提交 `local.properties`、AK/SK、TTS Key、签名证书、APK 或诊断日志。
+- 反馈定位/导航问题时，请附设备型号、Android 版本、复现步骤和已脱敏截图；不要包含真实住址、车牌或账号。
 
 ## 文档
 
 - [项目文档索引](project-docs/README.md)
-- [架构](project-docs/ARCHITECTURE.md)
+- [架构说明](project-docs/ARCHITECTURE.md)
 - [产品需求](project-docs/PRODUCT_REQUIREMENTS.md)
 - [已确定决策与边界](project-docs/DECISIONS_AND_BOUNDARIES.md)
 
-## 已知边界
-
-- 退出导航后百度 9.0.2 共享底图 POI/单指拖动不恢复（MAP-01）；不重建 `TextureMapView`。
-- `setIsOnlyDisplayMainRoute` 在 `carnavi:9.0.2` 缺少 JNI，不再调用（MAP-04）。
-- 巡航车道依赖百度车信商业授权，当前不显示；导航 drawable 车道是另一条链路。
-- 16 KB 页大小仍受百度 `libapp_BaiduNaviApplib.so` 4 KB 对齐限制，保留 `pageSizeCompat`。
-
 ## 安全
 
-本仓库不包含真实 AK/SK、MiMo Key、签名证书或日志。请不要把 `local.properties`、`backend/.env`、`dist/*.apk` 或诊断日志上传到公开仓库；如果曾在旧历史中提交过密钥，公开前必须轮换并清理历史。
+本仓库不包含真实服务端密钥、签名证书或诊断日志。若发现密钥泄露或安全问题，请先轮换相关密钥，再私下联系维护者；不要在公开 Issue 中粘贴 AK/SK/Key。
+
+地图、导航与高级数据由百度地图开放平台提供，使用前请确认相应 SDK 与服务条款。
