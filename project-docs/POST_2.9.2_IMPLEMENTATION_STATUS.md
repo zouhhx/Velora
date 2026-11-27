@@ -960,3 +960,29 @@
   - 6 张图片 EXIF 均为 **0**，无 GPS/XMP/文本元数据；`camera.png` 仅保留 sRGB/gamma/dpi 色彩辅助块。
 - 公开 APK 未重建；`D:/1/Velora-public-release.apk` 保持 SHA-256 `57354fb3be0e7a2da0017a9fd93433a365924bbf9897b2e37d91c552893bafd5`。
 - 未执行 `git push`；审计总报告保持只读。
+
+## 25. 严重超速 GIF 与设置入口说明（2026-11-27）
+
+### 25.1 GIF
+
+- 基于 `docs/index.html` 的真实严重超速画面生成 `docs/images/overspeed-severe.gif`：
+  - 70 km/h、限速 60、红色严重超速徽章、111m 测速胶囊；
+  - 300×610，10 帧，160ms/帧，1.6s 无缝循环；
+  - **302,557 bytes**，256 色无抖动调色板，体积小于 1 MB；
+  - 速度数字、红色仪表弧与警示徽章按页面 `blink` 动画节奏闪烁。
+- README 顶部 3×2 展示表已用 GIF 替换原 `overspeed-severe.png`；静态 PNG 已删除。
+- GIF 仅含 GIF89a 循环/帧时长信息，无 EXIF、GPS、XMP 或文本元数据。
+
+### 25.2 设置入口说明
+
+- README「快速上手」新增：
+  - 点击巡航主页右上角迷你地图区域 → 完整地图页；
+  - 完整地图页右上角点击设置（⚙）→ 数据服务与密钥；
+  - 源码构建用户即使因未配置 `baidu.map.ak` 看到空白地图，点击该空白区域仍可进入地图页并打开设置。
+- 提交：`a35dd93`（`docs: add severe overspeed GIF and settings entry guidance`）。
+
+### 25.3 public-main 再次同步
+
+- 单 root commit：`e7a0a8c63d71ad2a578a28ab39c8e81af29a0fbe`；tree `1a131488bb314b547f4449b5d666a3fd0cb4aec2`；**183 个文件**；无父提交，`git rev-list --count public-main` = **1**。
+- 再次全树复扫：真实 map AK / horizon AK / MiMo Key、`wxid`、本地路径、token/私钥模式均为 **0 命中**；6 张展示图无敏感元数据，GIF 无文本块。
+- 未执行 `git push`；审计总报告保持只读。
