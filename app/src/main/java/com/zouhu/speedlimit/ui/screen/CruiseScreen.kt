@@ -35,7 +35,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +62,6 @@ import com.zouhu.speedlimit.ui.component.LimitSign
 import com.zouhu.speedlimit.ui.component.SpeedGauge
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
-import com.zouhu.speedlimit.data.nav.SimNavSource
 import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.data.tts.TtsPlayer
 import com.zouhu.speedlimit.di.AppGraph
@@ -71,12 +69,10 @@ import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.nav.NavHud
 import com.zouhu.speedlimit.ui.nav.NavSearchScreen
-import com.zouhu.speedlimit.ui.nav.NavModePolicy
 import com.zouhu.speedlimit.ui.nav.NavStartGate
 import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -98,9 +94,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     val mapProgress = remember { Animatable(0f) }
 
     // Navigation lives inside the expanded map page (no separate nav screen).
-    val scope = rememberCoroutineScope()
     val navSource = remember { BaiduNavSource() }
-    val sim = remember { SimNavSource() }
     // Voice lives at the screen's app scope, but its trigger is inside BaiduNavSource:
     // nav callbacks keep arriving while the Activity is stopped or the screen is locked.
     val appContext = LocalContext.current.applicationContext
@@ -117,47 +111,28 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             tts.stop()
         }
     }
-    var demo by remember { mutableStateOf(false) }
-    val navModePolicy = remember { NavModePolicy() }
-    var simJob by remember { mutableStateOf<Job?>(null) }
     val cruise by viewModel.state.collectAsStateWithLifecycle()
     val navActive by navSource.active.collectAsStateWithLifecycle()
     val realNav by navSource.state.collectAsStateWithLifecycle()
     val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
-    val simNav by sim.state.collectAsStateWithLifecycle()
-    val nav = when {
-        navActive -> realNav
-        demo -> simNav
-        else -> NavUiState(
+    val nav = if (navActive) {
+        realNav
+    } else {
+        NavUiState(
             speedKmh = cruise.speedKmh,
             speedLimit = cruise.limit,
             route = realNav.route,
         )
     }
 
-    BackHandler(enabled = showSettings || mapExpanded || navActive || demo) {
+    BackHandler(enabled = showSettings || mapExpanded || navActive) {
         when {
             showSettings -> showSettings = false
-            navActive -> {
-                // System back must stop the real guide too if a demo flag is still set.
-                if (demo) {
-                    demo = false
-                    navModePolicy.exit()
-                }
-                navSource.stop()
-            }
-            demo -> {
-                demo = false
-                navModePolicy.exit()
-            }
+            navActive -> navSource.stop()
             else -> mapExpanded = false
         }
     }
-    LaunchedEffect(demo, navActive) {
-        if (demo && !navActive) simJob = sim.run(scope) else { simJob?.cancel(); simJob = null }
-    }
     LaunchedEffect(navActive) {
-        if (navModePolicy.setRealActive(navActive)) demo = false
         viewModel.setNavActive(navActive)
     }
     // Keep the navi scene palette in sync with the user's choice, including while a
@@ -165,7 +140,6 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     LaunchedEffect(cruise.dayNightMode) { navSource.setDayNightMode(cruise.dayNightMode) }
     DisposableEffect(Unit) {
         onDispose {
-            simJob?.cancel()
             navSource.stop()
             viewModel.setNavActive(false)
         }
@@ -250,9 +224,6 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 navSource = navSource,
                 nav = nav,
                 navActive = navActive,
-                demo = demo,
-                onDemoChange = { demo = it },
-                navModePolicy = navModePolicy,
                 cruise = cruise,
             )
         }
@@ -529,9 +500,6 @@ private fun MapChromeHost(
     navSource: BaiduNavSource,
     nav: NavUiState,
     navActive: Boolean,
-    demo: Boolean,
-    onDemoChange: (Boolean) -> Unit,
-    navModePolicy: NavModePolicy,
     cruise: CruiseUiState,
 ) {
     val context = LocalContext.current
@@ -542,21 +510,6 @@ private fun MapChromeHost(
     fun cancelPendingStart() {
         startGate.cancel()
         pendingStart = 0
-    }
-
-    fun setDemo(enabled: Boolean) {
-        // Demo and a delayed/real navigation are mutually exclusive. Enabling demo
-        // cancels the pending start and is rejected while a real guide is active.
-        if (enabled) {
-            if (!navModePolicy.enableDemo()) {
-                onDemoChange(false)
-                return
-            }
-            cancelPendingStart()
-        } else {
-            navModePolicy.disableDemo()
-        }
-        onDemoChange(enabled)
     }
 
     NavStartWindowEffect(
@@ -570,7 +523,7 @@ private fun MapChromeHost(
             // Let the preview screen's TextureMapView finish onPause/onDestroy before
             // creating and starting the guide view. G0 only tested one map + guideView.
             NavTrace.log("NAV", "search closed; starting guide after preview map disposal")
-            if (!navSource.startGuide(simulate = false)) {
+            if (!navSource.startGuide()) {
                 showSearch = true
             }
         },
@@ -603,15 +556,10 @@ private fun MapChromeHost(
     LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
 
     Box(Modifier.fillMaxSize()) {
-        if (navActive || demo) {
+        if (navActive) {
             NavHud(
                 nav = nav,
-                onExit = {
-                    // If both flags ever coexist, exiting must stop the real guide as
-                    // well; otherwise the first tap only closes the demo.
-                    if (demo) setDemo(false)
-                    if (navActive) navSource.stop()
-                },
+                onExit = { navSource.stop() },
                 onToggleFullView = { navSource.setFullView(!nav.fullView) },
             )
         } else {
@@ -627,8 +575,6 @@ private fun MapChromeHost(
                     cancelPendingStart()
                     showSearch = true
                 },
-                onToggleDemo = { setDemo(!demo) },
-                demo = demo,
                 onRecenter = onRecenter,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -640,7 +586,6 @@ private fun MapChromeHost(
                 onStartNav = {
                     // A new destination gets a new token; any older delayed start is
                     // invalid even if its 320 ms delay has not expired yet.
-                    if (demo) setDemo(false)
                     pendingStart = startGate.request()
                     showSearch = false
                 },

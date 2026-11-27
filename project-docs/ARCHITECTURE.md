@@ -14,7 +14,7 @@ MainActivity (AppCompatActivity + Compose)
       ├─ MapTransitionLayer / MapLayerHost
       │    └─ MapScreen: TextureMapView + Compose overlay
       ├─ MapChromeHost
-      │    ├─ MapChrome (顶栏/限速卡/归中/演示/搜索/设置)
+      │    ├─ MapChrome (顶栏/限速卡/归中/搜索/设置)
       │    ├─ NavSearchScreen (搜索/预览/方案)
       │    └─ NavHud (导航 HUD)
       ├─ NaviGuideHost (百度 guideView，位于地图层下方)
@@ -35,12 +35,12 @@ AppGraph (direct-only)
 | 路径 | 职责 | 关键类/文件 |
 |---|---|---|
 | `ui/` | Activity、Compose 屏幕、ViewModel、主题 | `MainActivity`、`CruiseScreen`、`CruiseViewModel`、`SettingsScreen`、`MapScreen` |
-| `ui/nav/` | 导航 HUD/搜索/启动门控 | `NavHud`、`NavSearchScreen`、`NavStartGate`、`NavModePolicy` |
+| `ui/nav/` | 导航 HUD/搜索/启动门控 | `NavHud`、`NavSearchScreen`、`NavStartGate` |
 | `ui/component/` | 可复用视觉组件 | `SpeedGauge`、`LimitSign`、`LaneGuide`、`CameraCapsule`、`TrafficLightCapsule`、`IntervalAvgCircle`、`MapBackdrop` |
 | `provider/` | 数据提供者接口/合并 | `SpeedLimitProvider`、`NoOpProvider`、`MergedBaiduProvider` |
 | `provider/baidu/` | 百度 HTTP/超视距/lamp 实现 | `BaiduCruiseProvider`、`BaiduHorizonProvider`、`BaiduMappers`、`LampDynamicClient`、`CruiseRequestPolicy` |
 | `data/location/` | 多源定位与可用性 | `MultiSourceLocationSource`、`LocationRepository`、`LocationQuality` |
-| `data/nav/` | 导航桥接/启动门控 | `BaiduNavSource`、`MapSceneController`、`GuideStartGate`、`LaneDrawableMapper`、`NavSentinels`、`NavTrace`、`SimNavSource` |
+| `data/nav/` | 导航桥接/启动门控 | `BaiduNavSource`、`MapSceneController`、`GuideStartGate`、`LaneDrawableMapper`、`NavSentinels`、`NavTrace` |
 | `data/map/baidu/` | 百度地图初始化/协议/缓存/时间门控 | `BaiduMapSdk`、`BaiduCruiseApi`、`HorizonProtocol`、`HorizonLocStamp`、`MapImageCache`、`CoordUtil` |
 | `data/settings/` | DataStore 设置 | `SettingsRepository`、`GatewaySettingsMigration`（仅迁移） |
 | `data/search/` | 搜索模型/历史/距离 | `SearchPlace`、`SearchHistoryStore` |
@@ -127,7 +127,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 - 跟随：`follow` 只在 GOOD 时传 true；死区 `max(20m, accuracy×0.8)`；
 - 路线 fit：`newLatLngBounds(bounds, fitW, fitH)`，`fitW/H = view 尺寸 - 28dp×2`；记录 `applied` + zoom；
 - 搜索预览：`fitRoute`/`preview` 分支；预览结束后回中心。
-- `MapChrome`：收起、演示、搜索、设置、红绿灯胶囊、底部速度/限速卡、归中按钮。
+- `MapChrome`：收起、搜索、设置、红绿灯胶囊、底部速度/限速卡、归中按钮。
 - 降级：无 AK/SDK 不可用 → `MapBackdrop` 占位；静态图 `MapImageCache` 仅用于过渡/降级，不代表自研地图。
 
 ### 3.5 导航
@@ -137,7 +137,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 1. `plan()`：把 WGS84 起点转 bd09，百度路线规划；收集多方案 `routeTabs`/`routePaths`。
 2. `startGuide()`：
    - 检查 activity/naviInited/routeReady；
-   - `ADD_MAP=false`、`IS_REALNAVI=!simulate`、`IS_SUPPORT_FULL_SCREEN=false`；
+   - `ADD_MAP=false`、`IS_REALNAVI=true`、`IS_SUPPORT_FULL_SCREEN=false`；
    - `MapSceneController.enterNaviScene()` + `applyNaviDayNight()`；
    - `setStartByFullView(false)`；
    - `applyNaviDisplaySettings(true)`（仅保留地图原生红绿灯；`onlyMain` 已因 JNI 缺失移除）；
@@ -230,5 +230,5 @@ providerFlow.flatMapLatest { observeRoadData() }
 5. **巡航车道不等于导航车道**：巡航依赖车信 `lane_arrow`（未授权）；导航用 drawable mapper。
 6. **共享引擎**：导航退出必须清图层/场景；否则巡航地图会继承 3D/夜间/路线残留。
 7. **架构描述不等于验收**：2.9.4 只保证代码结构与正常路径；MAP-01（退出后 POI/单指拖动）与 MAP-04（onlyMain JNI）已确认为 SDK 边界。
-8. **启动门控**：`GuideStartGate` 要求宿主 RESUMED；`NavStartGate` 管 320ms token；`NavModePolicy` 保证真实/演示互斥。
+8. **启动门控**：`GuideStartGate` 要求宿主 RESUMED；`NavStartGate` 管 320ms token。
 9. **长时重复导航性能未解决**：短时二次导航冒烟正常，但同进程长时间连续导航仍可能卡顿（O02）；未定位、未修。

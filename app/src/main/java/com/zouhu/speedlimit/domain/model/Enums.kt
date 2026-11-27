@@ -4,7 +4,7 @@ enum class OverSpeedState { NORMAL, OVER, SEVERE, UNKNOWN }
 
 enum class IntervalPhase { NONE, APPROACH, INSIDE }
 
-enum class ConnectionStatus { OFFLINE, CONNECTING, ONLINE, SIMULATION }
+enum class ConnectionStatus { OFFLINE, CONNECTING, ONLINE }
 
 enum class CameraType {
     SPEED, MOBILE, INTERVAL, OTHER;

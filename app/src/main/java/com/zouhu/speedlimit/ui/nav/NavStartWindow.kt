@@ -9,7 +9,7 @@ import kotlinx.coroutines.delay
  *
  * Extracted from `CruiseScreen` so the timing rule can be exercised by a Compose UI test
  * with a controlled clock. The delay itself is not a transaction: while it runs the user
- * can re-open search, pick another destination, or enable the demo. Only the token that
+ * can re-open search, pick another destination, or leave the map. Only the token that
  * is still active when the delay expires may start a guide.
  *
  * [consume] must return true exactly once for the active token; [onCancel] is called

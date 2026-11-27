@@ -52,9 +52,9 @@ Velora 的巡航主链、2.9.3 地图/配额/AUTH 收口、2.9.4 的 F10/F01/F02
 
 - **F10**：`GuideStartGate`；`onStart/onResume` 前必须宿主 RESUMED，否则 abort。
 - **F01**：320ms 启动 token 到点复查 `showSearch/live`，拒绝即失效。
-- **F02**：`NavModePolicy` 保证真实导航/演示互斥。
+- **F02**：原真实导航/演示互斥已随地图演示入口移除；真实导航启动与退出门控保留。
 - **G03**：`HorizonLocStamp` 保留真实 `loc.ts`；超 60s/未来 5s 拒绝；envelope `ts` 仍为发送时间。
-- 装机冒烟：主页定位/限速、演示、真实导航启停正常；极窄窗口与道路 `loc.ts` 留日常顺路观察。
+- 装机冒烟：主页定位/限速、真实导航启停正常；极窄窗口与道路 `loc.ts` 留日常顺路观察。
 
 ## 5. 已证实的 SDK/架构边界（不要当 Bug 修）
 
@@ -78,7 +78,7 @@ Velora 的巡航主链、2.9.3 地图/配额/AUTH 收口、2.9.4 的 F10/F01/F02
 ## 7. 关键文件与日志
 
 - 导航桥：`data/nav/BaiduNavSource.kt`、`MapSceneController.kt`
-- 启动门控：`data/nav/GuideStartGate.kt`、`ui/nav/NavStartGate.kt`、`ui/nav/NavStartWindow.kt`、`ui/nav/NavModePolicy.kt`
+- 启动门控：`data/nav/GuideStartGate.kt`、`ui/nav/NavStartGate.kt`、`ui/nav/NavStartWindow.kt`
 - HTTP 节流：`provider/baidu/CruiseRequestPolicy.kt`
 - Horizon 时间：`data/map/baidu/HorizonLocStamp.kt`
 - 日志：`diag/nav-trace.log`、`diag/camera-trace.jsonl`、`diag/horizon-diag.log`

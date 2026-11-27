@@ -563,11 +563,11 @@ class BaiduNavSource : NavSource {
         return false
     }
 
-    fun startGuide(simulate: Boolean = false): Boolean {
+    fun startGuide(): Boolean {
         val a = activity
         NavTrace.log(
             "GUIDE",
-            "start request simulate=$simulate naviInited=$naviInited routeReady=$routeReady " +
+            "start request naviInited=$naviInited routeReady=$routeReady " +
                 "route=${_state.value.route.size} paths=${routePaths.size} tabs=${_routeTabs.value.size} " +
                 "selected=${_selectedRouteIndex.value} activity=${a?.javaClass?.simpleName}",
         )
@@ -591,12 +591,12 @@ class BaiduNavSource : NavSource {
         }
         val bundle = Bundle().apply {
             putBoolean(BNaviCommonParams.ProGuideKey.ADD_MAP, false) // option B: our map
-            putBoolean(BNaviCommonParams.ProGuideKey.IS_REALNAVI, !simulate)
+            putBoolean(BNaviCommonParams.ProGuideKey.IS_REALNAVI, true)
             putBoolean(BNaviCommonParams.ProGuideKey.IS_SUPPORT_FULL_SCREEN, false)
         }
         // add_map was A/B tested on 2026-11-15 19:22: false and true fail identically,
         // so the guide-UI crash was never about who owns the map.
-        NavTrace.log("GUIDE", "params addMap=false realNavi=${!simulate} fullScreen=false")
+        NavTrace.log("GUIDE", "params addMap=false realNavi=true fullScreen=false")
         try {
             // The navi scene owns the shared map engine; fix the palette before the guide
             // renders its first frame, otherwise it opens on the SDK's clock-based choice.

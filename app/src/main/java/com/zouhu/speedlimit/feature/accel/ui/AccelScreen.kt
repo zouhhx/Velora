@@ -140,9 +140,9 @@ private fun AssistPill(state: AccelUiState, onToggle: (Boolean) -> Unit) {
     val available = state.assistAvailable
     val toggleEnabled = available && state.assistToggleEnabled
     val label = when {
-        !available -> "辅助不可用"
-        state.assistEnabled -> "辅助 开"
-        else -> "辅助 关"
+        !available -> "加速度计辅助计算 不可用"
+        state.assistEnabled -> "加速度计辅助计算 开"
+        else -> "加速度计辅助计算 关"
     }
     Box(
         modifier = Modifier
@@ -157,7 +157,7 @@ private fun AssistPill(state: AccelUiState, onToggle: (Boolean) -> Unit) {
                 RoundedCornerShape(999.dp),
             )
             .clickable(enabled = toggleEnabled) { onToggle(!state.assistEnabled) }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -169,6 +169,8 @@ private fun AssistPill(state: AccelUiState, onToggle: (Boolean) -> Unit) {
             },
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

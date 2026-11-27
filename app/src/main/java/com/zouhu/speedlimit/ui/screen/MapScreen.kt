@@ -1030,8 +1030,6 @@ fun MapChrome(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
-    onToggleDemo: () -> Unit,
-    demo: Boolean,
     onRecenter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1049,17 +1047,6 @@ fun MapChrome(
         ) {
             CollapseButton(onClose)
             Spacer(Modifier.weight(1f))
-            Text(
-                if (demo) "演示中" else "演示",
-                color = if (demo) colors.mint else colors.muted,
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                    .clickable(onClick = onToggleDemo)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-            )
             Text(
                 "搜索目的地",
                 color = colors.text,

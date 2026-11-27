@@ -11,7 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * VA-F01/F02: the 320 ms window between closing the preview and creating the guide.
+ * VA-F01: the 320 ms window between closing the preview and creating the guide.
  *
  * These tests drive the *production* [NavStartWindowEffect] with a controlled clock.
  * They are instrumentation tests because the behaviour depends on Compose's
@@ -29,6 +29,7 @@ class NavStartWindowTest {
     private class Harness {
         var destination by mutableStateOf("A")
         var showSearch by mutableStateOf(false)
+        var live by mutableStateOf(true)
         var pending by mutableStateOf(0)
         val started = mutableListOf<String>()
         val gate = NavStartGate()
@@ -37,19 +38,13 @@ class NavStartWindowTest {
             destination = name
             pending = gate.request()
         }
-
-        /** Same action as CruiseScreen.setDemo(true). */
-        fun startDemo() {
-            gate.cancel()
-            pending = 0
-        }
     }
 
     private fun setContent(harness: Harness) {
         rule.setContent {
             NavStartWindowEffect(
                 pendingStart = harness.pending,
-                live = true,
+                live = harness.live,
                 showSearch = harness.showSearch,
                 consume = harness.gate::consume,
                 onCancel = {
@@ -103,7 +98,7 @@ class NavStartWindowTest {
     }
 
     @Test
-    fun enablingDemoCancelsThePendingStart() {
+    fun leavingMapCancelsThePendingStart() {
         val harness = Harness()
         setContent(harness)
 
@@ -111,7 +106,7 @@ class NavStartWindowTest {
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(120)
 
-        harness.startDemo()
+        harness.live = false
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(600)
 
