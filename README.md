@@ -1,8 +1,8 @@
 # Velora
 
-**一款把限速、电子眼、红绿灯与导航收进同一块克制界面的开源 Android 驾驶助手。**
+**一款把限速、电子眼测速、红绿灯灯态倒计时与导航收进同一块简洁主页的开源 Android 驾驶助手。**
 
-Velora 只在有可信定位和真实道路数据时显示数值；没有有效数据时宁可不显示，也不猜测或伪造。  
+Velora 只在有可信定位和真实道路数据时显示数值；没有有效数据时不显示，也不猜测或伪造。  
 Android 8.0+ · arm64-v8a · v2.9.4
 
 [在线交互演示](#在线交互演示) · [下载 APK](../../releases) · [项目文档](project-docs/README.md)
@@ -24,8 +24,8 @@ Android 8.0+ · arm64-v8a · v2.9.4
   </tr>
   <tr>
     <td align="center">
-      <a href="docs/images/overspeed-severe.png"><img src="docs/images/overspeed-severe.png" width="220" alt="严重超速"></a><br>
-      <sub>严重超速</sub>
+      <a href="docs/images/overspeed-severe.gif"><img src="docs/images/overspeed-severe.gif" width="220" alt="严重超速，速度与警示徽章红色闪烁"></a><br>
+      <sub>严重超速 · 红色闪烁</sub>
     </td>
     <td align="center">
       <a href="docs/images/traffic-light.png"><img src="docs/images/traffic-light.png" width="220" alt="路口红绿灯倒计时"></a><br>
@@ -57,6 +57,14 @@ Android 8.0+ · arm64-v8a · v2.9.4
 - **无数据不伪造**：服务未配置、过期或信号不足时，只显示等待/不可用，不编造限速、灯态或成绩。
 
 ## 快速上手
+
+### 进入设置页
+
+1. 在巡航主页点击**右上角的迷你地图区域**，进入完整地图页。
+2. 在完整地图页**右上角点击设置（⚙）按钮**。
+3. 选择 **数据服务与密钥**，即可填写服务 AK、TTS Key，或复制本包包名与签名 SHA-1（安全码）。
+
+> **源码构建用户注意**：即使尚未配置 `baidu.map.ak`，主页右上角地图区域可能显示为空白，点击这块空白区域仍然可以正常进入地图页并打开设置，直接填入密钥。
 
 ### 方式一：下载 APK
 
