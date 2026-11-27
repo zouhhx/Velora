@@ -184,6 +184,14 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `HorizonDiagActivity`（debug）：超视距/lamp 诊断。
 - `JsonlDebugLogger`：可选的 JSONL 调试日志（设置 `debugLog`）。
 
+### 3.9 零百性能测试（独立功能）
+
+- 入口仅设置 → 性能测试 → `AccelActivity`；不进入 `CruiseScreen` 的布局/状态流。
+- `AccelViewModel` 只读收集 `LocationRepository.latest`；不发百度请求、不新建定位。
+- `feature/accel/core`：旧项目的 `ZeroHundredSession`、`PerformanceCalculator`、`TestMode` 等纯 Java 核心；`AccelSpeedFilter` 复用旧 SpeedEngine 的短时预测/修正。
+- `TestStore` 保存到本机 `velora_accel.db`（tests/samples/segments）；UI 只显示 0–60、0–100、历史最佳。
+- UI 强制浅色 `LightSlmColors`，复用 296dp/270° 圆弧几何与白色胶囊/卡片风格；不显示深色赛车仪表盘。
+
 ## 4. 外部依赖与职责
 
 | 依赖 | 用途 | 约束 |

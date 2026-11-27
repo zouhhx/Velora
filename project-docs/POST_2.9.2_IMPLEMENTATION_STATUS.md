@@ -6,7 +6,7 @@
 >
 > 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)。通过 `VA-*` 编号逐一对应。
 >
-> 最近更新：**2026-11-26（开源脱敏/双 AK/高级服务降级，见 §19；2.9.4 封版记录保留）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-11-27（零百加速整合，见 §21；开源加固见 §19）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -38,6 +38,7 @@
 | B4 | 已收官（`5021599`、`0f21dc6`、`fb896af`、`964ade6`、`b7e3124`、`98947fd`、`aada233`、`f9ece15`、`ed3c691`、`bec0593`、`7419b76`、`850d91a`、`32ac15f`、`851aacb`） | 文档一致性、C01 采集器、F01/F02 instrumentation、N05–N08、P04/P05、M03、S01、M02 证据日志、L02/L03、F09、F11、F07、F03、N04、F08、Q24–Q28、Q21、地图恢复、配额节流、AUTH 脱敏 | JVM `151/0/2`；`assembleDebug` 成功；instrumentation 4/4（SM-S9210） | 室内已验（4/4 + 一次导航启停） |
 | B5 | `16797e8`（2.9.4/36，封版） | 仅 F10/F01/F02/G03 四项：RESUMED 门控、启动 token 边界、真实/演示互斥、Horizon 真实 loc.ts | JVM `166/0/2`；lint 0；`assembleDebug` 成功 | 2026-11-22 装机冒烟通过：主页定位/限速、演示、真实导航启停正常；极窄窗口/G03 道路样本顺路观察 |
 | B6 | 工作区（基于 `614d24c`/v2.9.4，未提交） | 开源脱敏、双 AK 配置/加密存储、空配置与权限过期退避、日志脱敏 | JVM `175/0/2`；lint 0 errors；`assembleDebug` 成功 | 未真机；动态地图 AK 注入待验证 |
+| B7 | 工作区（基于 `main`，未提交） | 零百加速整合：设置入口 + 独立 Activity + 旧核心状态机/计算/记录 + 浅色 UI | JVM `195/0/2`；lint 0 errors；`assembleDebug` 成功 | 未真机/真车；无 adb 设备 |
 
 ## 3. B1 成果核对（接续时已复核）
 
@@ -830,3 +831,25 @@
   - 电子眼胶囊已修正到语音条上方，区间平均圆盘与红绿灯三行读秒可见；
   - 无网络请求、无外部字体/图片/脚本依赖。
 - 未真机截图；`docs/images/` 仅占位，待后续补图。
+
+## 21. 零百加速整合（2026-11-27，main 工作区）
+
+- 旧项目路径：`<workspace>/archive/SpeedMeter-accel-zero100`（历史独立项目，未修改其源仓库）。
+- 范围边界：未改 `CruiseScreen`、百度地图/导航 SDK、`CruiseRequestPolicy`、`HorizonLocStamp`；主页无任何零百按钮/浮层。
+- 唯一入口：设置 → 性能测试 → 零百加速，启动独立 `feature.accel.ui.AccelActivity`（Manifest 已声明，exported=false）。
+- 直接复用（Java 核心原样迁入 `feature/accel/core`，仅改包名）：
+  - `TestMode`：0–100/0–200/60–160/100–200/0–400m 定义、起止速度、超时与分段数；
+  - `ZeroHundredSession`：静止 2s、0.5 km/h 插值起步、终点插值 + 下一样本确认、GPS 中断/减速/超时无效、辅助候选验证、质量分级；
+  - `PerformanceCalculator`：线性插值、10 km/h 分段、总/分段 G、距离梯形积分、GPS 频率；
+  - `TestSample` / `TestRecord` / `SegmentResult` / `GnssFix`：原始样本与结果模型；
+  - `TestStore` → 本地 SQLite `velora_accel.db`：按旧 v3 schema 保存 tests/samples/segments，新增 `bestValid(mode)`；旧 App 的 `speed_tests.db` 因包名/沙箱不同不迁移，新记录从空开始；
+  - `AccelSpeedFilter`：从旧 `SpeedEngine` 提取的两次定位间短时预测 + 0.12s 修正滤波，仅用于 UI 速度显示，计时仍用原始 GNSS 速度。
+- 数据接入：`AccelViewModel` 只读订阅 `AppGraph.locationRepository.latest`；仅接收 GPS/FUSED、有速度、有效 monotonic 时间的样本；不创建 provider、不发起百度请求。
+- UI：强制 `SpeedLimitMeterTheme(darkTheme=false)`，复用 `LightSlmColors`；296dp、45°/270° 开口大圆弧、灰轨道、品牌蓝进度、细体 tabular 计时；状态胶囊与成绩卡复用 Velora 白色圆角/细边框/轻阴影；底部“开始准备/取消准备/结束/再测一次 + 重置”；仅显示 0–60、0–100、历史最佳。
+- 新增 JVM 单测 **20 条**（175 → 195）：
+  - `PerformanceCalculatorTest` 8；
+  - `ZeroHundredSessionTest` 9；
+  - `AccelSpeedFilterTest` 3。
+- 本地验证：`testDebugUnitTest` **195 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**（49 warnings/6 hints，均为既有 debug 文案/旧 SDK 提示）；`assembleDebug` 成功。
+- 未执行真机/真车 0–100；当前无 adb 设备；没有精度结论。加速度计辅助未接线（session 固定 `assistEnabled=false`），不把传感器值当成绩。
+- 未触碰 `public-main`，未 `git push`。

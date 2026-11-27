@@ -49,6 +49,7 @@ import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.label
+import com.zouhu.speedlimit.feature.accel.ui.AccelActivity
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 
 data class SettingsUi(
@@ -87,6 +88,7 @@ fun SettingsScreen(
     onClose: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
+    val context = LocalContext.current
     var editing by remember { mutableStateOf<SecretField?>(null) }
     var editText by remember { mutableStateOf("") }
     var resetTarget by remember { mutableStateOf<SecretField?>(null) }
@@ -179,6 +181,38 @@ fun SettingsScreen(
                     color = colors.dim,
                     fontSize = 11.sp,
                 )
+            }
+
+            SectionLabel("性能测试")
+            SettingsCard {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            runCatching {
+                                context.startActivity(Intent(context, AccelActivity::class.java))
+                            }
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "零百加速",
+                            color = colors.text,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            "0–100 km/h · 分段计时 / 历史最佳",
+                            color = colors.muted,
+                            fontSize = 10.5.sp,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                    Text("›", color = colors.dim, fontSize = 20.sp)
+                }
             }
 
             SectionLabel("数据服务（可选）")

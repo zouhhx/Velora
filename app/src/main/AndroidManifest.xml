@@ -36,6 +36,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".feature.accel.ui.AccelActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:theme="@style/Theme.SpeedLimitMeter" />
+
         <service
             android:name=".service.CruiseService"
             android:exported="false"
