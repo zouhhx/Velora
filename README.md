@@ -72,7 +72,7 @@ Android 8.0+ · arm64-v8a · v2.9.5
 
 ## 先在网页上试一下
 
-懒得装 APK 的话，直接点开 **[在线交互演示](https://zouhhx.github.io/Velora/)** 就能看动态效果——左边是一段极简模拟路况，右边手机画面实时联动（正常巡航 → 路口绿灯 → 电子眼超速变红闪烁 → 区间测速）。也可以把 [`docs/index.html`](https://www.google.com/search?q=docs/index.html) 下到本地双击打开。
+懒得装 APK 的话，直接点开 **[在线交互演示](https://zouhhx.github.io/Velora/)** 就能看动态效果——左边是一段极简模拟路况，右边手机画面实时联动（正常巡航 → 路口绿灯 → 电子眼超速变红闪烁 → 区间测速）。也可以把 [`docs/index.html`](docs/index.html)下到本地双击打开。
 
 ## 里面都有啥
 
