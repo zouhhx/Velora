@@ -1,7 +1,7 @@
 # Velora 项目文档
 
-> 本目录是 **Velora 项目的长期知识库（当前基线 v2.9.4 / 36）**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-11-27**（v2.9.4 / 36 基线 + 零百整合/辅助 + 开源加固工作区；详见 `PRODUCT_REQUIREMENTS.md` §2.10 与实施台账 §19/§21/§22）。
+> 本目录是 **Velora 项目的长期知识库（当前基线 v2.9.5 / 37）**，面向后续开发者、模型和 Harness。
+> 最后核对时间：**2026-11-29**（v2.9.5 开源发行；稳定数据流 + 速度计动效提纯；详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §30/§31）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -30,22 +30,22 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | **2.9.4 / versionCode 36**（**v2.9.4 已封版**，2026-11-22；2.10.0 跳过） |
+| 当前版本 | **2.9.5 / versionCode 37**（**v2.9.5 开源发行**，2026-11-29；2.10.0 跳过） |
 | 平台配置 | `compileSdk 36`、`targetSdk 34`；`pageSizeCompat="enabled"` 兼容百度 4 KB 导航库；非调试包已验证不弹框，调试包仍有开发者提示 |
 | 当前分支 | `main` |
-| 基线 tag | **`v2.9.4`**（当前稳定基线）；历史基线 `v2.9.2`、`v2.9.3` 保留 |
+| 基线 tag | **`v2.9.5`**（当前开源发行基线）；历史基线 `v2.9.2`、`v2.9.3`、`v2.9.4` 保留 |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前 HEAD | 代码提纯 **`5948aac`** + 文档收尾提交（tag `v2.9.4` 仍指向 2.9.4 封版，不移动） |
-| 当前开发批次 | **B5 完成；v2.9.4 / 36 为当前稳定基线；exp/nav-activity 已结项失败并清理** |
-| 2.9.4 代码状态 | **已封版 + 2026-11-29 提纯**；`dist` 仍是 2.9.4 封版 APK；新测试包 `D:/1/Velora-stable-test.apk`，未发布 |
+| 当前 HEAD | v2.9.5 发布提交（tag `v2.9.5`；代码提纯来自 `5948aac`） |
+| 当前开发批次 | **v2.9.5 开源发行；稳定数据流 + 速度计动效已提纯；exp/nav-activity 已结项失败并清理** |
+| 2.9.5 代码状态 | **正式发行**；公开包只带 `baidu.map.ak`，服务端 AK/SK 与 MiMo Key 为空；`dist` 仍是 2.9.4 封版 APK |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写）；**2.10.0 不再作为后续版本号** |
 | 工作区 | `main` 已含开源脱敏/双 AK/降级提交；当前干净；`exp/nav-activity` 结项归档，NavActivity 代码已清理；旧文档在 `docs/legacy/2026-11-19/` |
-| `dist` APK | `dist/Velora-preview-debug.apk`，**2.9.4/36 封版**；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6` |
-| 当前可安装包 | `dist/Velora-preview-debug.apk`（2.9.4/36 封版）；`<workspace>/Velora-2.9.4-debug.apk` 为同源候选 |
+| `dist` APK | `dist/Velora-preview-debug.apk`，**2.9.4/36 封版**（历史）；v2.9.5 公开发行包为 `D:/1/Velora-v2.9.5-public.apk` |
+| 当前可安装包 | `D:/1/Velora-v2.9.5-public.apk`（v2.9.5/37，仅地图 AK）；`dist/` 保留 2.9.4 封版 |
 | 当前单测 | **193 / 0 失败 / 2 live skipped**（稳定数据流 + 速度计动效提纯后）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` 0 errors |
 | 地图验收记录 | `MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-01/04 已按 SDK 边界关闭；MAP-03/06 保留历史残余 |
 
-> 读文档时先记住：**当前稳定基线是 v2.9.4 / 36（tag `v2.9.4`）。** 2.9.2/2.9.3 是历史基线；任何“已提交/已封版”的说法以 git tag/commit 为准。
+> 读文档时先记住：**当前开源发行基线是 v2.9.5 / 37（tag `v2.9.5`）。** 2.9.2/2.9.3/2.9.4 是历史基线；任何“已提交/已封版”的说法以 git tag/commit 为准。
 
 ### 2.1 2026-11-19 真机结论（2.9.2 历史）
 
@@ -157,7 +157,7 @@ mimo.api.key=...      # 小米 MiMo TTS
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
 - 当前构建：`BUILD SUCCESSFUL`，**193 tests / 0 failures / 2 live skipped**（2026-11-29 稳定数据流 + 速度计动效提纯后）。
-- `dist/` 已替换为 **2.9.4(36) 封版**；`build.ps1` 会重新生成并覆盖同名 APK，发版后勿再覆盖旧包。
+- `dist/` 保留 **2.9.4(36) 封版**；v2.9.5 公开发行包单独放在 `D:/1/Velora-v2.9.5-public.apk`，不覆盖 `dist/`。
   开源开发只想验证编译时可用 `gradlew.bat assembleDebug`，避免覆盖封版 APK。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。

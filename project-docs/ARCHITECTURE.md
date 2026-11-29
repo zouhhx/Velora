@@ -1,6 +1,6 @@
-# ARCHITECTURE.md — Velora 2.9.4 真实技术架构
+# ARCHITECTURE.md — Velora 2.9.5 真实技术架构
 
-> 基线：**2.9.4 / 36**，当前稳定基线；分支 `main`；tag `v2.9.4`；代码提交 `16797e8`；无 remote。
+> 基线：**2.9.5 / 37**，当前开源发行基线；分支 `main`；tag `v2.9.5`；代码提交见 tag；无 remote。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -218,8 +218,8 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `applicationId`/`namespace` 固定 `com.zouhu.speedlimit`；改包名或签名会让百度 AK 失效。
 - `minSdk 26`、`targetSdk 34`、`compileSdk 36`；`arm64-v8a` 单 ABI；debug/release 均 `minifyEnabled false`。
 - `build.ps1` → `dist/Velora-preview-debug.apk`；`test.ps1` → `testDebugUnitTest`。
-- 当前稳定基线：`2.9.4/36`（tag `v2.9.4`，代码 `16797e8`）；无 remote。
-- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，当前以 `v2.9.4` 为准。
+- 当前开源发行基线：`2.9.5/37`（tag `v2.9.5`）；无 remote。
+- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，当前以 `v2.9.5` 为准。
 
 ## 7. 架构边界（不要误判为 Bug）
 

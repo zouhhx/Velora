@@ -1,31 +1,33 @@
-# HANDOFF.md — Velora v2.9.4(36) 交接基线
+# HANDOFF.md — Velora v2.9.5(37) 交接基线
 
-> 版本：**2.9.4 / versionCode 36**；**当前阶段最终稳定基线**（2026-11-22 封版）。
-> 分支：`main`；tag `v2.9.4`；代码提交 `16797e8`；无 remote。
-> 产物：`dist/Velora-preview-debug.apk`；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`。
-> 自动化：JVM **166 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**；instrumentation 4/4（SM-S9210）。
+> 版本：**2.9.5 / versionCode 37**；**当前开源发行基线**（2026-11-29）。
+> 分支：`main`；tag `v2.9.5`；代码提交见 tag；无 remote。
+> 产物：公开发行包 `D:/1/Velora-v2.9.5-public.apk`（仅地图 AK）；`dist/Velora-preview-debug.apk` 仍是 2.9.4/36 历史封版。
+> 自动化：JVM **193 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 仍按 `.gitignore` 不纳入 Git；只在本机保留最终 APK。
 >
 > **2026-11-26 工作区注记**：基于 v2.9.4 完成开源脱敏、双 AK 加密配置与高级服务过期降级；这些改动尚未提交，Git 历史清理待确认。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 未修改。
 >
 > **2026-11-29 稳定测试基线**：`main` 合入稳定数据流/速度计动效提纯（`5948aac`）；JVM **193 / 0 / 2**、lint 0；`exp/nav-activity` 已结项为架构硬边界失败并清理 NavActivity 代码；tag `v2.9.4` 不移动，`dist/` 不覆盖。详见 POST §30 与 `EXP_NAV_ACTIVITY.md` §10。
+>
+> **2026-11-29 v2.9.5 开源发行**：`versionName 2.9.5 / versionCode 37`；本地 tag `v2.9.5`；公开包 `D:/1/Velora-v2.9.5-public.apk` 只带 `baidu.map.ak`，`HORIZON_AK/SK` 与 `MIMO_API_KEY` 为空；`dist/` 不覆盖。
 
 ---
 
 ## 1. 一句话现状
 
-Velora 的巡航主链、2.9.3 地图/配额/AUTH 收口、2.9.4 的 F10/F01/F02/G03 加固均已完成并封版；当前**不主动改业务代码**。下一轮只应在拿到实车道路日志后，重启 `VA-C01`/`VA-G01`/`VA-L01` 等道路项。
+Velora 的巡航主链、2.9.3 地图/配额/AUTH 收口、2.9.4 的 F10/F01/F02/G03 加固均已完成并封版；v2.9.5 为当前开源发行基线（稳定数据流 + 速度计动效）。当前**不主动改业务代码**。下一轮只应在拿到实车道路日志后，重启 `VA-C01`/`VA-G01`/`VA-L01` 等道路项。
 
 ## 2. 当前事实
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.9.4 / 36** |
-| tag | **`v2.9.4`**（最终文档 commit） |
-| 代码提交 | `16797e8` |
-| 最终 APK | `dist/Velora-preview-debug.apk` |
-| APK SHA-256 | `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6` |
-| 单测 | 166 / 0 / 2 |
+| 版本 | **2.9.5 / 37** |
+| tag | **`v2.9.5`**（发布 commit） |
+| 代码提交 | 见 tag `v2.9.5` |
+| 公开发行包 | `D:/1/Velora-v2.9.5-public.apk`（仅地图 AK） |
+| APK SHA-256 | `902c81b1a8025f5ba64aea8dae089bcbb137d58f813a3b06b6f2d329a91fc54f` |
+| 单测 | 193 / 0 / 2 |
 | lint | 0 errors |
 | instrumentation | 4/4（上一轮 SM-S9210） |
 | `dist/` Git 状态 | 被 `.gitignore` 排除，不在 tag 中 |

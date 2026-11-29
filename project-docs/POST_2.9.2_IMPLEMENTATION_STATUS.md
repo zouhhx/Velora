@@ -6,7 +6,7 @@
 >
 > 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)。通过 `VA-*` 编号逐一对应。
 >
-> 最近更新：**2026-11-29（exp/nav-activity 结项失败与有效代码提纯，见 §30；实验记录见 §28/§29）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-11-29（v2.9.5/37 开源发行，见 §31；实验结项与提纯见 §30）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -1182,3 +1182,30 @@
 - 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`
 - `dist/Velora-preview-debug.apk` 未覆盖，仍为 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`
 - 未执行 `git push`；未真机复测；不能把测试包写成已发布版本。
+
+## 31. v2.9.5(37) 开源发行（2026-11-29）
+
+### 31.1 版本与源码
+
+- `app/build.gradle`：`versionName "2.9.5"`、`versionCode 37`。
+- 本地 tag：`v2.9.5`（发布 commit）。
+- 文档基线同步：`README.md`、`project-docs/README.md`、`HANDOFF.md`、`DECISIONS_AND_BOUNDARIES.md`、`PRODUCT_REQUIREMENTS.md`、`ARCHITECTURE.md`、`BUG_TRACKER.md`。
+- 工作区已清理并提交；未执行 `git push`。
+
+### 31.2 公开发行包
+
+- 路径：`D:/1/Velora-v2.9.5-public.apk`
+- 版本：`2.9.5 / versionCode 37`
+- 大小：127,239,137 bytes（121.34 MiB）
+- SHA-256：`902c81b1a8025f5ba64aea8dae089bcbb137d58f813a3b06b6f2d329a91fc54f`
+- 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`（沿用公开包口径）
+- 脱敏：构建时临时清空 `horizon.ak`、`horizon.sk`、`mimo.api.key`，保留 `baidu.map.ak`；构建后 `local.properties` 按原始字节恢复并校验一致。
+- 产物扫描：`BAIDU_MAP_AK` 存在；`HORIZON_AK`、`HORIZON_SK`、`MIMO_API_KEY` 为空。
+- `dist/Velora-preview-debug.apk` 未覆盖，仍为 2.9.4/36 历史封版。
+
+### 31.3 验证
+
+- JVM：**193 / 0 failures / 2 skipped**
+- `lintDebug`：**0 errors**
+- `assembleDebug`：**BUILD SUCCESSFUL**
+- 未执行百度在线 API 测试；未真机复测 v2.9.5 公开包。
