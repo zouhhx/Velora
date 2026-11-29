@@ -166,7 +166,7 @@ Copy-Item local.properties.example local.properties
 </tr>
 
 </table>
-> 底层架构怎么踩坑、最后怎么放弃隔离方案的完整排查记录，我都记在 [EXP_NAV_ACTIVITY.md](https://github.com/zouhhx/Velora/blob/main/project-docs/EXP_NAV_ACTIVITY.md) 里了，算给后面折腾的人留份避坑笔记。
+> 底层架构怎么踩坑、最后怎么放弃隔离方案的完整排查记录，我都记在 [`project-docs/EXP_NAV_ACTIVITY.md`](project-docs/EXP_NAV_ACTIVITY.md) 里了，算给后面折腾的人留份避坑笔记。
 
 ### 为什么用百度 + 两套 AK 手把手申请
 
