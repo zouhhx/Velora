@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * What the UI and the data providers are allowed to use right now.
@@ -100,10 +101,17 @@ class LocationRepository(context: Context) {
             cruiseData = nowElapsed < dataHoldUntil,
             speed = nowElapsed < speedHoldUntil,
             ageMs = LocationQuality.ageMs(sample, nowElapsed, nowWall),
-            accuracyM = LocationQuality.accuracyOf(sample),
+            // Quantize the map-follow deadband input; raw fused accuracy wobbles every
+            // sample and was invalidating the UI state at 1–2 Hz for no visible reason.
+            accuracyM = LocationQuality.accuracyOf(sample)
+                ?.let { ((it / 5f).roundToInt() * 5).toFloat() },
             source = sample.source,
         )
-        if (next != _status.value) _status.value = next
+        // ageMs advances every tick by design; it must not be the only reason to
+        // publish a new status (and wake every downstream combine).
+        if (next.copy(ageMs = 0L) != _status.value.copy(ageMs = 0L)) {
+            _status.value = next
+        }
     }
 
     private fun hold(until: Long, raw: Boolean, nowElapsed: Long): Long = when {

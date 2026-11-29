@@ -81,7 +81,7 @@ class MultiSourceLocationSource(context: Context) {
             )?.key ?: return
 
             val stickyKey = preferred?.takeIf { live.containsKey(it) }
-            val chosen = when {
+            val baseKey = when {
                 stickyKey == null -> bestKey
                 // A different tier always wins: that is a real change in capability.
                 tierRank(live.getValue(stickyKey)) != tierRank(live.getValue(bestKey)) -> bestKey
@@ -89,8 +89,36 @@ class MultiSourceLocationSource(context: Context) {
                 accuracyRank(live.getValue(stickyKey)) > accuracyRank(live.getValue(bestKey)) * 1.3f -> bestKey
                 else -> stickyKey
             }
-            preferred = chosen
-            val sample = live.getValue(chosen)
+            // Keep one stable position sample (usually fused). If its speed is not a
+            // trustworthy GNSS Doppler measurement, borrow only the speed fields from a
+            // live GPS sample instead of switching the whole sample back and forth.
+            // Provider ping-pong here was causing visible UI recomposition/jank.
+            preferred = baseKey
+            val base = live.getValue(baseKey)
+            val gpsSpeed = if (base.source == LocationSource.FUSED &&
+                !LocationQuality.canShowSpeed(base, nowElapsed(), nowWall())
+            ) {
+                live.entries
+                    .filter { entry ->
+                        entry.key == LocationManager.GPS_PROVIDER &&
+                            LocationQuality.canShowSpeed(entry.value, nowElapsed(), nowWall())
+                    }
+                    .maxByOrNull { it.value.elapsedRealtimeNanos }
+                    ?.value
+            } else {
+                null
+            }
+            val sample = if (gpsSpeed != null) {
+                base.copy(
+                    speedMps = gpsSpeed.speedMps,
+                    speedAccuracyMps = gpsSpeed.speedAccuracyMps,
+                    hasSpeedAccuracy = gpsSpeed.hasSpeedAccuracy,
+                    hasSpeed = true,
+                    speedFromGnss = true,
+                )
+            } else {
+                base
+            }
             if (sample != lastEmitted) {
                 lastEmitted = sample
                 trySend(sample)
@@ -137,7 +165,7 @@ class MultiSourceLocationSource(context: Context) {
                 if (lm.allProviders?.contains(provider) != true) return@mapNotNull null
                 runCatching { lm.getLastKnownLocation(provider) }
                     .getOrNull()
-                    ?.toSample(source)
+                    ?.toSample(source, cached = true)
             }
             val usableSeed = seeds
                 .filter { LocationQuality.canShowMap(it, nowElapsed(), nowWall()) }
@@ -180,9 +208,14 @@ class MultiSourceLocationSource(context: Context) {
         appContext.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
-    private fun Location.toSample(source: LocationSource): GpsSample {
-        val speedOk = hasSpeed()
-        val bearingOk = hasBearing()
+    private fun Location.toSample(source: LocationSource, cached: Boolean = false): GpsSample {
+        // A cached seed is for drawing the map before the first live fix. It must never
+        // become a speed reading: its timestamp can still be within the 3 s speed window
+        // right after the app opens, which produced an immediate fake 0/drift gauge.
+        val speedOk = !cached && hasSpeed()
+        val bearingOk = !cached && hasBearing()
+        val extras = extras
+        val satelliteCount = extras?.getInt(SATELLITE_EXTRA, 0) ?: 0
         return GpsSample(
             latitude = latitude,
             longitude = longitude,
@@ -192,13 +225,16 @@ class MultiSourceLocationSource(context: Context) {
             timestampMs = time,
             hasFix = true,
             speedAccuracyMps = if (hasSpeedAccuracy()) speedAccuracyMetersPerSecond else 0f,
-            hasSpeedAccuracy = hasSpeedAccuracy(),
+            hasSpeedAccuracy = !cached && hasSpeedAccuracy(),
             hasAccuracy = hasAccuracy(),
             hasSpeed = speedOk,
             hasBearing = bearingOk,
             source = source,
             isMock = isMocked(),
             elapsedRealtimeNanos = elapsedRealtimeNanos,
+            satelliteCount = satelliteCount,
+            hasSatelliteCount = extras?.containsKey(SATELLITE_EXTRA) == true,
+            speedFromGnss = !cached && source == LocationSource.GPS,
         )
     }
 
@@ -213,6 +249,9 @@ class MultiSourceLocationSource(context: Context) {
     private companion object {
         /** Literal avoids a NewApi reference to LocationManager.FUSED_PROVIDER. */
         const val SEED_FUSED = "fused"
+
+        /** Platform GNSS extra used by Samsung/Android location providers. */
+        const val SATELLITE_EXTRA = "satellites"
 
         /** A provider that has not spoken for this long stops competing. */
         const val STICKY_FRESH_MS = 10_000L

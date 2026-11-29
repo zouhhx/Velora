@@ -31,6 +31,16 @@ data class GpsSample(
     val isMock: Boolean = false,
     /** Monotonic clock of the fix; 0 when unknown (JVM tests, legacy samples). */
     val elapsedRealtimeNanos: Long = 0L,
+    /** GNSS satellite count when the platform reports it; 0 when unknown/zero. */
+    val satelliteCount: Int = 0,
+    /** True only when [satelliteCount] came from the platform, not a default. */
+    val hasSatelliteCount: Boolean = false,
+    /**
+     * True when [speedMps] was taken from a GPS-provider sample while the position
+     * itself came from a fused sample. Keeps the map sample stable without letting a
+     * fused indoor speed estimate drive the gauge.
+     */
+    val speedFromGnss: Boolean = false,
 ) {
     val speedKmh: Double get() = speedMps * 3.6
 

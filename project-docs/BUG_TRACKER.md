@@ -21,6 +21,20 @@
 
 > 本文件下方 `NAV-xx`/`MAP-xx` 是 2.9.2 时代的历史编号；其中 `MAP-01`（跨城搜索）与 `MAP_RESTORE_ACCEPTANCE.md` 的 `MAP-01`（地图恢复）不是同一项，阅读时以本表和 POST 的 MAP 组为准。
 
+## 0.2 exp/nav-activity 实验结项（2026-11-29，已失败归档）
+
+> 实验分支已归档，NavActivity 实验代码不合并；有效代码已提纯到 `main`。详细根因/修复见 POST §29/§30 与 `EXP_NAV_ACTIVITY.md` §9/§10。
+
+**正式结论：已结项 — 架构硬边界导致失败。即使补上 `externalLocation(true)`，百度原生 MapView 依然不工作；退出时即使调用 `restoreCruiseScene`，主屏 `TextureMapView` 依然无法恢复样式 A。未来禁止在该方向重蹈覆辙。**
+
+| 项 | 状态 | 根因/修复 |
+|---|---|---|
+| LOC-EXP-01 室内无 GPS 提前显示速度计、2/3/5 km/h 漂移 | ✅ 有效代码已提纯到 main，待真机 | FUSED 速度没有卫星证明；缓存 seed 带 speed。已加 `satelliteCount` 门槛、缓存 seed 去 speed、稳定位置样本 + 合成 GPS 速度 |
+| UI-EXP-02 定位流频繁跳变导致 UI 重组/卡顿 | ✅ 有效代码已提纯到 main，待真机 | `emitBest` 在 FUSED/GPS 间切整个样本、status 每 500ms 因 ageMs 发布。已改为稳定位置样本、`accuracyM` 5m 量化、age-only 不发布 status |
+| MAP-EXP-01 NavActivity 地图卡北京、HUD 正常但无路线 | ❌ 实验失败，已归档 | 已补 `externalLocation(true)`、挂载、WGS84 喂点、BD09 首次相机；真机地图仍在北京市。guide 原生 MapView 与主屏共享 native engine，独立 Activity 无法改变 |
+| MAP-EXP-02 退出 NavActivity 后样式 B + 叠加导航路线 | ❌ 实验失败，已归档 | 独立 Activity 只隔离 view/window，不隔离 native engine。`restoreCruiseScene` 只能清全局路线层，控制不了主屏 `TextureMapView` 的 POI/2D/手势 scene；真机仍为 B |
+| UI-EXP-01 “0”字重变粗、仪表出现动画生硬 | ✅ 有效代码已提纯到 main，待真机 | `SpeedGauge` 仍是 `FontWeight.Light`；室内 `showSpeed` 误开导致 0 从启动就存在。仅在调用点外包 `AnimatedVisibility` 淡入/缩放/淡出，布局/字号/字重未改 |
+| MAP-01 POI/单指拖动 | ⛔ SDK 边界，B 方案失败 | 真机确认退出仍 B；未来禁止用独立 NavActivity/externalLocation/restoreCruiseScene 修 `MAP-01`，不要重建 `TextureMapView` |
 
 > **“代码存在”不等于“已修复”；没有真机证据的一律不写 ✅。**
 >

@@ -22,6 +22,9 @@ class LocationQualityTest {
         speed: Boolean = true,
         speedAccuracy: Float = 0.5f,
         source: LocationSource = LocationSource.GPS,
+        satelliteCount: Int = 0,
+        hasSatelliteCount: Boolean = false,
+        speedFromGnss: Boolean = false,
     ) = GpsSample(
         latitude = 31.23,
         longitude = 121.47,
@@ -37,6 +40,9 @@ class LocationQualityTest {
         hasBearing = true,
         source = source,
         elapsedRealtimeNanos = nowElapsed - ageMs * 1_000_000L,
+        satelliteCount = satelliteCount,
+        hasSatelliteCount = hasSatelliteCount,
+        speedFromGnss = speedFromGnss,
     )
 
     private fun tier(s: GpsSample) = LocationQuality.tierOf(s, nowElapsed, nowWall)
@@ -99,6 +105,48 @@ class LocationQualityTest {
     fun `speed accuracy gate`() {
         assertTrue(LocationQuality.canShowSpeed(gps(speedAccuracy = 2.0f), nowElapsed, nowWall))
         assertFalse(LocationQuality.canShowSpeed(gps(speedAccuracy = 3.0f), nowElapsed, nowWall))
+    }
+
+    @Test
+    fun `fused fix without satellite info never shows a speed`() {
+        val s = gps(source = LocationSource.FUSED)
+        assertEquals(LocationTier.GOOD, tier(s))
+        assertFalse(LocationQuality.canShowSpeed(s, nowElapsed, nowWall))
+    }
+
+    @Test
+    fun `fused position with a GPS-borrowed speed may show speed`() {
+        val s = gps(
+            source = LocationSource.FUSED,
+            speedFromGnss = true,
+        )
+        assertTrue(LocationQuality.canShowSpeed(s, nowElapsed, nowWall))
+    }
+
+    @Test
+    fun `fused fix with a real satellite set may show speed`() {
+        val s = gps(
+            source = LocationSource.FUSED,
+            satelliteCount = 8,
+            hasSatelliteCount = true,
+        )
+        assertTrue(LocationQuality.canShowSpeed(s, nowElapsed, nowWall))
+    }
+
+    @Test
+    fun `gps fix with too few satellites hides speed`() {
+        val s = gps(
+            source = LocationSource.GPS,
+            satelliteCount = 2,
+            hasSatelliteCount = true,
+        )
+        assertFalse(LocationQuality.canShowSpeed(s, nowElapsed, nowWall))
+    }
+
+    @Test
+    fun `gps fix without satellite extra keeps the legacy fallback`() {
+        val s = gps(source = LocationSource.GPS, hasSatelliteCount = false)
+        assertTrue(LocationQuality.canShowSpeed(s, nowElapsed, nowWall))
     }
 
     @Test

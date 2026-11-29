@@ -6,7 +6,7 @@
 >
 > 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)。通过 `VA-*` 编号逐一对应。
 >
-> 最近更新：**2026-11-27（零百加速整合，见 §21；开源加固见 §19）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-11-29（exp/nav-activity 结项失败与有效代码提纯，见 §30；实验记录见 §28/§29）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -1070,3 +1070,115 @@
 - 手机号正则唯一命中为 `BaiduHorizonProtocolTest.kt` 中百度路网 `link_id=16289313980`（4 次），人工确认不是手机号；未改 Kotlin。
 - 公开 APK 未重建；仍为 SHA-256 `50b89b6b1e056fe8f2b93cad670fc68a49cc0651e317467c2c99685323a65378`。
 - 未执行 `git push`；审计总报告保持只读。
+
+## 28. B 方案独立 NavActivity 空壳实验（2026-11-29，exp/nav-activity）
+
+> 分支：`exp/nav-activity`，基于 `main` / v2.9.4（HEAD `5017528`）。本轮只做空壳验证，不进入 `main`，不触碰 `public-main`；`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 未修改。
+> 详细验收步骤见 `EXP_NAV_ACTIVITY.md`。
+
+### 28.1 范围
+
+- 新增 `ui/nav/NavActivity.kt`：独立 Activity 托管百度 guide view，`ADD_MAP=true`，SDK 自带地图/HUD/手势/生命周期；`onStart/onResume` 前要求宿主 RESUMED 且视图已布局；退出执行 `onPause → onStop → onDestroy(false)` 并移除 guide view。
+- `CruiseScreen.MapChromeHost`：路线就绪后启动 `NavActivity`；返回时清掉主屏预览路线。原 `BaiduNavSource.startGuide()`（`ADD_MAP=false`）保留，但本实验不调用。
+- `AndroidManifest.xml`：注册 `.ui.nav.NavActivity`，`exported=false`。
+- 刻意未迁：自定义 `NavHud`、MiMo TTS、路线对比、电子眼/红绿灯自定义胶囊；未写主屏 `TextureMapView`，未重建/销毁主屏地图；未设置 guide view `isClickable/isFocusable=false`（避免重踩 2.10.0 可能的手势坑）。
+- 首轮退出清理刻意不调用 `MapSceneController`；2026-11-29 真机发现共享引擎污染后，§29 已在退出路径补回 `restoreCruiseScene`/`detach`/`NavSceneRevision`，仍不重建主屏地图。
+- 未做自动化在线 API 探测；真人点导航会产生正常百度算路请求。
+
+### 28.2 三个真机验收指标
+
+1. `NavActivity` 内单指拖动是否可用（`NAV-01`）。
+2. 退出回 `MainActivity` 后，底图 POI 与单指拖动是否 100% 完好（`MAP-01`）。
+3. 连续进出 3 次是否卡顿、白屏、无图或闪退（`O02` / 2.10.0 旧风险）。
+
+### 28.3 首轮空壳构建（2026-11-29 上午，历史）
+
+- JVM：**188 / 0 failures / 2 skipped**（当前 `main` 在 §26 移除演示测试后的基线；首轮未新增测试；不是旧文档的 198）。
+- `lintDebug`：**0 errors**。
+- `assembleDebug`：**BUILD SUCCESSFUL**。
+- 实验包：`D:/1/Velora-exp-nav.apk`；127,378,675 bytes（121.48 MiB）；SHA-256 `255f00f0b0be85b8e4a8e9cd2600049731ff86fdb4953bf5f7645902530e806d`。
+- 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`；`dist/Velora-preview-debug.apk` 未覆盖，仍为 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`。
+- 未执行 `git push`；未真机/真车测试；没有精度/隔离结论。
+
+### 28.4 未验证/风险
+
+- 独立 Activity 是否真正隔离共享 native 引擎，仍需真机看主屏 POI/手势；失败时不要进入第二阶段。
+- 首帧黑屏、原生面板上滑、第二次/第三次导航无图或 native 崩溃仍是 2.10.0 旧风险，需按 `EXP_NAV_ACTIVITY.md` 逐项记录。
+- 空壳没有自定义 HUD/TTS/路线选择；通过后才讨论迁移，不能把空壳通过写成正式导航已验收。
+
+## 29. exp/nav-activity 首轮真机回归与修复（2026-11-29）
+
+> 仍在 `exp/nav-activity`；`main`/`public-main` 未动，未 push。`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 未修改。
+
+### 29.1 真机现象
+
+1. `NavActivity` 的 HUD/路牌/车道/距离正常，但导航地图停在北京市；手动拖到当前位置也没有路线绘制。
+2. 退出 `NavActivity` 后主屏没有回到样式 A（浅色 2D、POI、可单指拖动），而是样式 B（无 POI、导航配色、不可拖），并叠加刚导航的路线。
+3. 室内无 GPS 静置：速度计提前出现，显示 2/3/5 km/h 漂移；用户同时感觉“0”字重变粗、仪表出现动画生硬。
+
+### 29.2 根因
+
+- **导航地图卡北京**：`ADD_MAP=true` 时 guide 使用百度 outer navi `MapView`。首轮只把 guide view 加入 `FrameLayout`，没有检查 `getMapManager().getMapView()` 是否挂载；更关键的是没有先调用 `BaiduNaviManagerFactory.getBaiduNaviManager().externalLocation(true)`，SDK 内部 `l.j()` 为 false，`setMyLocationData` 全部走 `not use extra loc` 丢弃。HUD 回调正常，但地图相机/车标停在 SDK 默认北京，路线在视野外。
+- **退出污染**：native 地图引擎进程级共享。`MapSceneController` 调的是导航引擎 `BNMapController`/`NavMapManager`，能清全局路线层，但控制不了主屏 `TextureMapView`（map SDK view）的 POI/2D/手势 scene。独立 Activity 只隔离 view/window，没有隔离 native engine；所以路线能抹掉，样式 B 仍在。`MAP-01` 未解决。
+- **室内假速度**：`LocationQuality.canShowSpeed` 只按 `GPS/FUSED + accuracy + speedAccuracy` 放行；FUSED 在室内可给出 2–5 km/h 融合速度。另 `getLastKnownLocation` 的缓存 seed 携带原始 speed，App 刚启动时可能仍在 3 s 速度窗口内。
+- **字体/动画**：`SpeedGauge` 代码未改，仍是 `FontWeight.Light`；首轮调用点仍是 `if (state.showSpeed)`，本身没有入场动画。首轮问题是 `showSpeed` 在室内被错误置 true，仪表以 0 km/h 从启动就存在，视觉上像“字重变粗、动画消失”。二轮获用户特批，仅在调用点外包 `AnimatedVisibility` 加淡入/缩放/淡出，未改布局、字号、字重、颜色。
+
+### 29.3 修复
+
+- `GpsSample` 增加 `satelliteCount/hasSatelliteCount`；`MultiSourceLocationSource` 从 `Location.extras["satellites"]` 读取，并给缓存 seed 去掉 speed。
+- `LocationQuality.canShowSpeed`：FUSED 无卫星信息一律不显示速度；有卫星信息时少于 4 颗不显示；GPS 无 extras 保留旧兼容。
+- `MultiSourceLocationSource.emitBest`：不再在 FUSED/GPS 之间来回切换整个样本（这是 UI 频繁重组/卡顿的来源）；保持稳定位置样本，只把 GPS 的 speed 字段合成进 FUSED 样本并标记 `speedFromGnss`。
+- `LocationRepository`：`accuracyM` 按 5m 量化；`ageMs` 单独变化不再发布新 status，避免 1–2 Hz 的无效下游 combine。
+- `NavActivity`：`attachNaviMapIfNeeded()` 把不在宿主内的 navi `MapView` 放到 host 索引 0（guide HUD 下方）；**先调用 `BaiduNaviManagerFactory.getBaiduNaviManager().externalLocation(true)`**，否则 `setMyLocationData` 因 `l.j()==false` 被丢弃；启动后订阅 `LocationRepository.latest`，用 `setMyLocationData`（WGS84）喂导航地图，首个有效 fix 用 `BNMapStatus`（BD09）把相机拉出北京；退出 `externalLocation(false)`。
+- `NavActivity.onDestroy`：`restoreCruiseScene("exp-pre-destroy")` → guide 销毁 → `detach(host)` → `restoreCruiseScene("exp-post-destroy")` → `NavSceneRevision.bump()`。**这只能清路线/导航叠加，不能把主屏 TextureMapView 的 POI/2D/手势 scene 复位成样式 A；`MAP-01` 未解决。**
+- `NavSceneRevision` 抽为进程级 StateFlow；`BaiduNavSource.stop()` 与实验 Activity 共用同一条复位信号。
+- 前端唯一获授权改动：`CruiseContent` 的 `GaugeWithSign` 外包 `AnimatedVisibility`，使用与右上角小地图同源的 `fadeIn(434ms)+scaleIn(620ms, 0.98)` / `fadeOut(300ms)+scaleOut(420ms)`；`SpeedGauge` 布局、字号、字重、颜色未改。
+
+### 29.4 验证与产物
+
+- JVM：**193 / 0 failures / 2 skipped**（188 + 5 条定位质量/合成速度测试）。
+- `lintDebug`：**0 errors**。
+- `assembleDebug`：**BUILD SUCCESSFUL**。
+- 实验包：`D:/1/Velora-exp-nav.apk`；127,485,066 bytes（121.58 MiB）；SHA-256 `5f92eae71f06690cf2b98d6dd8eccc2f779ceae441300a73d0102136cc53810d`。
+- 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`；`dist/Velora-preview-debug.apk` 未覆盖（`e0b34d1e…`）。
+- 未执行 `git push`；未真机复测；不能把本轮代码修复写成“已解决”。
+
+### 29.5 复测重点与残余
+
+- 进导航看 `[EXP] externalLocation=true`、`[EXP] naviMap attached/inHost/parent`、`[EXP] map +2s`、`[EXP] first navi fix`；`externalLocation` 未开时 `setMyLocationData` 是 no-op，这是首轮卡北京的代码级原因。
+- 退出看 `[SCENE] restore(exp-pre-destroy/post-destroy)`；路线应消失，但主屏仍可能停在样式 B。**真机已确认：独立 NavActivity 没有隔离 native engine，`MAP-01` 未解决。**
+- 不再把 `restoreCruiseScene` 写成“场景已复位”；它只清全局路线/导航叠加，控制不了主屏 `TextureMapView` 的 POI/2D/手势 scene。当前约束下无解；不要重建 `TextureMapView`。
+- 室内静置速度计应隐藏；若仍出现，记录定位 source/accuracy/satelliteCount 并导出 `nav-trace.log`。
+- 前端唯一获授权改动：仅给 `GaugeWithSign` 加入 `AnimatedVisibility` 淡入/缩放/淡出；`SpeedGauge` 布局/字号/字重/颜色未改。定位数据侧用“稳定位置样本 + 合成 GPS 速度 + accuracy 量化 + age-only 不发布 status”降低重组抖动。
+
+## 30. exp/nav-activity 结项与有效代码提纯（2026-11-29）
+
+### 30.1 正式结项：架构硬边界导致失败
+
+- 真机确认：补上 `externalLocation(true)` 后，百度原生 MapView 依然停在北京市；`[EXP]` 定位链路无法改变 guide 地图与主屏 `TextureMapView` 共用 native engine 的事实。
+- 真机确认：退出时即使调用 `restoreCruiseScene`，主屏 `TextureMapView` 依然无法从样式 B 恢复样式 A；`restoreCruiseScene` 只能清全局路线/导航叠加。
+- **B 方案（独立 NavActivity + ADD_MAP=true + 共享 native engine + 不重建 TextureMapView）对 `MAP-01` 彻底失败。**
+- 未来禁止在该方向重蹈覆辙：不得再用独立 `NavActivity`、`externalLocation`、`restoreCruiseScene` 或延迟清理来修 `MAP-01`。如要重启，必须重新立项“独立进程隔离”或“换导航实现”，并重新验收。
+- `exp/nav-activity` 不合并；NavActivity 相关实验代码从分支 tip 清理，仅保留 `EXP_NAV_ACTIVITY.md` 归档。
+
+### 30.2 提纯到 main 的有效代码
+
+- `GpsSample`：`satelliteCount/hasSatelliteCount/speedFromGnss`。
+- `LocationQuality.canShowSpeed`：FUSED 无卫星/少于 4 颗不显示速度；GPS 无 extras 保留兼容。
+- `MultiSourceLocationSource`：缓存 seed 去 speed；稳定位置样本 + 合成 GPS 速度，不再在 FUSED/GPS 间切换整个样本。
+- `LocationRepository`：`accuracyM` 5m 量化；`ageMs` 单独变化不发布新 status。
+- `CruiseScreen`：仅 `GaugeWithSign` 外包 `AnimatedVisibility`（`fadeIn(434ms)+scaleIn(620ms, 0.98)` / `fadeOut(300ms)+scaleOut(420ms)`）；`SpeedGauge` 布局/字号/字重/颜色未改。
+- `LocationQualityTest`：新增 5 条定位质量/合成速度测试。
+
+**未移植**：`NavActivity.kt`、`NavSceneRevision.kt`、Manifest 的 NavActivity、`MapChromeHost` 启动逻辑、`BaiduNavSource.sceneRevision` 共享改动、任何导航场景复位调用。
+
+### 30.3 稳定测试包
+
+- 版本：`2.9.4 / versionCode 36`（测试包，不升版本，不覆盖 `dist/`）
+- JVM：**193 / 0 failures / 2 skipped**
+- `lintDebug`：**0 errors**
+- `assembleDebug`：**BUILD SUCCESSFUL**
+- 测试包：`D:/1/Velora-stable-test.apk`；127,483,935 bytes（121.58 MiB）；SHA-256 `e278fe738ce5f0b56f8bdc0bd370b2600e8120f746c00971fba3497377a9c5c9`
+- 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`
+- `dist/Velora-preview-debug.apk` 未覆盖，仍为 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`
+- 未执行 `git push`；未真机复测；不能把测试包写成已发布版本。

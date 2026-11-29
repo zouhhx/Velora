@@ -612,6 +612,12 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
         scaleIn(tween(500, easing = SlmEase), initialScale = 0.85f)
     val avgExit = fadeOut(tween(300, easing = SlmEase)) +
         scaleOut(tween(300, easing = SlmEase), targetScale = 0.85f)
+    // Gauge appearance mirrors the map's restrained fade+scale. Only the entrance/
+    // exit transition is added here; SpeedGauge's layout, type and weight stay frozen.
+    val gaugeEnter = fadeIn(tween(434, easing = SlmEase)) +
+        scaleIn(tween(620, easing = SlmEase), initialScale = 0.98f)
+    val gaugeExit = fadeOut(tween(300, easing = SlmEase)) +
+        scaleOut(tween(420, easing = SlmEase), targetScale = 0.98f)
 
     Column(
         modifier = modifier.padding(top = topPad, bottom = bottomPad),
@@ -622,7 +628,13 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // No gauge without a live, accuracy-checked satellite speed. The
                     // absence of the element *is* the status — no "unknown" wording.
-                    if (state.showSpeed) GaugeWithSign(state, gaugeSize, signSize)
+                    AnimatedVisibility(
+                        visible = state.showSpeed,
+                        enter = gaugeEnter,
+                        exit = gaugeExit,
+                    ) {
+                        GaugeWithSign(state, gaugeSize, signSize)
+                    }
                     Spacer(Modifier.width(avgGap))
                     AnimatedVisibility(
                         visible = inside && state.intervalAvgVisible,
@@ -636,7 +648,13 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                     }
                 }
             } else {
-                if (state.showSpeed) GaugeWithSign(state, gaugeSize, signSize)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = state.showSpeed,
+                    enter = gaugeEnter,
+                    exit = gaugeExit,
+                ) {
+                    GaugeWithSign(state, gaugeSize, signSize)
+                }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = inside && state.intervalAvgVisible,
                     enter = avgEnter,

@@ -34,6 +34,9 @@ object LocationQuality {
     /** Fallback when the platform does not report speed accuracy. */
     const val SPEED_FALLBACK_ACCURACY_M = 50f
 
+    /** A 3D GNSS fix needs at least four satellites; less is not a trustworthy speed. */
+    const val MIN_SPEED_SATELLITES = 4
+
 
     fun ageMs(sample: GpsSample, nowElapsedNanos: Long, nowWallMs: Long): Long {
         if (sample.elapsedRealtimeNanos > 0L && nowElapsedNanos > 0L) {
@@ -79,6 +82,17 @@ object LocationQuality {
         if (tierOf(sample, nowElapsedNanos, nowWallMs) != LocationTier.GOOD) return false
         if (!sample.hasSpeed) return false
         if (sample.source != LocationSource.GPS && sample.source != LocationSource.FUSED) return false
+        // Fused fixes are allowed to draw the map and feed road data, but their speed
+        // is often a fused/network estimate indoors. Only trust it when the platform
+        // reports a real GNSS satellite set. GPS-provider fixes remain the fallback on
+        // devices that do not expose the satellite extra at all.
+        if (sample.source == LocationSource.FUSED &&
+            !sample.speedFromGnss &&
+            !sample.hasSatelliteCount
+        ) {
+            return false
+        }
+        if (sample.hasSatelliteCount && sample.satelliteCount < MIN_SPEED_SATELLITES) return false
         if (ageMs(sample, nowElapsedNanos, nowWallMs) > SPEED_MAX_AGE_MS) return false
         return if (sample.hasSpeedAccuracy && sample.speedAccuracyMps.isFinite()) {
             sample.speedAccuracyMps <= SPEED_ACCURACY_LIMIT_MPS
