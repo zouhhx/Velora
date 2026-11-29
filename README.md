@@ -1,4 +1,4 @@
-﻿# Velora
+# Velora
 
 **一个自己折腾着玩的极简 Android 巡航仪表——专门给平时喜欢开快车、又不想被路边突然冒出来的测速摄像头偷拍的司机准备的。**
 
@@ -11,82 +11,51 @@ Android 8.0+ · arm64-v8a · v2.9.5
 [在线体验网页演示](https://zouhhx.github.io/Velora/) · [直接下 APK 玩玩](https://github.com/zouhhx/Velora/releases) · [顺手写的文档](https://github.com/zouhhx/Velora/tree/main/project-docs)
 
 <table>
-
-<tr>
-
-<td align="center">
-
-<a href="docs/images/cruise.png"><img src="docs/images/cruise.png" width="220" alt="巡航限速界面"></a><br>
-
-<sub>巡航限速</sub>
-
-</td>
-
-<td align="center">
-
-<a href="docs/images/camera.png"><img src="docs/images/camera.png" width="220" alt="前方电子眼，未超速"></a><br>
-
-<sub>前方电子眼（底部胶囊提醒）</sub>
-
-</td>
-
-<td align="center">
-
-<a href="docs/images/overspeed.png"><img src="docs/images/overspeed.png" width="220" alt="超速预警"></a><br>
-
-<sub>超速预警（&lt;10%）仅变红</sub>
-
-</td>
-
-</tr>
-
-<tr>
-
-<td align="center">
-
-<a href="docs/images/overspeed-severe.gif"><img src="docs/images/overspeed-severe.gif" width="220" alt="严重超速，速度与警示徽章红色闪烁"></a><br>
-
-<sub>超速预警（&gt;10%）红色闪烁</sub>
-
-</td>
-
-<td align="center">
-
-<a href="docs/images/traffic-light.png"><img src="docs/images/traffic-light.png" width="220" alt="路口红绿灯倒计时"></a><br>
-
-<sub>红绿灯状态和倒计时</sub>
-
-</td>
-
-<td align="center">
-
-<a href="docs/images/interval.png"><img src="docs/images/interval.png" width="220" alt="区间测速"></a><br>
-
-<sub>区间测速</sub>
-
-</td>
-
-</tr>
-
+  <tr>
+    <td align="center">
+      <a href="docs/images/cruise.png"><img src="docs/images/cruise.png" width="220" alt="巡航限速界面"></a><br>
+      <sub>巡航限速</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/camera.png"><img src="docs/images/camera.png" width="220" alt="前方电子眼，未超速"></a><br>
+      <sub>前方电子眼（底部胶囊提醒）</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/overspeed.png"><img src="docs/images/overspeed.png" width="220" alt="超速预警"></a><br>
+      <sub>超速预警（&lt;10%）仅变红</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="docs/images/overspeed-severe.gif"><img src="docs/images/overspeed-severe.gif" width="220" alt="严重超速，速度与警示徽章红色闪烁"></a><br>
+      <sub>超速预警（&gt;10%）红色闪烁</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/traffic-light.png"><img src="docs/images/traffic-light.png" width="220" alt="路口红绿灯倒计时"></a><br>
+      <sub>红绿灯状态和倒计时</sub>
+    </td>
+    <td align="center">
+      <a href="docs/images/interval.png"><img src="docs/images/interval.png" width="220" alt="区间测速"></a><br>
+      <sub>区间测速</sub>
+    </td>
+  </tr>
 </table>
 
 ## 先在网页上试一下
 
-懒得装 APK 的话，直接点开 **[在线交互演示](https://zouhhx.github.io/Velora/)** 就能看动态效果——左边是一段极简模拟路况，右边手机画面实时联动（正常巡航 → 路口绿灯 → 电子眼超速变红闪烁 → 区间测速）。也可以把 [`docs/index.html`](docs/index.html)下到本地双击打开。
+懒得装 APK 的话，直接点开 **[在线交互演示](https://zouhhx.github.io/Velora/)** 就能看动态效果——左边是一段极简模拟路况，右边手机画面实时联动（正常巡航 → 路口绿灯 → 电子眼超速变红闪烁 → 区间测速）。也可以把 [`docs/index.html`](docs/index.html) 下到本地双击打开。
 
 ## 里面都有啥
 
-* **极简巡航限速**：只留一个大车速环和当前道路限速，能自己调超速阈值；没数据就不乱显示。
-* **电子眼 & 区间测速**：前方 800 米内弹出电子眼提醒，进区间后会算平均车速和剩多少米出区间。
-* **路口红绿灯倒计时**：快到路口时底部弹出灯色和读秒。
-* **地图与导航**：内置百度地图浏览、地点搜索、路线规划和后台/锁屏语音导航；**导航能用，但被百度 SDK 坑得很惨，下面有真实吐槽**。
-* **0–100 km/h 加速测试**：藏在设置页里，纯靠本地 GPS 算成绩、记历史最佳；右上角带一个**加速度计辅助计算**开关（默认关闭），开启后用加速度计帮忙抓起步瞬间来补偿 GPS 延迟。
+- **极简巡航限速**：只留一个大车速环和当前道路限速，能自己调超速阈值；没数据就不乱显示。
+- **电子眼 & 区间测速**：前方 800 米内弹出电子眼提醒，进区间后会算平均车速和剩多少米出区间。
+- **路口红绿灯倒计时**：快到路口时底部弹出灯色和读秒。
+- **地图与导航**：内置百度地图浏览、地点搜索、路线规划和后台/锁屏语音导航；**导航能用，但被百度 SDK 坑得很惨，下面有真实吐槽**。
+- **0–100 km/h 加速测试**：藏在设置页里，纯靠本地 GPS 算成绩、记历史最佳；右上角带一个**加速度计辅助计算**开关（默认关闭），开启后用加速度计帮忙抓起步瞬间来补偿 GPS 延迟。
 
-> **看界面猜信号的小技巧**：
-> * 只要手机连上网拿到大致位置，**主页右上角的小地图**就会出现；
-> * **只有走到室外、GPS 精度达标时，中央的速度计圆环才会显示**——如果速度计没出来，直接说明当前 GPS 信号差或者头顶有遮挡。
->
->
+> **看界面猜信号的小技巧**：  
+> - 只要手机连上网拿到大致位置，**主页右上角的小地图**就会出现；  
+> - **只有走到室外、GPS 精度达标时，中央的速度计圆环才会显示**——如果速度计没出来，直接说明当前 GPS 信号差或者头顶有遮挡。
 
 ### 零百加速与辅助开关
 
@@ -115,14 +84,13 @@ Android 8.0+ · arm64-v8a · v2.9.5
 需要 Windows PowerShell、JDK 17、Android SDK 36。
 
 ```powershell
-git clone https://github.com/zouhhx/Velora.git
+git clone [https://github.com/zouhhx/Velora.git](https://github.com/zouhhx/Velora.git)
 cd Velora
 Copy-Item local.properties.example local.properties
 
 # 填入你自己的 baidu.map.ak；可选填 horizon.ak / mimo.api.key
 .\test.ps1
 .\gradlew.bat assembleDebug
-
 ```
 
 构建产物在 `app/build/outputs/apk/debug/app-debug.apk`。`local.properties` 已被 `.gitignore` 排除，别把它和 AK 一起提交上去。
@@ -133,40 +101,34 @@ Copy-Item local.properties.example local.properties
 
 导航能用，但 Bug 也挺多。下面这几个不是我写代码没写好，而是百度 SDK 9.0.2 底层架构的硬性限制，折腾半天发现根本绕不过去：
 
-* **退回地图页后，整个场景回不到原样了**：
-不是忘了切回普通地图，而是百度底层的 Native 地图引擎是**全局共享**的。导航一结束，虽然路线没了，但整个底图却卡在了“导航模式”里——POI 没了，单指也拖不动。
-各种官方复位接口我都试过，返回值看着挺正常，画面上就是不生效；强行重建地图又直接白屏；最后搞了个**独立 Activity** 想把导航隔离出去，结果发现底层用的还是同一个引擎，不仅地图卡死在北京出不来，退出后还会把主屏搞得更乱。这条路已经彻底判死刑，谁别再踩一遍了。
-*救急办法*：要是退出来发现地图拖不动了，别跟它较劲，**直接划掉后台重启 App** 马上就恢复。
-* **导航时只能双指缩放，单指拖不动**：
-导航引擎把相机控制权死死霸占了，这也是底层硬伤，换独立页面也救不回来。
-* **备选路线气泡关不掉，原生红绿灯也没数据**：
-想把那些备选路线气泡关掉？百度底层的 `.so` 文件根本没实现对应的 JNI 接口，一调直接 `UnsatisfiedLinkError`，轻则没反应，重则直接闪退。
-* **导航默认比例尺偏大**：
-刚进导航时默认缩放太远，看不到车道级细节，得自己手动双指放大一下。
+- **退回地图页后，整个场景回不到原样了**：
+  不是忘了切回普通地图，而是百度底层的 Native 地图引擎是**全局共享**的。导航一结束，虽然路线没了，但整个底图却卡在了“导航模式”里——POI 没了，单指也拖不动。
+  各种官方复位接口我都试过，返回值看着挺正常，画面上就是不生效；强行重建地图又直接白屏；最后搞了个**独立 Activity** 想把导航隔离出去，结果发现底层用的还是同一个引擎，不仅地图卡死在北京出不来，退出后还会把主屏搞得更乱。这条路已经彻底判死刑，谁别再踩一遍了。
+  *救急办法*：要是退出来发现地图拖不动了，别跟它较劲，**直接划掉后台重启 App** 马上就恢复。
+
+- **导航时只能双指缩放，单指拖不动**：
+  导航引擎把相机控制权死死霸占了，这也是底层硬伤，换独立页面也救不回来。
+
+- **备选路线气泡关不掉，原生红绿灯也没数据**：
+  想把那些备选路线气泡关掉？百度底层的 `.so` 文件根本没实现对应的 JNI 接口，一调直接 `UnsatisfiedLinkError`，轻则没反应，重则直接闪退。
+
+- **导航默认比例尺偏大**：
+  刚进导航时默认缩放太远，看不到车道级细节，得自己手动双指放大一下。
+
 <table>
-
-<tr>
-
-<td align="center"><a href="docs/images/map-browse.jpg"><img src="docs/images/map-browse.jpg" width="220" alt="完整地图页"></a><br><sub>完整地图页</sub></td>
-
-<td align="center"><a href="docs/images/nav-search.jpg"><img src="docs/images/nav-search.jpg" width="220" alt="搜索目的地"></a><br><sub>搜索目的地</sub></td>
-
-<td align="center"><a href="docs/images/nav-route.jpg"><img src="docs/images/nav-route.jpg" width="220" alt="路线方案"></a><br><sub>路线方案</sub></td>
-
-</tr>
-
-<tr>
-
-<td align="center"><a href="docs/images/nav-3d.jpg"><img src="docs/images/nav-3d.jpg" width="220" alt="3D 导航"></a><br><sub>3D 导航</sub></td>
-
-<td align="center"><a href="docs/images/settings-home.jpg"><img src="docs/images/settings-home.jpg" width="220" alt="设置首页"></a><br><sub>设置首页</sub></td>
-
-<td align="center"><a href="docs/images/zero100.jpg"><img src="docs/images/zero100.jpg" width="220" alt="零百加速"></a><br><sub>零百加速</sub></td>
-
-</tr>
-
+  <tr>
+    <td align="center"><a href="docs/images/map-browse.jpg"><img src="docs/images/map-browse.jpg" width="220" alt="完整地图页"></a><br><sub>完整地图页</sub></td>
+    <td align="center"><a href="docs/images/nav-search.jpg"><img src="docs/images/nav-search.jpg" width="220" alt="搜索目的地"></a><br><sub>搜索目的地</sub></td>
+    <td align="center"><a href="docs/images/nav-route.jpg"><img src="docs/images/nav-route.jpg" width="220" alt="路线方案"></a><br><sub>路线方案</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/images/nav-3d.jpg"><img src="docs/images/nav-3d.jpg" width="220" alt="3D 导航"></a><br><sub>3D 导航</sub></td>
+    <td align="center"><a href="docs/images/settings-home.jpg"><img src="docs/images/settings-home.jpg" width="220" alt="设置首页"></a><br><sub>设置首页</sub></td>
+    <td align="center"><a href="docs/images/zero100.jpg"><img src="docs/images/zero100.jpg" width="220" alt="零百加速"></a><br><sub>零百加速</sub></td>
+  </tr>
 </table>
-> > 底层架构怎么踩坑、最后怎么放弃隔离方案的完整排查记录，我都记在 [project-docs/EXP_NAV_ACTIVITY.md](project-docs/EXP_NAV_ACTIVITY.md) 里了，算给后面折腾的人留份避坑笔记。
+
+> 底层架构怎么踩坑、最后怎么放弃隔离方案的完整排查记录，我都记在 [project-docs/EXP_NAV_ACTIVITY.md](project-docs/EXP_NAV_ACTIVITY.md) 里了，算给后面折腾的人留份避坑笔记。
 
 ### 为什么用百度 + 两套 AK 手把手申请
 
@@ -176,35 +138,11 @@ Copy-Item local.properties.example local.properties
 
 Velora 的核心巡航能力依赖百度地图开放平台的两个高级服务：
 
-* 当前道路限速 & 电子眼：依赖百度的 **超视距巡航(websocket长连接)**；
-* 路口红绿灯倒计时：依赖百度的 **红绿灯服务**。
+- 当前道路限速 & 电子眼：依赖百度的 **超视距巡航(websocket长连接)**；
+- 路口红绿灯倒计时：依赖百度的 **红绿灯服务**。
 
 这两项都不是永久免费的，需要单独提交工单申请，而且一般只给半个月（15 天）试用期。一旦试用期过了，这软件最核心的限速、电子眼和红绿灯提示就相当于“残废”了，只剩基础地图、导航、GPS 车速表和零百加速能用。
-<table>
 
-<tr>
-
-<td align="center"><a href="docs/images/baidu-console-server-app.png"><img src="docs/images/baidu-console-server-app.png" width="330" alt="百度控制台：创建服务端应用"></a><br><sub>创建服务端应用</sub></td>
-
-<td align="center"><a href="docs/images/baidu-console-advanced-websocket.png"><img src="docs/images/baidu-console-advanced-websocket.png" width="330" alt="百度控制台：高级服务与超视距巡航"></a><br><sub>高级服务 · 超视距巡航</sub></td>
-
-</tr>
-
-<tr>
-
-<td align="center"><a href="docs/images/baidu-console-traffic-light.png"><img src="docs/images/baidu-console-traffic-light.png" width="330" alt="百度控制台：红绿灯服务需联系申请"></a><br><sub>红绿灯服务 · 工单提示</sub></td>
-
-<td align="center"><a href="docs/images/baidu-console-android-app.png"><img src="docs/images/baidu-console-android-app.png" width="330" alt="百度控制台：创建 Android 应用"></a><br><sub>创建 Android 应用</sub></td>
-
-</tr>
-
-<tr>
-
-<td align="center" colspan="2"><a href="docs/images/baidu-console-android-sha1.png"><img src="docs/images/baidu-console-android-sha1.png" width="330" alt="百度控制台：填写包名与 SHA-1"></a><br><sub>填写 PackageName / SHA-1</sub></td>
-
-</tr>
-
-</table>
 #### 手把手自己申请两套 AK
 
 **1）服务端 AK（管超视距限速、电子眼、红绿灯）**
@@ -221,12 +159,25 @@ Velora 的核心巡航能力依赖百度地图开放平台的两个高级服务�
 
 ```text
 BB:27:23:23:0A:06:55:5D:F9:51:2F:D4:F2:FE:07:26:CC:9F:D1:5E
-
 ```
 
 拿到 AK 后填进 App 的 **设置 → 数据服务与密钥**（如需导航语音播报，顺手再填个小米 `mimo.api.key`）。
 
 #### 百度控制台截图（5 张）
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/images/baidu-console-server-app.png"><img src="docs/images/baidu-console-server-app.png" width="330" alt="百度控制台：创建服务端应用"></a><br><sub>创建服务端应用</sub></td>
+    <td align="center"><a href="docs/images/baidu-console-advanced-websocket.png"><img src="docs/images/baidu-console-advanced-websocket.png" width="330" alt="百度控制台：高级服务与超视距巡航"></a><br><sub>高级服务 · 超视距巡航</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/images/baidu-console-traffic-light.png"><img src="docs/images/baidu-console-traffic-light.png" width="330" alt="百度控制台：红绿灯服务需联系申请"></a><br><sub>红绿灯服务 · 工单提示</sub></td>
+    <td align="center"><a href="docs/images/baidu-console-android-app.png"><img src="docs/images/baidu-console-android-app.png" width="330" alt="百度控制台：创建 Android 应用"></a><br><sub>创建 Android 应用</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><a href="docs/images/baidu-console-android-sha1.png"><img src="docs/images/baidu-console-android-sha1.png" width="330" alt="百度控制台：填写包名与 SHA-1"></a><br><sub>填写 PackageName / SHA-1</sub></td>
+  </tr>
+</table>
 
 ## 用了什么写的
 
