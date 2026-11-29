@@ -35,11 +35,11 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 当前分支 | `main` |
 | 基线 tag | **`v2.9.4`**（当前稳定基线）；历史基线 `v2.9.2`、`v2.9.3` 保留 |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前 HEAD | **`16797e8`**（2.9.4 代码；最终文档提交后 tag `v2.9.4` 指向收官 commit） |
-| 当前开发批次 | **B5 完成；v2.9.4 / 36 为当前阶段最终稳定基线，开发暂告一段落** |
-| 2.9.4 代码状态 | **已封版**；当前工作区另有未提交的开源加固（§2.4/§19），后续仅凭实车道路日志重启道路项 |
+| 当前 HEAD | 代码提纯 **`5948aac`** + 文档收尾提交（tag `v2.9.4` 仍指向 2.9.4 封版，不移动） |
+| 当前开发批次 | **B5 完成；v2.9.4 / 36 为当前稳定基线；exp/nav-activity 已结项失败并清理** |
+| 2.9.4 代码状态 | **已封版 + 2026-11-29 提纯**；`dist` 仍是 2.9.4 封版 APK；新测试包 `D:/1/Velora-stable-test.apk`，未发布 |
 | 旧版本 | 产物已删除；旧分支/tag 已清理；仅保留 2.9.2 APK + 2.10.0 实验源码归档（git 历史未重写）；**2.10.0 不再作为后续版本号** |
-| 工作区 | 含开源脱敏/双 AK/降级改动，未提交；旧文档已归档到 `docs/legacy/2026-11-19/`；无 remote |
+| 工作区 | `main` 已含开源脱敏/双 AK/降级提交；当前干净；`exp/nav-activity` 结项归档，NavActivity 代码已清理；旧文档在 `docs/legacy/2026-11-19/` |
 | `dist` APK | `dist/Velora-preview-debug.apk`，**2.9.4/36 封版**；SHA-256 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6` |
 | 当前可安装包 | `dist/Velora-preview-debug.apk`（2.9.4/36 封版）；`<workspace>/Velora-2.9.4-debug.apk` 为同源候选 |
 | 当前单测 | **193 / 0 失败 / 2 live skipped**（稳定数据流 + 速度计动效提纯后）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` 0 errors |
