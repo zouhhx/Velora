@@ -10,6 +10,66 @@ Android 8.0+ · arm64-v8a · v2.9.5
 
 [在线体验网页演示](https://zouhhx.github.io/Velora/) · [直接下 APK 玩玩](https://github.com/zouhhx/Velora/releases) · [顺手写的文档](https://github.com/zouhhx/Velora/tree/main/project-docs)
 
+<table>
+
+<tr>
+
+<td align="center">
+
+<a href="docs/images/cruise.png"><img src="docs/images/cruise.png" width="220" alt="巡航限速界面"></a><br>
+
+<sub>巡航限速</sub>
+
+</td>
+
+<td align="center">
+
+<a href="docs/images/camera.png"><img src="docs/images/camera.png" width="220" alt="前方电子眼，未超速"></a><br>
+
+<sub>前方电子眼（底部胶囊提醒）</sub>
+
+</td>
+
+<td align="center">
+
+<a href="docs/images/overspeed.png"><img src="docs/images/overspeed.png" width="220" alt="超速预警"></a><br>
+
+<sub>超速预警（&lt;10%）仅变红</sub>
+
+</td>
+
+</tr>
+
+<tr>
+
+<td align="center">
+
+<a href="docs/images/overspeed-severe.gif"><img src="docs/images/overspeed-severe.gif" width="220" alt="严重超速，速度与警示徽章红色闪烁"></a><br>
+
+<sub>超速预警（&gt;10%）红色闪烁</sub>
+
+</td>
+
+<td align="center">
+
+<a href="docs/images/traffic-light.png"><img src="docs/images/traffic-light.png" width="220" alt="路口红绿灯倒计时"></a><br>
+
+<sub>红绿灯状态和倒计时</sub>
+
+</td>
+
+<td align="center">
+
+<a href="docs/images/interval.png"><img src="docs/images/interval.png" width="220" alt="区间测速"></a><br>
+
+<sub>区间测速</sub>
+
+</td>
+
+</tr>
+
+</table>
+
 ## 先在网页上试一下
 
 懒得装 APK 的话，直接点开 **[在线交互演示](https://zouhhx.github.io/Velora/)** 就能看动态效果——左边是一段极简模拟路况，右边手机画面实时联动（正常巡航 → 路口绿灯 → 电子眼超速变红闪烁 → 区间测速）。也可以把 [`docs/index.html`](https://www.google.com/search?q=docs/index.html) 下到本地双击打开。
@@ -83,7 +143,29 @@ Copy-Item local.properties.example local.properties
 想把那些备选路线气泡关掉？百度底层的 `.so` 文件根本没实现对应的 JNI 接口，一调直接 `UnsatisfiedLinkError`，轻则没反应，重则直接闪退。
 * **导航默认比例尺偏大**：
 刚进导航时默认缩放太远，看不到车道级细节，得自己手动双指放大一下。
+<table>
 
+<tr>
+
+<td align="center"><a href="docs/images/map-browse.jpg"><img src="docs/images/map-browse.jpg" width="220" alt="完整地图页"></a><br><sub>完整地图页</sub></td>
+
+<td align="center"><a href="docs/images/nav-search.jpg"><img src="docs/images/nav-search.jpg" width="220" alt="搜索目的地"></a><br><sub>搜索目的地</sub></td>
+
+<td align="center"><a href="docs/images/nav-route.jpg"><img src="docs/images/nav-route.jpg" width="220" alt="路线方案"></a><br><sub>路线方案</sub></td>
+
+</tr>
+
+<tr>
+
+<td align="center"><a href="docs/images/nav-3d.jpg"><img src="docs/images/nav-3d.jpg" width="220" alt="3D 导航"></a><br><sub>3D 导航</sub></td>
+
+<td align="center"><a href="docs/images/settings-home.jpg"><img src="docs/images/settings-home.jpg" width="220" alt="设置首页"></a><br><sub>设置首页</sub></td>
+
+<td align="center"><a href="docs/images/zero100.jpg"><img src="docs/images/zero100.jpg" width="220" alt="零百加速"></a><br><sub>零百加速</sub></td>
+
+</tr>
+
+</table>
 > 底层架构怎么踩坑、最后怎么放弃隔离方案的完整排查记录，我都记在 [`project-docs/EXP_NAV_ACTIVITY.md`](https://www.google.com/search?q=project-docs/EXP_NAV_ACTIVITY.md) 里了，算给后面折腾的人留份避坑笔记。
 
 ### 为什么用百度 + 两套 AK 手把手申请
@@ -98,7 +180,31 @@ Velora 的核心巡航能力依赖百度地图开放平台的两个高级服务�
 * 路口红绿灯倒计时：依赖百度的 **红绿灯服务**。
 
 这两项都不是永久免费的，需要单独提交工单申请，而且一般只给半个月（15 天）试用期。一旦试用期过了，这软件最核心的限速、电子眼和红绿灯提示就相当于“残废”了，只剩基础地图、导航、GPS 车速表和零百加速能用。
+<table>
 
+<tr>
+
+<td align="center"><a href="docs/images/baidu-console-server-app.png"><img src="docs/images/baidu-console-server-app.png" width="330" alt="百度控制台：创建服务端应用"></a><br><sub>创建服务端应用</sub></td>
+
+<td align="center"><a href="docs/images/baidu-console-advanced-websocket.png"><img src="docs/images/baidu-console-advanced-websocket.png" width="330" alt="百度控制台：高级服务与超视距巡航"></a><br><sub>高级服务 · 超视距巡航</sub></td>
+
+</tr>
+
+<tr>
+
+<td align="center"><a href="docs/images/baidu-console-traffic-light.png"><img src="docs/images/baidu-console-traffic-light.png" width="330" alt="百度控制台：红绿灯服务需联系申请"></a><br><sub>红绿灯服务 · 工单提示</sub></td>
+
+<td align="center"><a href="docs/images/baidu-console-android-app.png"><img src="docs/images/baidu-console-android-app.png" width="330" alt="百度控制台：创建 Android 应用"></a><br><sub>创建 Android 应用</sub></td>
+
+</tr>
+
+<tr>
+
+<td align="center" colspan="2"><a href="docs/images/baidu-console-android-sha1.png"><img src="docs/images/baidu-console-android-sha1.png" width="330" alt="百度控制台：填写包名与 SHA-1"></a><br><sub>填写 PackageName / SHA-1</sub></td>
+
+</tr>
+
+</table>
 #### 手把手自己申请两套 AK
 
 **1）服务端 AK（管超视距限速、电子眼、红绿灯）**
