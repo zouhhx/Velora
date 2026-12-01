@@ -86,7 +86,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 
 ### 2.4 开源加固（2026-11-26，工作区）
 
-- 全仓/历史扫描发现旧文档含真实百度 AK/SK 与 MiMo Key；当前工作区已脱敏，**Git 历史尚未重写**，等用户确认后清理。
+- 全仓/历史扫描发现旧文档含真实百度 AK/SK 与 MiMo Key；当前工作区已脱敏，**Git 历史已于 2026-12-01 重写**（`git filter-repo` 全 refs，commit 作者改为 GitHub noreply）。
 - 新增双 AK 配置：Android 应用端 AK（map/navi/search）与服务端 AK/SK（Horizon/HTTP/lamp）分离；设置页可加密保存并脱敏显示。
 - 服务端 AK 为空时不创建 Horizon/HTTP/lamp 请求；鉴权失败/服务到期进入长退避并在设置页温和提示，不崩溃、不伪造限速或红绿灯。
 - 地图 AK 使用 `SDKInitializer.setApiKey` 在初始化前注入，保存后需重启 App；`local.properties` 仍是编译期回退。
@@ -205,4 +205,4 @@ mimo.api.key=...      # 小米 MiMo TTS
 3. **不要改包名/签名**：百度 AK 绑定 `com.zouhu.speedlimit` + SHA1。
 4. **不要把 APK 外发**：BuildConfig 内含 HORIZON_AK / MiMo key。
 5. **根目录旧文档**（`HANDOFF.md`、`BUG_TRACKER.md` 等）是 2.3.9 前后的历史快照；本目录是 2.9.2 的当前知识库。
-6. **开源上传前先清理 Git 历史并轮换密钥**：工作区脱敏不等于历史脱敏；旧 commit 仍可能检出真实 AK/SK。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。
+6. **开源历史已清理（2026-12-01）**：Git 历史已用 `git filter-repo` 重写（全部 refs/tags），密钥、学校/姓名/QQ 邮箱等身份信息已从历史移除；密钥轮换按用户决定暂缓。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。

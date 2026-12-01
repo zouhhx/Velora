@@ -6,7 +6,7 @@
 > 自动化：JVM **193 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 仍按 `.gitignore` 不纳入 Git；只在本机保留最终 APK。
 >
-> **2026-11-26 工作区注记**：基于 v2.9.4 完成开源脱敏、双 AK 加密配置与高级服务过期降级；这些改动尚未提交，Git 历史清理待确认。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 未修改。
+> **2026-11-26 开源加固**：基于 v2.9.4 完成开源脱敏、双 AK 加密配置与高级服务过期降级；**2026-12-01 Git 历史已重写并清理身份信息**。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 仅做了一处用户名路径脱敏。
 >
 > **2026-11-29 稳定测试基线**：`main` 合入稳定数据流/速度计动效提纯（`5948aac`）；JVM **193 / 0 / 2**、lint 0；`exp/nav-activity` 已结项为架构硬边界失败并清理 NavActivity 代码；tag `v2.9.4` 不移动，`dist/` 不覆盖。详见 POST §30 与 `EXP_NAV_ACTIVITY.md` §10。
 >

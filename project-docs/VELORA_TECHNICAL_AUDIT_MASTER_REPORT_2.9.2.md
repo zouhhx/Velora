@@ -265,7 +265,7 @@ IBNRouteGuideManager.setTrafficLightListener(TrafficLightListener): void
 IBNRouteGuideManager.onDestroy(boolean): void
 ```
 
-证据文件：`C:/Users/USER/.gradle/caches/modules-2/files-2.1/com.baidu.lbsyun/carnavi/9.0.2/66124ef520e1358d74eb5aa0f9c9ef11d727b520/carnavi-9.0.2.aar`。此路径是环境证据，不是项目运行依赖路径。
+证据文件：`C:/Users/<user>/.gradle/caches/modules-2/files-2.1/com.baidu.lbsyun/carnavi/9.0.2/66124ef520e1358d74eb5aa0f9c9ef11d727b520/carnavi-9.0.2.aar`。此路径是环境证据，不是项目运行依赖路径。
 
 **签名确认不等于运行语义确认：**
 

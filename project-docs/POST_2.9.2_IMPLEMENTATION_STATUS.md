@@ -763,24 +763,19 @@
 
 > 起点：`v2.9.4` / 36（HEAD `614d24c`）。本轮只改开源配置与降级保护，不改 `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`（保持只读），不改包名/签名，不跑百度在线 API 测试。
 
-### 19.1 扫描结果（仅报告，不重写历史）
+### 19.1 扫描结果与历史清理（2026-12-01 已重写）
 
 - 工作区真实密钥曾出现在：
   - `docs/BAIDU_LANE_TICKET.md`（服务端 AK、Android 应用端 AK）；
-  - `docs/legacy/2026-11-19/_audit_user_messages.txt`（两套 AK、MiMo Key、历史百度 auth 的 token/sk/uid、历史微信缓存路径）；
+  - `docs/legacy/2026-11-19/_audit_user_messages.txt`（两套 AK、MiMo Key、历史百度 auth 的 token/sk/uid、历史微信缓存路径、学校名称等身份信息）；
   - `docs/legacy/2026-11-19/handoff-original-2026-11-14/HANDOFF.md`（两套 AK、MiMo Key）；
   - 以及被上述文档派生的旧根目录文档（如 `DEVELOPMENT_HISTORY`、`NEW_AGENT_AUDIT`）。
-- 已脱敏：当前工作区上述真实 AK/SK/MiMo Key 与 `wxid_*` 已替换为占位符；本地绝对路径（工作区/用户目录/旧微信缓存）已在非只读文档中替换为 `<workspace>` / `<home>` / `<local-path>`。
+- 已脱敏：当前工作区上述真实 AK/SK/MiMo Key 与 `wxid_*` 已替换为占位符；本地绝对路径（工作区/用户目录/旧微信缓存）已在非只读文档中替换为 `<workspace>` / `<home>` / `<local-path>`；个人身份信息（学校、姓名、QQ 邮箱/号码、Windows 用户名路径）已清除。
 - `local.properties`、`backend/.env` 仍在本机保留真实值，但已被 `.gitignore` 排除，当前未被 Git 跟踪；不得上传。`dist/*.apk`、`*.jks`、`*.keystore`、日志/JSONL 也已排除。
-- **仍需你确认的隐私内容**：`docs/legacy/2026-11-19/_audit_user_messages.txt` 虽已去除 AK/SK/MiMo/`wxid`，但仍含历史用户消息、GPS 轨迹/坐标和速度日志；若开源仓库不保留原始审计材料，建议在历史清理时一起移出公开树（本地归档保留）。`docs/evidence/` 也是历史证据材料，发布前应再次确认是否公开。
-- **Git 历史含密钥的 commit（尚未重写）**：
-  - `2c373f1`：`docs/BAIDU_LANE_TICKET.md`（两套 AK）；
-  - `a8cef2c`：`HANDOFF.md`、`NEW_AGENT_AUDIT.md`、`docs/handoff-original-2026-11-14/HANDOFF.md`（AK/MiMo）；
-  - `b979410`：根目录 `HANDOFF.md`、`BUG_TRACKER.md`、`NEW_AGENT_AUDIT.md`（AK/MiMo）；
-  - `7114631`：`docs/legacy/2026-11-19/_audit_user_messages.txt`（两套 AK、MiMo、`wxid_*`）。
-  - `local.properties` / `backend/.env` 从未被 Git 跟踪；历史中没有 `*.apk`。
-  - **`v2.9.4` tag（`614d24c`）的树仍包含旧文档密钥**；清理前不要推送 tag/分支，否则原样泄露。历史清理必须覆盖所有 refs/tags，或改用干净 orphan 仓库。
-- **历史清理方案（待确认后执行）**：优先新建干净 orphan 仓库/只推送脱敏快照；若保留历史，用 `git filter-repo --replace-text` 对上述 commit/路径做全 refs 重写并只向新 remote 强推。无论采用哪种方案，都应先轮换百度 AK/SK、MiMo Key（服务到期不等于密钥未泄露），并保留原私有仓库备份。
+- **隐私材料处理（2026-12-01）**：`docs/legacy/2026-11-19/_audit_user_messages.txt`（历史用户消息、GPS 轨迹/坐标、速度日志）已从公开树与 Git 历史中整体移除；本地保留重写前备份 bundle，不随仓库分发。`docs/evidence/` 保留（不含密钥/身份信息）。
+- **Git 历史已重写（2026-12-01）**：用 `git filter-repo --replace-text` + mailmap 对全部 refs（含 tags）重写；旧 commit 的 AK/SK/MiMo Key、学校/姓名/QQ 邮箱、`wxid_*`、`C:\Users\<user>` 路径均已替换；commit author/committer 统一为 GitHub noreply 身份。重写后所有 commit SHA 与文档中记录的旧 SHA 不再对应，旧 SHA 仅作历史标注。
+- `local.properties` / `backend/.env` 从未被 Git 跟踪；历史中没有 `*.apk`。
+- **密钥轮换（用户决定，2026-12-01）**：项目尚未公开推广，暂不轮换百度 AK/SK 与 MiMo Key；后续对外分发前应重新评估。
 
 ### 19.2 双 AK 与安全存储
 
@@ -808,8 +803,8 @@
 
 ### 19.5 剩余风险 / 待确认
 
-- **Git 历史清理尚未执行**；当前 commit 仍可检出旧密钥。上传 GitHub 前必须先确认清理方案并轮换密钥。
-- `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 内含历史本地路径，因只读约束未改；如开源审核不接受路径，需要单独授权决定是否复制/脱敏发布版。
+- **Git 历史已在 2026-12-01 重写并强推**（`git filter-repo`，全部 refs/tags）；旧 commit 不再沿历史可达，GitHub 侧残留的旧对象会由平台回收。密钥轮换按用户决定暂缓。
+- `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 内的 Windows 用户名路径已替换为 `C:/Users/<user>/...`（仅此一处隐私性替换，结论未改）。
 - 服务端 SK 当前不参与签名；若后续百度要求 `sn`，需要新增签名实现与测试，不能假设 SK 已生效。
 - 高级服务权限/配额的真实返回码仍需用现有日志或控制台确认；本轮只按分类策略处理，不做在线探测。
 
