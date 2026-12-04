@@ -102,16 +102,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Starting a foreground service before the activity is resumed throws on Android 12+.
-        if (hasLocationPermission() && (!serviceStarted || pendingStart)) {
-            pendingStart = false
-            serviceStarted = true
-            startCruiseService()
+        if (hasLocationPermission()) {
+            // Idempotent: adds GPS/fused listeners if the user upgraded Coarse -> Fine in
+            // system Settings while away from the Activity (F07).
+            AppGraph.locationRepository(this).refreshPermissions()
+            // Restart CruiseService if it was stopped while MainActivity stayed in memory
+            // (e.g. Android 13+ Quick Settings Active Apps "Stop") or not yet started.
+            if (!serviceStarted || pendingStart || !AppGraph.isServiceActive) {
+                pendingStart = false
+                serviceStarted = true
+                startCruiseService()
+            }
         }
     }
 
     private fun startCruiseService() {
-        startForegroundService(Intent(this, CruiseService::class.java))
+        runCatching {
+            startForegroundService(Intent(this, CruiseService::class.java))
+        }.onFailure {
+            NavTrace.log("APP", "startCruiseService failed: ${it.javaClass.simpleName}: ${it.message}")
+        }
     }
 
     override fun onDestroy() {

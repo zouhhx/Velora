@@ -74,6 +74,7 @@ class BaiduHorizonClient(
                     listener.onAuthenticated()
                     sendRoute(webSocket)
                 } else {
+                    closed = true
                     listener.onFailure(HorizonAuthException(event.status, event.message))
                     webSocket.close(1000, "auth failed")
                 }

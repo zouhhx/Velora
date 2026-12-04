@@ -2,10 +2,12 @@ package com.zouhu.speedlimit.data.settings
 
 import android.content.Context
 import androidx.datastore.core.DataMigration
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -59,12 +61,17 @@ data class AppSettings(
 }
 
 class SettingsRepository(context: Context) {
-    private val ds = PreferenceDataStoreFactory.create(migrations = listOf(GatewaySettingsMigration())) {
+    private val ds = PreferenceDataStoreFactory.create(
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        migrations = listOf(GatewaySettingsMigration()),
+    ) {
         context.preferencesDataStoreFile("slm_settings")
     }
     // Legacy no-backup DataStore. It is only a one-time migration source now;
     // new secrets live in SecretStore (EncryptedSharedPreferences).
-    private val auth = PreferenceDataStoreFactory.create {
+    private val auth = PreferenceDataStoreFactory.create(
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    ) {
         File(context.noBackupFilesDir, "gateway_auth.preferences_pb")
     }
     private val secrets = SecretStore.get(context)

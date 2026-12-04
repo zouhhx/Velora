@@ -83,6 +83,10 @@ class LampDynamicClient(
     var lastMessage: String? = null
         private set
 
+    @Volatile
+    var lastTransportError: String? = null
+        private set
+
     private var cached: StaticLamp? = null
     private var cachedAt = 0L
 
@@ -93,6 +97,11 @@ class LampDynamicClient(
         speedKmh: Double,
         nowMs: Long,
     ): Result? = withContext(Dispatchers.IO) {
+        // Reset per-call diagnostic statuses so an older 302/403 or 0 never leaks into this poll.
+        lastStaticStatus = null
+        lastDynamicStatus = null
+        lastMessage = null
+        lastTransportError = null
         runCatching {
             val fresh = cached == null || nowMs - cachedAt > STATIC_CACHE_MS
             val (gLat, gLng) = CoordUtil.wgs84ToGcj02(lat, lng)
@@ -126,6 +135,7 @@ class LampDynamicClient(
                 linkId = lamp.linkId,
             )
         }.onFailure {
+            lastTransportError = it.javaClass.simpleName
             Log.w(
                 TAG,
                 "lamp query failed: ${it.javaClass.simpleName}: ${SecretRedaction.redact(it.message)}",
@@ -158,21 +168,25 @@ class LampDynamicClient(
             .build()
         val request = Request.Builder().url(STATIC_URL).post(body).build()
         client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
-            val root = json.parseToJsonElement(resp.body?.string() ?: return emptyList()).jsonObject
+            if (!resp.isSuccessful) {
+                lastTransportError = "http_${resp.code}"
+                return emptyList()
+            }
+            val root = json.parseToJsonElement(resp.body?.string() ?: return emptyList()) as? JsonObject
+                ?: return emptyList()
             lastStaticStatus = root["status"]?.jsonPrimitive?.intOrNull
             lastMessage = root["message"]?.jsonPrimitive?.contentOrNull
             if (lastStaticStatus != 0) return emptyList()
             val resultEl = root["result"] ?: return emptyList()
             val lamps = when (resultEl) {
-                is JsonObject -> resultEl["lamps"]?.jsonArray
+                is JsonObject -> resultEl["lamps"] as? JsonArray
                 is JsonArray -> resultEl
                 else -> null
             } ?: return emptyList()
             // Static lamp location is gcj02; compare with the gcj02-converted fix.
             val (gLat, gLng) = CoordUtil.wgs84ToGcj02(lat, lng)
             return lamps.mapNotNull { el ->
-                val obj = el.jsonObject
+                val obj = el as? JsonObject ?: return@mapNotNull null
                 val id = obj["linkid"]?.jsonPrimitive?.longOrNull
                     ?: obj["linkid"]?.jsonPrimitive?.intOrNull?.toLong()
                     ?: return@mapNotNull null
@@ -197,8 +211,8 @@ class LampDynamicClient(
     ): StaticLamp? {
         if (lamps.isEmpty()) return null
         val (gLat, gLng) = CoordUtil.wgs84ToGcj02(lat, lng)
-        // At low speed GPS bearing is noisy; do not discard candidates.
-        val filterAhead = speedKmh >= 8.0
+        // At low speed or without a valid GPS bearing, do not filter by heading.
+        val filterAhead = speedKmh >= 8.0 && bearingDeg.isFinite()
         val ahead = if (filterAhead) {
             lamps.filter { lamp ->
                 val toLamp = bearingTo(gLat, gLng, lamp.lat, lamp.lng)
@@ -243,14 +257,18 @@ class LampDynamicClient(
             .build()
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return DynamicResponse(System.currentTimeMillis(), emptyList())
-            val root = json.parseToJsonElement(resp.body?.string() ?: return DynamicResponse(System.currentTimeMillis(), emptyList())).jsonObject
+            if (!resp.isSuccessful) {
+                lastTransportError = "http_${resp.code}"
+                return DynamicResponse(System.currentTimeMillis(), emptyList())
+            }
+            val root = json.parseToJsonElement(resp.body?.string() ?: return DynamicResponse(System.currentTimeMillis(), emptyList())) as? JsonObject
+                ?: return DynamicResponse(System.currentTimeMillis(), emptyList())
             lastDynamicStatus = root["status"]?.jsonPrimitive?.intOrNull
             lastMessage = root["message"]?.jsonPrimitive?.contentOrNull
             if (lastDynamicStatus != 0) return DynamicResponse(System.currentTimeMillis(), emptyList())
-            val arr = root["result"]?.jsonArray ?: return DynamicResponse(System.currentTimeMillis(), emptyList())
+            val arr = root["result"] as? JsonArray ?: return DynamicResponse(System.currentTimeMillis(), emptyList())
             val parsed = arr.mapNotNull { el ->
-                val obj = el.jsonObject
+                val obj = el as? JsonObject ?: return@mapNotNull null
                 val flow = TrafficLightFlow.fromRoadFlow(
                     obj["road_flow_direction"]?.jsonPrimitive?.contentOrNull,
                 )

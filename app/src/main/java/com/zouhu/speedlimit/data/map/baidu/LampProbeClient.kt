@@ -63,16 +63,18 @@ class LampProbeClient(
                     .build()
                 client.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) return@use emptyList()
-                    val root = json.parseToJsonElement(resp.body?.string() ?: return@use emptyList()).jsonObject
+                    val root = json.parseToJsonElement(resp.body?.string() ?: return@use emptyList()) as? kotlinx.serialization.json.JsonObject
+                        ?: return@use emptyList()
                     lastStatus = root["status"]?.jsonPrimitive?.intOrNull
                     lastMessage = root["message"]?.jsonPrimitive?.contentOrNull
                     if (lastStatus != 0) return@use emptyList()
-                    val results = root["result"]?.jsonArray ?: return@use emptyList()
+                    val results = root["result"] as? kotlinx.serialization.json.JsonArray ?: return@use emptyList()
                     results.flatMap { entry ->
-                        val obj = entry.jsonObject
-                        val distance = obj["crossing"]?.jsonObject?.get("distance")?.jsonPrimitive?.intOrNull ?: 0
-                        obj["lamps"]?.jsonArray.orEmpty().mapNotNull { lampEl ->
-                            val lamp = lampEl.jsonObject
+                        val obj = entry as? kotlinx.serialization.json.JsonObject ?: return@flatMap emptyList()
+                        val distance = (obj["crossing"] as? kotlinx.serialization.json.JsonObject)
+                            ?.get("distance")?.jsonPrimitive?.intOrNull ?: 0
+                        (obj["lamps"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { lampEl ->
+                            val lamp = lampEl as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
                             val status = lamp["lamp_status_1"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
                             val cd = lamp["count_down_1"]?.jsonPrimitive?.intOrNull
                             val period = lamp["period_1"]?.jsonPrimitive?.intOrNull

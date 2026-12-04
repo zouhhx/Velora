@@ -24,18 +24,26 @@ object AppGraph {
     val providerFlow = MutableStateFlow<SpeedLimitProvider>(NoOpProvider())
     val provider: SpeedLimitProvider get() = providerFlow.value
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile
     private var locationRepo: LocationRepository? = null
+    @Volatile
     private var settingsRepo: SettingsRepository? = null
     private var initialized = false
     private var uiOwners = 0
+    @Volatile
     private var serviceActive = false
+    val isServiceActive: Boolean get() = serviceActive
     private val active: Boolean get() = uiOwners > 0 || serviceActive
 
     fun locationRepository(context: Context): LocationRepository =
-        locationRepo ?: LocationRepository(context.applicationContext).also { locationRepo = it }
+        locationRepo ?: synchronized(this) {
+            locationRepo ?: LocationRepository(context.applicationContext).also { locationRepo = it }
+        }
 
     fun settingsRepository(context: Context): SettingsRepository =
-        settingsRepo ?: SettingsRepository(context.applicationContext).also { settingsRepo = it }
+        settingsRepo ?: synchronized(this) {
+            settingsRepo ?: SettingsRepository(context.applicationContext).also { settingsRepo = it }
+        }
 
     private fun initialize(context: Context) {
         if (initialized) return
@@ -54,10 +62,10 @@ object AppGraph {
         }
     }
 
-    private fun startProvider() {
+    private fun startProvider(feedCachedFix: Boolean) {
         provider.connect()
         provider.startCruise()
-        if (serviceActive) locationRepo?.latest?.value?.let { provider.updateLocation(it) }
+        if (feedCachedFix) locationRepo?.latest?.value?.let { provider.updateLocation(it) }
     }
 
     private fun stopIfUnused() {
@@ -68,9 +76,10 @@ object AppGraph {
     }
 
     fun attachUi(context: Context) {
+        val wasActive = active
         uiOwners++
         initialize(context.applicationContext)
-        startProvider()
+        if (!wasActive) startProvider(feedCachedFix = serviceActive)
     }
 
     fun detachUi() {
@@ -79,9 +88,15 @@ object AppGraph {
     }
 
     fun attachService(context: Context) {
+        val wasActive = active
+        val wasServiceActive = serviceActive
         serviceActive = true
         initialize(context.applicationContext)
-        startProvider()
+        if (!wasActive) {
+            startProvider(feedCachedFix = true)
+        } else if (!wasServiceActive) {
+            locationRepo?.latest?.value?.let { provider.updateLocation(it) }
+        }
     }
 
     fun detachService() {
@@ -103,7 +118,7 @@ object AppGraph {
         // Reset after the old provider's stop callbacks, otherwise a stale
         // "IDLE" can overwrite the new "CONNECTING"/"UNCONFIGURED" state.
         ServiceStatusStore.reset(configured = next !is NoOpProvider)
-        if (active) startProvider()
+        if (active) startProvider(feedCachedFix = serviceActive)
     }
 
     fun useDirect(ak: String) {

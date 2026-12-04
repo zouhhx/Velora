@@ -48,10 +48,12 @@ class MultiSourceLocationSource(context: Context) {
     @SuppressLint("MissingPermission")
     fun samples(): Flow<GpsSample> = callbackFlow {
         val main = Looper.getMainLooper()
+        val stateLock = Any()
         val entries = LinkedHashMap<String, GpsSample>()
         val listeners = LinkedHashMap<String, LocationListener>()
         var preferred: String? = null
         var lastEmitted: GpsSample? = null
+        var closed = false
 
         fun nowElapsed() = SystemClock.elapsedRealtimeNanos()
         fun nowWall() = System.currentTimeMillis()
@@ -66,7 +68,8 @@ class MultiSourceLocationSource(context: Context) {
          * so a dead provider stops winning; the repository keeps the last value and ages
          * it out on its own.
          */
-        fun emitBest() {
+        fun emitBestLocked() {
+            if (closed) return
             val live = entries.filterValues {
                 LocationQuality.ageMs(it, nowElapsed(), nowWall()) <= STICKY_FRESH_MS
             }
@@ -115,6 +118,10 @@ class MultiSourceLocationSource(context: Context) {
                     hasSpeedAccuracy = gpsSpeed.hasSpeedAccuracy,
                     hasSpeed = true,
                     speedFromGnss = true,
+                    satelliteCount = gpsSpeed.satelliteCount,
+                    hasSatelliteCount = gpsSpeed.hasSatelliteCount,
+                    elapsedRealtimeNanos = maxOf(base.elapsedRealtimeNanos, gpsSpeed.elapsedRealtimeNanos),
+                    timestampMs = maxOf(base.timestampMs, gpsSpeed.timestampMs),
                 )
             } else {
                 base
@@ -127,31 +134,39 @@ class MultiSourceLocationSource(context: Context) {
 
         fun register(provider: String, source: LocationSource, needsFine: Boolean) {
             if (lm.allProviders?.contains(provider) != true) return
-            if (listeners.containsKey(provider)) return
             val granted = if (needsFine) hasFine() else (hasFine() || hasCoarse())
             if (!granted) return
-            val listener = object : LocationListener {
-                override fun onLocationChanged(location: Location) {
-                    entries[provider] = location.toSample(source)
-                    emitBest()
+            synchronized(stateLock) {
+                if (closed || listeners.containsKey(provider)) return
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        synchronized(stateLock) {
+                            if (closed) return
+                            entries[provider] = location.toSample(source)
+                            emitBestLocked()
+                        }
+                    }
+
+                    override fun onProviderEnabled(provider: String) = Unit
+
+                    override fun onProviderDisabled(provider: String) {
+                        synchronized(stateLock) {
+                            if (closed) return
+                            entries.remove(provider)
+                            if (preferred == provider) preferred = null
+                            emitBestLocked()
+                        }
+                    }
+
+                    @Deprecated("Android framework deprecated")
+                    @Suppress("OVERRIDE_DEPRECATION")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
                 }
-
-                override fun onProviderEnabled(provider: String) = Unit
-
-                override fun onProviderDisabled(provider: String) {
-                    entries.remove(provider)
-                    if (preferred == provider) preferred = null
-                    emitBest()
-                }
-
-                @Deprecated("Android framework deprecated")
-                @Suppress("OVERRIDE_DEPRECATION")
-                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                val started = runCatching {
+                    lm.requestLocationUpdates(provider, 1000L, 0f, listener, main)
+                }.isSuccess
+                if (started) listeners[provider] = listener
             }
-            val started = runCatching {
-                lm.requestLocationUpdates(provider, 1000L, 0f, listener, main)
-            }.isSuccess
-            if (started) listeners[provider] = listener
         }
 
         // Seed from the platform cache so the map can appear before the first live fix.
@@ -171,8 +186,10 @@ class MultiSourceLocationSource(context: Context) {
                 .filter { LocationQuality.canShowMap(it, nowElapsed(), nowWall()) }
                 .maxByOrNull { it.elapsedRealtimeNanos }
             if (usableSeed != null) {
-                lastEmitted = usableSeed
-                trySend(usableSeed)
+                synchronized(stateLock) {
+                    lastEmitted = usableSeed
+                    trySend(usableSeed)
+                }
             }
         }
 
@@ -187,11 +204,17 @@ class MultiSourceLocationSource(context: Context) {
 
         awaitClose {
             refreshJob.cancel()
-            listeners.values.forEach { listener ->
+            val toRemove = synchronized(stateLock) {
+                closed = true
+                listeners.values.toList().also {
+                    listeners.clear()
+                    entries.clear()
+                    preferred = null
+                }
+            }
+            toRemove.forEach { listener ->
                 runCatching { lm.removeUpdates(listener) }
             }
-            listeners.clear()
-            entries.clear()
         }
     }
 

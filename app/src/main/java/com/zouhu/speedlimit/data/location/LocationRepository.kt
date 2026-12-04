@@ -50,6 +50,9 @@ class LocationRepository(context: Context) {
     val filteredSpeedKmh: Double
         get() = SpeedFilter.filter(_latest.value.speedKmh)
 
+    private val stateLock = Any()
+    private var runGeneration = 0
+
     // A capability that just dropped stays true briefly, so a two-second bridge shadow
     // cannot make the gauge blink out and back in. Recovery is immediate.
     private var mapHoldUntil = 0L
@@ -57,14 +60,21 @@ class LocationRepository(context: Context) {
     private var speedHoldUntil = 0L
 
     fun start() {
-        if (job?.isActive == true) return
-        job = scope.launch {
-            source.samples().collect { _latest.value = it }
-        }
-        statusJob = scope.launch {
-            while (isActive) {
-                tick()
-                delay(STATUS_TICK_MS)
+        synchronized(stateLock) {
+            if (job?.isActive == true) return
+            val gen = ++runGeneration
+            job = scope.launch {
+                source.samples().collect { sample ->
+                    synchronized(stateLock) {
+                        if (gen == runGeneration) _latest.value = sample
+                    }
+                }
+            }
+            statusJob = scope.launch {
+                while (isActive) {
+                    tick(gen)
+                    delay(STATUS_TICK_MS)
+                }
             }
         }
     }
@@ -75,42 +85,48 @@ class LocationRepository(context: Context) {
     }
 
     fun stop() {
-        job?.cancel()
-        job = null
-        statusJob?.cancel()
-        statusJob = null
-        _latest.value = GpsSample()
-        mapHoldUntil = 0L
-        dataHoldUntil = 0L
-        speedHoldUntil = 0L
-        _status.value = LocationStatus()
+        synchronized(stateLock) {
+            runGeneration++
+            job?.cancel()
+            job = null
+            statusJob?.cancel()
+            statusJob = null
+            _latest.value = GpsSample()
+            mapHoldUntil = 0L
+            dataHoldUntil = 0L
+            speedHoldUntil = 0L
+            _status.value = LocationStatus()
+        }
     }
 
-    private fun tick() {
-        val nowElapsed = SystemClock.elapsedRealtimeNanos()
-        val nowWall = System.currentTimeMillis()
-        val sample = _latest.value
+    private fun tick(gen: Int) {
+        synchronized(stateLock) {
+            if (gen != runGeneration) return
+            val nowElapsed = SystemClock.elapsedRealtimeNanos()
+            val nowWall = System.currentTimeMillis()
+            val sample = _latest.value
 
-        mapHoldUntil = hold(mapHoldUntil, LocationQuality.canShowMap(sample, nowElapsed, nowWall), nowElapsed)
-        dataHoldUntil = hold(dataHoldUntil, LocationQuality.canFeedRoadData(sample, nowElapsed, nowWall), nowElapsed)
-        speedHoldUntil = hold(speedHoldUntil, LocationQuality.canShowSpeed(sample, nowElapsed, nowWall), nowElapsed)
+            mapHoldUntil = hold(mapHoldUntil, LocationQuality.canShowMap(sample, nowElapsed, nowWall), nowElapsed)
+            dataHoldUntil = hold(dataHoldUntil, LocationQuality.canFeedRoadData(sample, nowElapsed, nowWall), nowElapsed)
+            speedHoldUntil = hold(speedHoldUntil, LocationQuality.canShowSpeed(sample, nowElapsed, nowWall), nowElapsed)
 
-        val next = LocationStatus(
-            tier = LocationQuality.tierOf(sample, nowElapsed, nowWall),
-            hasPosition = nowElapsed < mapHoldUntil,
-            cruiseData = nowElapsed < dataHoldUntil,
-            speed = nowElapsed < speedHoldUntil,
-            ageMs = LocationQuality.ageMs(sample, nowElapsed, nowWall),
-            // Quantize the map-follow deadband input; raw fused accuracy wobbles every
-            // sample and was invalidating the UI state at 1–2 Hz for no visible reason.
-            accuracyM = LocationQuality.accuracyOf(sample)
-                ?.let { ((it / 5f).roundToInt() * 5).toFloat() },
-            source = sample.source,
-        )
-        // ageMs advances every tick by design; it must not be the only reason to
-        // publish a new status (and wake every downstream combine).
-        if (next.copy(ageMs = 0L) != _status.value.copy(ageMs = 0L)) {
-            _status.value = next
+            val next = LocationStatus(
+                tier = LocationQuality.tierOf(sample, nowElapsed, nowWall),
+                hasPosition = nowElapsed < mapHoldUntil,
+                cruiseData = nowElapsed < dataHoldUntil,
+                speed = nowElapsed < speedHoldUntil,
+                ageMs = LocationQuality.ageMs(sample, nowElapsed, nowWall),
+                // Quantize the map-follow deadband input; raw fused accuracy wobbles every
+                // sample and was invalidating the UI state at 1–2 Hz for no visible reason.
+                accuracyM = LocationQuality.accuracyOf(sample)
+                    ?.let { ((it / 5f).roundToInt() * 5).toFloat() },
+                source = sample.source,
+            )
+            // ageMs advances every tick by design; it must not be the only reason to
+            // publish a new status (and wake every downstream combine).
+            if (next.copy(ageMs = 0L) != _status.value.copy(ageMs = 0L)) {
+                _status.value = next
+            }
         }
     }
 

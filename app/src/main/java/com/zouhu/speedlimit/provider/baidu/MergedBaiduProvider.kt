@@ -154,6 +154,8 @@ class MergedBaiduProvider(
         closed = true
         runCatching { stopCruise() }
         runCatching { disconnect() }
+        runCatching { http.close() }
+        runCatching { horizon.close() }
         scope.cancel()
     }
 }

@@ -7,6 +7,7 @@ import com.zouhu.speedlimit.data.map.baidu.CruiseCallTrace
 import com.zouhu.speedlimit.data.map.baidu.CruiseTraceSink
 import com.zouhu.speedlimit.domain.model.GpsSample
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * Debug-only capture for VA-C01 (`camera_list` forward/behind semantics).
@@ -32,6 +33,9 @@ internal object CameraTrace : CruiseTraceSink {
     private const val GPS_MIN_INTERVAL_MS = 1_000L
 
     private val lock = Any()
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "velora-camera-trace").apply { isDaemon = true }
+    }
 
     @Volatile
     private var enabled = false
@@ -76,7 +80,10 @@ internal object CameraTrace : CruiseTraceSink {
 
     override fun onHttp(trace: CruiseCallTrace) {
         if (!enabled) return
-        runCatching { write(CameraTraceJson.httpLine(trace, System.currentTimeMillis())) }
+        val now = System.currentTimeMillis()
+        ioExecutor.execute {
+            runCatching { write(CameraTraceJson.httpLine(trace, now)) }
+        }
     }
 
     override fun onGps(sample: GpsSample) {
@@ -84,7 +91,9 @@ internal object CameraTrace : CruiseTraceSink {
         val now = System.currentTimeMillis()
         if (now - lastGpsWriteMs < GPS_MIN_INTERVAL_MS) return
         lastGpsWriteMs = now
-        runCatching { write(CameraTraceJson.gpsLine(sample, now)) }
+        ioExecutor.execute {
+            runCatching { write(CameraTraceJson.gpsLine(sample, now)) }
+        }
     }
 
     private fun write(line: String) {

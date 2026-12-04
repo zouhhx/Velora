@@ -37,13 +37,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import java.util.UUID
-import kotlin.math.abs
+import java.util.concurrent.TimeUnit
 
 class BaiduHorizonProvider(
     private val ak: String,
@@ -65,6 +67,9 @@ class BaiduHorizonProvider(
 
     /** Identifies the current socket; callbacks from an older one are dropped (VA-P05). */
     private var socketGeneration = 0
+    /** Identifies the current cruise session; late pollLamp() results from an older run are dropped. */
+    private var sessionGeneration = 0
+    private var wsClient: OkHttpClient? = null
     private var authenticated = false
     private var reconnectJob: Job? = null
     private var locJob: Job? = null
@@ -105,6 +110,7 @@ class BaiduHorizonProvider(
         synchronized(lock) {
             if (running || !connected) return
             running = true
+            val session = ++sessionGeneration
             authenticated = false
             authPausedUntil = 0L
             authFailureLogged = false
@@ -116,34 +122,34 @@ class BaiduHorizonProvider(
                 it.copy(horizon = ServiceHealth.CONNECTING, lamp = ServiceHealth.CONNECTING)
             }
             openSocketLocked()
-        }
-        if (locJob?.isActive != true) {
-            locJob = scope.launch {
-                while (isActive) {
-                    sendLatest()
-                    delay(1_000)
-                }
-            }
-        }
-        if (watchdogJob?.isActive != true) {
-            watchdogJob = scope.launch {
-                while (isActive) {
-                    invalidateIfStale()
-                    delay(1_000)
-                }
-            }
-        }
-        if (lampJob?.isActive != true) {
-            lampJob = scope.launch {
-                var lastInterval = -1L
-                while (isActive) {
-                    pollLamp()
-                    val interval = lampDelayMs()
-                    if (interval != lastInterval) {
-                        lastInterval = interval
-                        Log.i(TAG, "lamp poll interval=${interval}ms near=${hasNearbyLight()}")
+            if (locJob?.isActive != true) {
+                locJob = scope.launch {
+                    while (isActive) {
+                        sendLatest()
+                        delay(1_000)
                     }
-                    delay(interval)
+                }
+            }
+            if (watchdogJob?.isActive != true) {
+                watchdogJob = scope.launch {
+                    while (isActive) {
+                        invalidateIfStale()
+                        delay(1_000)
+                    }
+                }
+            }
+            if (lampJob?.isActive != true) {
+                lampJob = scope.launch {
+                    var lastInterval = -1L
+                    while (isActive) {
+                        pollLamp(session)
+                        val interval = lampDelayMs()
+                        if (interval != lastInterval) {
+                            lastInterval = interval
+                            Log.i(TAG, "lamp poll interval=${interval}ms near=${hasNearbyLight()}")
+                        }
+                        delay(interval)
+                    }
                 }
             }
         }
@@ -167,12 +173,13 @@ class BaiduHorizonProvider(
         return if (remaining > 0L) remaining else lampPollIntervalMs()
     }
 
-    private suspend fun pollLamp() {
+    private suspend fun pollLamp(session: Int) {
         val now = clock()
         if (now < lampPausedUntil) return
         val gps = latest
         if (gps == null || !usable(gps)) {
             synchronized(lock) {
+                if (!running || session != sessionGeneration) return
                 lampLight = null
                 rebuildLocked()
             }
@@ -181,17 +188,26 @@ class BaiduHorizonProvider(
         val result = lampClient.query(
             lat = gps.latitude,
             lng = gps.longitude,
-            bearingDeg = gps.bearingDeg,
+            bearingDeg = if (gps.hasBearing) gps.bearingDeg else Double.NaN,
             speedKmh = gps.speedKmh,
             nowMs = now,
         )
         val staticStatus = lampClient.lastStaticStatus
         val dynamicStatus = lampClient.lastDynamicStatus
-        val failure = listOf(
+        val transportError = lampClient.lastTransportError
+        val apiFailure = listOf(
             ServiceFailurePolicy.classify(staticStatus, lampClient.lastMessage),
             ServiceFailurePolicy.classify(dynamicStatus, lampClient.lastMessage),
         ).maxByOrNull { failurePriority(it) } ?: ServiceFailureKind.NONE
+        val failure = if (apiFailure != ServiceFailureKind.NONE) {
+            apiFailure
+        } else if (transportError != null || (result == null && staticStatus == null && dynamicStatus == null)) {
+            ServiceFailureKind.TRANSIENT
+        } else {
+            ServiceFailureKind.NONE
+        }
         synchronized(lock) {
+            if (!running || session != sessionGeneration) return
             lampLight = result?.let {
                 TrafficLightInfo(
                     distanceM = it.distanceM,
@@ -203,45 +219,45 @@ class BaiduHorizonProvider(
                 )
             }
             rebuildLocked()
-        }
-        when {
-            failure == ServiceFailureKind.AUTH || failure == ServiceFailureKind.QUOTA -> {
-                lampPausedUntil = now + when (failure) {
-                    ServiceFailureKind.AUTH -> authPauseMs
-                    else -> ServiceFailurePolicy.QUOTA_PAUSE_MS
+            when {
+                failure == ServiceFailureKind.AUTH || failure == ServiceFailureKind.QUOTA -> {
+                    lampPausedUntil = now + when (failure) {
+                        ServiceFailureKind.AUTH -> authPauseMs
+                        else -> ServiceFailurePolicy.QUOTA_PAUSE_MS
+                    }
+                    if (!lampFailureLogged) {
+                        lampFailureLogged = true
+                        val safe = SecretRedaction.redact(lampClient.lastMessage)
+                        Log.w(TAG, "lamp service $failure static=$staticStatus dynamic=$dynamicStatus msg=$safe")
+                    }
+                    statusSink.update {
+                        it.copy(
+                            lamp = if (failure == ServiceFailureKind.AUTH) {
+                                ServiceHealth.EXPIRED
+                            } else {
+                                ServiceHealth.QUOTA
+                            },
+                        )
+                    }
                 }
-                if (!lampFailureLogged) {
-                    lampFailureLogged = true
-                    val safe = SecretRedaction.redact(lampClient.lastMessage)
-                    Log.w(TAG, "lamp service $failure static=$staticStatus dynamic=$dynamicStatus msg=$safe")
+                result != null -> {
+                    lampFailureLogged = false
+                    statusSink.update { it.copy(lamp = ServiceHealth.ACTIVE) }
                 }
-                statusSink.update {
-                    it.copy(
-                        lamp = if (failure == ServiceFailureKind.AUTH) {
-                            ServiceHealth.EXPIRED
-                        } else {
-                            ServiceHealth.QUOTA
-                        },
-                    )
+                failure == ServiceFailureKind.NONE -> {
+                    // A valid empty discovery response means the service is reachable;
+                    // it just has no lamp for this location.
+                    lampFailureLogged = false
+                    statusSink.update { it.copy(lamp = ServiceHealth.ACTIVE) }
                 }
-            }
-            result != null -> {
-                lampFailureLogged = false
-                statusSink.update { it.copy(lamp = ServiceHealth.ACTIVE) }
-            }
-            failure == ServiceFailureKind.NONE -> {
-                // A valid empty discovery response means the service is reachable;
-                // it just has no lamp for this location.
-                lampFailureLogged = false
-                statusSink.update { it.copy(lamp = ServiceHealth.ACTIVE) }
-            }
-            else -> {
-                if (!lampFailureLogged) {
-                    lampFailureLogged = true
-                    val safe = SecretRedaction.redact(lampClient.lastMessage)
-                    Log.w(TAG, "lamp service $failure static=$staticStatus dynamic=$dynamicStatus msg=$safe")
+                else -> {
+                    if (!lampFailureLogged) {
+                        lampFailureLogged = true
+                        val safe = SecretRedaction.redact(lampClient.lastMessage ?: transportError)
+                        Log.w(TAG, "lamp service $failure static=$staticStatus dynamic=$dynamicStatus msg=$safe")
+                    }
+                    statusSink.update { it.copy(lamp = ServiceHealth.UNAVAILABLE) }
                 }
-                statusSink.update { it.copy(lamp = ServiceHealth.UNAVAILABLE) }
             }
         }
     }
@@ -255,8 +271,9 @@ class BaiduHorizonProvider(
 
     override fun stopCruise() = synchronized(lock) {
         running = false
-        // Invalidate every in-flight callback, including one already queued on OkHttp.
+        // Invalidate every in-flight callback, including one already queued on OkHttp or pollLamp.
         socketGeneration++
+        sessionGeneration++
         connected = false
         authenticated = false
         socket?.close()
@@ -285,9 +302,24 @@ class BaiduHorizonProvider(
         }
     }
 
+    override fun close() {
+        stopCruise()
+        scope.cancel()
+        val client = synchronized(lock) { wsClient.also { wsClient = null } }
+        runCatching { client?.connectionPool?.evictAll() }
+        runCatching { client?.dispatcher?.executorService?.shutdown() }
+    }
+
     override fun disconnect() = stopCruise()
 
     override fun updateLocation(sample: GpsSample) {
+        if (!sample.hasFix && sample.latitude == 0.0 && sample.longitude == 0.0 && sample.timestampMs == 0L) {
+            synchronized(lock) {
+                latest = null
+                resetSnapshotLocked()
+            }
+            return
+        }
         // Keep the last *trustworthy* fix. Sending a coarse point to the horizon service
         // yields a low-probability link, and the UI would render it as fact.
         if (usable(sample)) latest = sample
@@ -300,13 +332,24 @@ class BaiduHorizonProvider(
             System.currentTimeMillis(),
         )
 
+    private fun sharedWsClientLocked(): OkHttpClient = wsClient ?: OkHttpClient.Builder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .build()
+        .also { wsClient = it }
+
     private fun openSocketLocked() {
         if (clock() < authPausedUntil) return
         socket?.close()
         socketGeneration++
         statusSink.update { it.copy(horizon = ServiceHealth.CONNECTING) }
-        socket = BaiduHorizonClient(ak, entityId, SocketListener(socketGeneration), clock = clock)
-            .also { it.open() }
+        socket = BaiduHorizonClient(
+            ak = ak,
+            entityId = entityId,
+            listener = SocketListener(socketGeneration),
+            client = sharedWsClientLocked(),
+            clock = clock,
+        ).also { it.open() }
     }
 
     private inner class SocketListener(private val generation: Int) : BaiduHorizonClient.Listener {
@@ -351,11 +394,14 @@ class BaiduHorizonProvider(
         code: Int? = null,
         reason: String? = null,
     ) {
+        // Bump generation immediately so a subsequent close frame from this same socket
+        // cannot overwrite EXPIRED/QUOTA with UNAVAILABLE.
+        socketGeneration++
         authenticated = false
         socket = null
         status.value = ConnectionStatus.OFFLINE
         position = null
-        road.value = RoadData()
+        rebuildLocked()
         val kind = error?.let { ServiceFailurePolicy.classify(it) }
             ?: ServiceFailurePolicy.classify(null, reason).let {
                 if (it == ServiceFailureKind.NONE) ServiceFailureKind.TRANSIENT else it
@@ -472,7 +518,7 @@ class BaiduHorizonProvider(
         if (!running || !authenticated) return@synchronized
         val sample = latest ?: return@synchronized
         val now = clock()
-        if (!sample.hasFix || sample.timestampMs <= 0 || now - sample.timestampMs > 60_000) return@synchronized
+        if (!usable(sample)) return@synchronized
         // Keep 1 Hz while driving; slow down to 1/3 Hz while parked to protect service quota.
         val minInterval = if (sample.speedKmh >= 3.0) 900L else 3_000L
         if (now - lastLocSentAt < minInterval) return@synchronized
@@ -484,7 +530,7 @@ class BaiduHorizonProvider(
         val pos = position ?: return@synchronized
         if (clock() - positionAt <= 5_000) return@synchronized
         position = null
-        road.value = RoadData(timestampMs = clock(), isValid = false)
+        rebuildLocked()
         status.value = ConnectionStatus.CONNECTING
     }
 
@@ -505,7 +551,12 @@ class BaiduHorizonProvider(
     private fun rebuildLocked() {
         val pos = position
         if (pos == null) {
-            road.value = RoadData(timestampMs = clock(), isValid = false)
+            val standaloneLamp = lampLight
+            road.value = if (standaloneLamp != null) {
+                RoadData(trafficLight = standaloneLamp, timestampMs = clock(), isValid = true)
+            } else {
+                RoadData(timestampMs = clock(), isValid = false)
+            }
             return
         }
         val currentLink = links[pos.linkId] ?: links.values.firstOrNull {
@@ -622,13 +673,16 @@ class BaiduHorizonProvider(
     private fun currentLanesLocked(position: HorizonPosition): List<Lane> {
         if (laneArrows.isEmpty()) return emptyList()
         val samePath = laneArrows.filter { it.pathId == position.pathId }
-        // Fall back to all arrows when path ids disagree, so present lane data is
-        // not silently dropped by a path-id mismatch.
-        val pool = samePath.ifEmpty { laneArrows }
-        val ahead = pool.filter { it.offset >= position.offset - 5.0 }
-        val arrow = ahead.minByOrNull { it.offset - position.offset }
-            ?: pool.minByOrNull { abs(it.offset - position.offset) }
-            ?: return emptyList()
+        val arrow = if (samePath.isNotEmpty()) {
+            samePath
+                .filter { (it.offset - position.offset) in -5.0..LANE_ALERT_RANGE_M }
+                .minByOrNull { it.offset - position.offset }
+        } else {
+            // Incompatible offset origins across pathIds: use distanceToPos instead of offset subtraction.
+            laneArrows
+                .filter { it.distanceToPos in -5.0..LANE_ALERT_RANGE_M }
+                .minByOrNull { it.distanceToPos }
+        } ?: return emptyList()
         return HorizonProtocol.laneList(arrow)
     }
 
@@ -641,6 +695,7 @@ class BaiduHorizonProvider(
         const val TAG = "VeloraHorizon"
         const val LIGHT_ALERT_RANGE_M = 300.0
         const val LIGHT_SAME_INTERSECTION_M = 8.0
+        const val LANE_ALERT_RANGE_M = 500.0
     }
 }
 
