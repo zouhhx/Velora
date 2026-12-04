@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.ui.screen
 
 import android.app.Activity
+import android.content.Intent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -14,8 +15,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +65,6 @@ import com.zouhu.speedlimit.ui.component.LimitSign
 import com.zouhu.speedlimit.ui.component.SpeedGauge
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
-import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.data.tts.TtsPlayer
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.model.NavPoint
@@ -83,13 +81,10 @@ import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
 private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-// Matches Android Activity open/close slide pacing (e.g. AccelActivity & diag pages).
-internal const val PageSlideDurationMs = 450
-internal val PageSlideEase = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @Composable
 fun CruiseScreen(viewModel: CruiseViewModel) {
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
     var wasMapExpanded by remember { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
@@ -133,9 +128,8 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         )
     }
 
-    BackHandler(enabled = showSettings || mapExpanded || navActive) {
+    BackHandler(enabled = mapExpanded || navActive) {
         when {
-            showSettings -> showSettings = false
             navActive -> navSource.stop()
             else -> mapExpanded = false
         }
@@ -228,7 +222,11 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 viewModel = viewModel,
                 live = mapExpanded,
                 onClose = { mapExpanded = false },
-                onOpenSettings = { showSettings = true },
+                onOpenSettings = {
+                    runCatching {
+                        context.startActivity(Intent(context, SettingsActivity::class.java))
+                    }
+                },
                 onRecenter = {
                     recenterResetZoom = true
                     recenterKey += 1
@@ -238,28 +236,6 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 navActive = navActive,
                 cruise = cruise,
             )
-        }
-
-        AnimatedVisibility(
-            visible = showSettings,
-            modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(PageSlideDurationMs, easing = PageSlideEase)),
-            exit = fadeOut(tween(PageSlideDurationMs, easing = PageSlideEase)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.28f)),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = showSettings,
-            modifier = Modifier.fillMaxSize(),
-            enter = slideInHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
-            exit = slideOutHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
-        ) {
-            SettingsHost(viewModel = viewModel, onClose = { showSettings = false })
         }
     }
 }
@@ -469,50 +445,6 @@ private fun MapLayerHost(
         recenterKey = recenterKey,
         recenterZoomReset = recenterZoomReset,
         modifier = modifier.fillMaxSize(),
-    )
-}
-
-@Composable
-private fun SettingsHost(viewModel: CruiseViewModel, onClose: () -> Unit) {
-    val settingsFlow = remember(viewModel) {
-        viewModel.state
-            .map {
-                SettingsUi(
-                    thresholdPct = it.thresholdPct,
-                    soundEnabled = it.soundEnabled,
-                    keepScreenOn = it.keepScreenOn,
-                    ttsEnabled = it.ttsEnabled,
-                    dayNightMode = it.dayNightMode,
-                    serverAkMasked = SecretRedaction.mask(it.directAk),
-                    serverAkConfigured = it.directAk.isNotBlank(),
-                    serverSkMasked = SecretRedaction.mask(it.serverSk),
-                    serverSkConfigured = it.serverSk.isNotBlank(),
-                    mimoMasked = SecretRedaction.mask(it.mimoKey),
-                    mimoConfigured = it.mimoKey.isNotBlank(),
-                    mapAkMasked = SecretRedaction.mask(it.mapAk),
-                    mapAkConfigured = it.mapAk.isNotBlank(),
-                    serviceStatus = it.serviceStatus,
-                )
-            }
-            .distinctUntilChanged()
-    }
-    val state by settingsFlow.collectAsStateWithLifecycle(initialValue = SettingsUi())
-    SettingsScreen(
-        state = state,
-        onThreshold = viewModel::setThreshold,
-        onSound = viewModel::setSoundEnabled,
-        onTts = viewModel::setTtsEnabled,
-        onKeepScreenOn = viewModel::setKeepScreenOn,
-        onDayNight = viewModel::setDayNightMode,
-        onSaveServerAk = viewModel::setDirectAk,
-        onSaveServerSk = viewModel::setServerSk,
-        onSaveMimoKey = viewModel::setMimoKey,
-        onSaveMapAk = viewModel::setMapAk,
-        onResetServerAk = viewModel::resetDirectAk,
-        onResetServerSk = viewModel::resetServerSk,
-        onResetMimoKey = viewModel::resetMimoKey,
-        onResetMapAk = viewModel::resetMapAk,
-        onClose = onClose,
     )
 }
 

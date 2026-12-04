@@ -6,14 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,8 +38,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,8 +49,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -72,6 +62,8 @@ import com.zouhu.speedlimit.data.service.label
 import com.zouhu.speedlimit.data.settings.AppSigningInfo
 import com.zouhu.speedlimit.feature.accel.ui.AccelActivity
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val GITHUB_URL = "https://github.com/zouhhx/Velora"
 private const val GITHUB_LABEL = "github.com/zouhhx/Velora"
@@ -101,230 +93,177 @@ fun SettingsScreen(
     onTts: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onDayNight: (String) -> Unit,
-    onSaveServerAk: (String) -> Unit,
-    onSaveServerSk: (String) -> Unit,
-    onSaveMimoKey: (String) -> Unit,
-    onSaveMapAk: (String) -> Unit,
-    onResetServerAk: () -> Unit,
-    onResetServerSk: () -> Unit,
-    onResetMimoKey: () -> Unit,
-    onResetMapAk: () -> Unit,
+    onOpenDataServices: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
     val context = LocalContext.current
-    var showDataServices by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
-    val bgParallax by animateFloatAsState(
-        targetValue = if (showDataServices) -0.14f else 0f,
-        animationSpec = tween(PageSlideDurationMs, easing = PageSlideEase),
-        label = "settings_bg_parallax",
-    )
 
-    BackHandler(enabled = showDataServices) { showDataServices = false }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        SettingsTopBar(title = "设置", onBack = onClose)
 
-    Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationX = size.width * bgParallax }
-                .background(colors.bg)
-                // Intercept hit-testing (like Material3 Surface) so touches on empty space
-                // never fall through to MapChrome/TextureMapView underneath, without
-                // consuming PointerEventPass.Final and cancelling child clicks/scrolls.
-                .pointerInput(Unit) {}
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding(),
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            SettingsTopBar(title = "设置", onBack = onClose)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                SettingsSection(title = "提醒") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            "超速阈值",
-                            color = colors.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(0, 5, 10, 15, 20).forEach { value ->
-                                Segment(
-                                    text = "+$value%",
-                                    selected = state.thresholdPct == value,
-                                    modifier = Modifier.weight(1f),
-                                ) { onThreshold(value) }
-                            }
-                        }
-                    }
-                    SettingsDivider()
-                    ToggleRow("超速提示音", state.soundEnabled, onSound)
-                    SettingsDivider()
-                    ToggleRow("导航语音播报", state.ttsEnabled, onTts)
-                }
-
-                SettingsSection(title = "显示") {
-                    ToggleRow("保持屏幕常亮", state.keepScreenOn, onKeepScreenOn)
-                    SettingsDivider()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            "导航地图日夜",
-                            color = colors.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
-                                "day" to "白天",
-                                "night" to "夜间",
-                                "system" to "跟随系统",
-                            ).forEach { (value, label) ->
-                                Segment(
-                                    text = label,
-                                    selected = state.dayNightMode == value,
-                                    modifier = Modifier.weight(1f),
-                                ) { onDayNight(value) }
-                            }
+            SettingsSection(title = "提醒") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "超速阈值",
+                        color = colors.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 5, 10, 15, 20).forEach { value ->
+                            Segment(
+                                text = "+$value%",
+                                selected = state.thresholdPct == value,
+                                modifier = Modifier.weight(1f),
+                            ) { onThreshold(value) }
                         }
                     }
                 }
+                SettingsDivider()
+                ToggleRow("超速提示音", state.soundEnabled, onSound)
+                SettingsDivider()
+                ToggleRow("导航语音播报", state.ttsEnabled, onTts)
+            }
 
-                SettingsSection(title = "工具与服务") {
+            SettingsSection(title = "显示") {
+                ToggleRow("保持屏幕常亮", state.keepScreenOn, onKeepScreenOn)
+                SettingsDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "导航地图日夜",
+                        color = colors.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "day" to "白天",
+                            "night" to "夜间",
+                            "system" to "跟随系统",
+                        ).forEach { (value, label) ->
+                            Segment(
+                                text = label,
+                                selected = state.dayNightMode == value,
+                                modifier = Modifier.weight(1f),
+                            ) { onDayNight(value) }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection(title = "工具与服务") {
+                NavigationRow(
+                    title = "零百加速",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(context, AccelActivity::class.java))
+                        }
+                    },
+                )
+                SettingsDivider()
+                NavigationRow(
+                    title = "数据服务与密钥",
+                    statusColor = serviceSummaryColor(state),
+                    onClick = onOpenDataServices,
+                )
+            }
+
+            if (BuildConfig.DEBUG) {
+                SettingsSection(title = "诊断") {
                     NavigationRow(
-                        title = "零百加速",
+                        title = "超视距路测诊断",
                         onClick = {
                             runCatching {
-                                context.startActivity(Intent(context, AccelActivity::class.java))
+                                context.startActivity(
+                                    Intent().setClassName(
+                                        context.packageName,
+                                        "com.zouhu.speedlimit.diag.HorizonDiagActivity",
+                                    ),
+                                )
                             }
                         },
                     )
                     SettingsDivider()
                     NavigationRow(
-                        title = "数据服务与密钥",
-                        statusColor = serviceSummaryColor(state),
-                        onClick = { showDataServices = true },
-                    )
-                }
-
-                if (BuildConfig.DEBUG) {
-                    SettingsSection(title = "诊断") {
-                        NavigationRow(
-                            title = "超视距路测诊断",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent().setClassName(
-                                            context.packageName,
-                                            "com.zouhu.speedlimit.diag.HorizonDiagActivity",
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                        SettingsDivider()
-                        NavigationRow(
-                            title = "导航诊断与日志",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent().setClassName(
-                                            context.packageName,
-                                            "com.zouhu.speedlimit.diag.NavDiagActivity",
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-
-                SettingsSection(title = "关于") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Velora",
-                            color = colors.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            "v${BuildConfig.VERSION_NAME}",
-                            color = colors.muted,
-                            fontSize = 13.sp,
-                        )
-                    }
-                    SettingsDivider()
-                    NavigationRow(
-                        title = "GitHub",
-                        trailingText = GITHUB_LABEL,
-                        trailingColor = colors.mint,
+                        title = "导航诊断与日志",
                         onClick = {
-                            val opened = runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
-                            }.isSuccess
-                            if (!opened) {
-                                Toast.makeText(context, "未找到浏览器", Toast.LENGTH_SHORT).show()
+                            runCatching {
+                                context.startActivity(
+                                    Intent().setClassName(
+                                        context.packageName,
+                                        "com.zouhu.speedlimit.diag.NavDiagActivity",
+                                    ),
+                                )
                             }
                         },
                     )
                 }
-
-                Spacer(Modifier.height(20.dp))
             }
-        }
 
-        AnimatedVisibility(
-            visible = showDataServices,
-            modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(PageSlideDurationMs, easing = PageSlideEase)),
-            exit = fadeOut(tween(PageSlideDurationMs, easing = PageSlideEase)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.24f)),
-            )
-        }
+            SettingsSection(title = "关于") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Velora",
+                        color = colors.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "v${BuildConfig.VERSION_NAME}",
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                    )
+                }
+                SettingsDivider()
+                NavigationRow(
+                    title = "GitHub",
+                    trailingText = GITHUB_LABEL,
+                    trailingColor = colors.mint,
+                    onClick = {
+                        val opened = runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
+                        }.isSuccess
+                        if (!opened) {
+                            Toast.makeText(context, "未找到浏览器", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
 
-        AnimatedVisibility(
-            visible = showDataServices,
-            modifier = Modifier.fillMaxSize(),
-            enter = slideInHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
-            exit = slideOutHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
-        ) {
-            DataServicesPage(
-                state = state,
-                onSaveServerAk = onSaveServerAk,
-                onSaveMimoKey = onSaveMimoKey,
-                onSaveMapAk = onSaveMapAk,
-                onResetServerAk = onResetServerAk,
-                onResetMimoKey = onResetMimoKey,
-                onResetMapAk = onResetMapAk,
-                onBack = { showDataServices = false },
-            )
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -352,7 +291,7 @@ private enum class SecretField(
 }
 
 @Composable
-private fun DataServicesPage(
+internal fun DataServicesPage(
     state: SettingsUi,
     onSaveServerAk: (String) -> Unit,
     onSaveMimoKey: (String) -> Unit,
@@ -377,7 +316,6 @@ private fun DataServicesPage(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bg)
-            .pointerInput(Unit) {}
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -638,7 +576,9 @@ private fun RowChevron(color: Color) {
 @Composable
 private fun SecurityCodeRow(context: Context) {
     val colors = LocalSlmColors.current
-    val sha1 = remember(context) { AppSigningInfo.sha1(context) }
+    val sha1 by produceState(initialValue = "—", key1 = context) {
+        value = withContext(Dispatchers.IO) { AppSigningInfo.sha1(context) }
+    }
     val packageName = context.packageName
     val copyText = "SHA-1: $sha1; package: $packageName"
     Row(

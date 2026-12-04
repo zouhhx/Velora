@@ -45,6 +45,18 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:theme="@style/Theme.SpeedLimitMeter" />
 
+        <activity
+            android:name=".ui.screen.SettingsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:theme="@style/Theme.SpeedLimitMeter.Page" />
+
+        <activity
+            android:name=".ui.screen.DataServicesActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:theme="@style/Theme.SpeedLimitMeter.Page" />
+
         <service
             android:name=".service.CruiseService"
             android:exported="false"

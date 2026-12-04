@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import java.io.File
 
 // Remove the old vendor credential before exposing any settings to consumers.
@@ -89,6 +90,10 @@ class SettingsRepository(context: Context) {
         val DAY_NIGHT = stringPreferencesKey("map_day_night")
     }
 
+    @Volatile
+    var latest: AppSettings = AppSettings()
+        private set
+
     val settings: Flow<AppSettings> = combine(ds.data, auth.data, secrets.state) { p, credentials, secret ->
         val legacyAk = credentials[Keys.LEGACY_DIRECT_AK]
         AppSettings(
@@ -110,7 +115,7 @@ class SettingsRepository(context: Context) {
             debugLog = p[Keys.LOG] ?: false,
             dayNightMode = p[Keys.DAY_NIGHT]?.takeIf { it in DAY_NIGHT_MODES } ?: "day",
         )
-    }
+    }.onEach { latest = it }
 
     suspend fun setThreshold(v: Int) { ds.edit { it[Keys.THRESHOLD] = v } }
     suspend fun setKeepScreenOn(v: Boolean) { ds.edit { it[Keys.KEEP_ON] = v } }
