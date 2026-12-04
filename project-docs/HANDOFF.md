@@ -76,7 +76,7 @@
 3. **设置页与原生转场实测（优先级 P0）**：
    - 地图 ↔ 设置 ↔ 数据服务 / 零百加速转场流畅不掉帧、速度手感一致（**2026-12-04 已回退到平台默认转场**，此前自绘版本出现半透明叠影）；返回设置页保持滚动位置；点击「关于 → GitHub」正常跳转 `https://github.com/zouhhx/Velora`。
    - 设置 →「关于」→ **连点版本号 7 次** → 应提示"开发者选项已开启"并出现「开发者选项」区块（含超视距路测诊断 / 导航诊断与日志）；中途停顿 >3 秒应重新计数。两个诊断 Activity 本身未做 UI 适配，风格差异是刻意的。
-   - 从地图页点齿轮进设置页的**启动延迟**已通过 `rememberReducedMotion()` 进程级缓存 + `requestHighRefreshRate()` 延后消除；如仍有残留，属平台成本（Activity 创建 + 暂停百度 `TextureMapView` 的 OpenGL surface），可用 `adb shell am start -W` 测基准。
+   - 从地图页点齿轮进设置页的**启动延迟**已通过两轮优化消除（首轮：`rememberReducedMotion()` 进程级缓存 + `requestHighRefreshRate()` 延后；二轮：`TextureMapView` `onPause/onResume` 从 `ON_PAUSE/ON_RESUME` 移至 `ON_STOP/ON_START` 避开 `GLThreadShareLock.LOCK.wait()` 主线程阻塞 + `SlmSegmented` 移除 `BoxWithConstraints` 子组合 + `slmPressable` 单动画合并 + `SettingsActivity`/`DataServicesActivity` 切换 `ComponentActivity`），**跟手度与地图生命周期已真机复测通过**。
 4. **全量 Bug 修复真机复测（优先级 P1）**：
    - 退出导航后底图 POI 与单指拖动是否恢复（复核 `MAP-01`）；
    - 导航中单指拖动不再瞬间跳中且松手后自动回正、退出总览恢复正常、无备选气泡；

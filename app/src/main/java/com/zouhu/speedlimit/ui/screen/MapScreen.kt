@@ -642,8 +642,12 @@ private fun LiveBaiduMap(
         val observer = LifecycleEventObserver { _, event ->
             val view = mapHolder[0] ?: return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                // Pause/resume TextureMapView on ON_STOP/ON_START rather than ON_PAUSE/ON_RESUME:
+                // Baidu's GLTextureView.onPause() blocks the main thread on GLThreadShareLock.LOCK.wait()
+                // until the GL thread finishes its frame, which used to stall startActivity(SettingsActivity)
+                // before the new Activity could even launch.
+                Lifecycle.Event.ON_START -> view.onResume()
+                Lifecycle.Event.ON_STOP -> view.onPause()
                 else -> Unit
             }
         }
@@ -1454,7 +1458,7 @@ private fun LiveBaiduMap(
                     })
                 }
                 mapHolder[0] = this
-                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onResume()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) onResume()
             }
             guard
         },

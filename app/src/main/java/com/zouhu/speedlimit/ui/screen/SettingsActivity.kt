@@ -4,12 +4,12 @@ import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * hardware-composited Activity transition as AccelActivity and diagnostic screens,
  * without compositing over a live OpenGL TextureMapView.
  */
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -70,7 +70,7 @@ class SettingsActivity : AppCompatActivity() {
  * Dedicated Activity for Data Services & Keys so push/pop transitions and back-stack
  * scroll preservation match every other Settings subpage natively.
  */
-class DataServicesActivity : AppCompatActivity() {
+class DataServicesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -98,12 +98,12 @@ class DataServicesActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun AppCompatActivity.ThemedPageContent(
+private fun ComponentActivity.ThemedPageContent(
     appearanceMode: String,
     content: @Composable () -> Unit,
 ) {
     val dark = ThemePolicy.isAppDark(appearanceMode, isSystemInDarkTheme())
-    SideEffect {
+    LaunchedEffect(dark) {
         window.setBackgroundDrawable(ColorDrawable(if (dark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()))
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !dark
@@ -145,7 +145,7 @@ private fun AppSettings.toSettingsUi(serviceStatus: ServiceStatus): SettingsUi =
     serviceStatus = serviceStatus,
 )
 
-private fun AppCompatActivity.observeKeepScreenOn(repo: SettingsRepository) {
+private fun ComponentActivity.observeKeepScreenOn(repo: SettingsRepository) {
     lifecycleScope.launch {
         repo.settings.collect { s ->
             if (s.keepScreenOn) {
@@ -158,7 +158,7 @@ private fun AppCompatActivity.observeKeepScreenOn(repo: SettingsRepository) {
 }
 
 @Suppress("DEPRECATION")
-private fun AppCompatActivity.requestHighRefreshRate() {
+private fun ComponentActivity.requestHighRefreshRate() {
     // Deferred past the first frame: `defaultDisplay` + `supportedModes` + the attributes
     // write are three synchronous binder calls, and running them before the first
     // composition pushed them in front of the page transition.

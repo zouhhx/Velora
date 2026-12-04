@@ -99,6 +99,7 @@ private const val DEV_TAP_THRESHOLD = 7
 private const val DEV_TAP_WINDOW_MS = 3_000L
 
 private val THRESHOLD_OPTIONS = listOf(0, 5, 10, 15, 20)
+private val THRESHOLD_LABELS = THRESHOLD_OPTIONS.map { "+$it%" }
 private val APPEARANCE_MODES = listOf(
     ThemePolicy.MODE_SYSTEM,
     ThemePolicy.MODE_LIGHT,
@@ -114,6 +115,7 @@ private val BAIDU_MODES = listOf(
     VoiceConfig.BAIDU_MODE_MUTE,
 )
 private val BAIDU_MODE_LABELS = listOf("详细", "简洁", "仅警示", "静音")
+private val MIMO_VOICE_LABELS = VoiceConfig.MIMO_VOICE_OPTIONS.map { it.label }
 
 data class SettingsUi(
     val thresholdPct: Int = 10,
@@ -197,7 +199,7 @@ fun SettingsScreen(
                 SettingsSection(title = "提醒") {
                     SegmentRow(
                         title = "超速阈值",
-                        options = THRESHOLD_OPTIONS.map { "+$it%" },
+                        options = THRESHOLD_LABELS,
                         selectedIndex = THRESHOLD_OPTIONS.indexOf(state.thresholdPct),
                         onSelect = { onThreshold(THRESHOLD_OPTIONS[it]) },
                     )
@@ -380,7 +382,7 @@ private fun VoiceConfigGroup(
             SettingsDivider()
             SegmentRow(
                 title = "播报音色",
-                options = VoiceConfig.MIMO_VOICE_OPTIONS.map { it.label },
+                options = MIMO_VOICE_LABELS,
                 selectedIndex = VoiceConfig.MIMO_VOICE_OPTIONS
                     .indexOfFirst { it.id == state.mimoVoice }
                     .coerceAtLeast(0),

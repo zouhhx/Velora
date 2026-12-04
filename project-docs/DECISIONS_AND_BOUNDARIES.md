@@ -340,6 +340,10 @@
 - 设置页与「数据服务与密钥」不再以 Compose `AnimatedVisibility` 浮层叠在 `CruiseScreen` 之上（此前会在首帧冷组合时叠加底层 `TextureMapView` 的 `Offscreen` + `DstOut` 逐帧合成导致转场掉帧，且与原生 Activity 弹簧曲线不一致）。
 - 现已拆分为 `SettingsActivity` 与 `DataServicesActivity`（`Theme.SpeedLimitMeter.Page`），与 `AccelActivity` 及两个诊断页共享完全一致的系统硬件合成转场，返回栈自动保留滚动位置。
 - `SettingsRepository.latest` 内存缓存消除新 Activity 首帧开关闪烁；`AppSigningInfo.sha1` 内存缓存并在 `Dispatchers.IO` 异步加载，避免首帧主线程 `PackageManager` IPC 阻塞。
+- **2026-12-04 二轮跟手度优化（已真机验证）**：
+  - `SettingsActivity` 与 `DataServicesActivity` 均为纯 Compose 页面，基类改为轻量 `ComponentActivity`（`Theme.SpeedLimitMeter.Page` 改继承 `android:Theme.Material(.Light).NoActionBar`），消除 `AppCompatDelegate` 初始化开销；
+  - 字节码证实百度 `GLTextureView.onPause()` 在主线程持 `GLThreadShareLock.LOCK.wait()` 阻塞等待 GL 线程结束帧渲染，`LiveBaiduMap` 将 `view.onPause()`/`view.onResume()` 从 `ON_PAUSE`/`ON_RESUME` 调整到 `ON_STOP`/`ON_START`（初始创建同步对齐 `Lifecycle.State.STARTED`），彻底移出 `startActivity(SettingsActivity)` 前置阻塞路径，真机验证跟手度与地图恢复均正常；
+  - `SlmSegmented` 改用普通 `Box` + `graphicsLayer` 平移消除首帧 `BoxWithConstraints` 子组合，`slmPressable` 合并为单 `pressProgress` 动画减半首帧协程。
 - **2026-12-04 更正**：阶段 4 曾尝试用 `res/anim/slm_page_*.xml` + `overrideActivityTransition` 自绘推入/弹出转场，真机复测发现**退化**——enter（0→1）与 exit（1→0）两侧都带 `<alpha>`，转场期间两页同时半透明、背后窗口透出，退出时出现明显叠影；叠加 exit 仅位移到 `-24%` 留有缝隙。**已整体删除**（`SlmPageTransition.kt` + 4 个 anim XML + 全部调用点），恢复平台默认转场。**教训**：本项目的 Activity 转场不要自绘——平台默认（两页均不透明、整体滑动）已足够好，且与未改动的诊断页天然一致；自绘收益为零、风险为负。
 
 ### 12.4b 诊断入口隐藏化与 `NavTrace` 文件写入门控（2026-12-04）

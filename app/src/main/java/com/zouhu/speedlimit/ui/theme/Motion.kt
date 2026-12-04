@@ -211,23 +211,21 @@ fun Modifier.slmPressable(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val animSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.PressSpring)
-    val scaleState = animateFloatAsState(
-        targetValue = if (pressed && enabled && !reducedMotion) pressedScale else 1f,
+    val pressProgress = animateFloatAsState(
+        targetValue = if (pressed && enabled) 1f else 0f,
         animationSpec = animSpec,
-        label = "slmPressScale",
-    )
-    val alphaState = animateFloatAsState(
-        targetValue = if (pressed && enabled) pressedAlpha else 1f,
-        animationSpec = animSpec,
-        label = "slmPressAlpha",
+        label = "slmPress",
     )
     val view = LocalView.current
     return this
         .graphicsLayer {
-            val s = scaleState.value
-            scaleX = s
-            scaleY = s
-            alpha = alphaState.value
+            val p = pressProgress.value
+            if (!reducedMotion) {
+                val s = 1f + (pressedScale - 1f) * p
+                scaleX = s
+                scaleY = s
+            }
+            alpha = 1f + (pressedAlpha - 1f) * p
         }
         .clickable(
             interactionSource = interactionSource,

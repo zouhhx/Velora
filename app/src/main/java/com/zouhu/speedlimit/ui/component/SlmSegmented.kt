@@ -1,14 +1,12 @@
 package com.zouhu.speedlimit.ui.component
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
@@ -19,12 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.SlmMotion
@@ -43,8 +43,9 @@ private val ThumbInset = 3.dp
  *
  * Concentric radii follow the global decision `outer 20dp -> pad 10dp -> track 10dp ->
  * pad 3dp -> thumb 7dp` ([SlmRadius.concentric] applied twice). Selection is carried by a
- * spring-driven thumb instead of a coloured border, so switching options glides and stays
- * interruptible. Every option exposes real `Role.Tab` + `selected` semantics rather than
+ * spring-driven thumb translated purely on the graphics layer (`size.width` of the
+ * `1f / count` thumb equals one slot width, avoiding `BoxWithConstraints` subcomposition
+ * on first frame). Every option exposes real `Role.Tab` + `selected` semantics rather than
  * relying on colour alone.
  */
 @Composable
@@ -58,10 +59,16 @@ fun SlmSegmented(
     if (options.isEmpty()) return
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val count = options.size
     val safeIndex = selectedIndex.coerceIn(0, count - 1)
+    val thumbIndexState = animateFloatAsState(
+        targetValue = safeIndex.toFloat(),
+        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring),
+        label = "slmSegmentedThumb",
+    )
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(SlmShapes.sm)
@@ -70,14 +77,6 @@ fun SlmSegmented(
             // -> pad 3dp -> thumb 7dp.
             .padding(ThumbInset),
     ) {
-        // Derived from the measured inner width so the thumb lines up with the weighted
-        // labels without reading layout coordinates during composition.
-        val slotWidth = maxWidth / count
-        val thumbOffset by animateDpAsState(
-            targetValue = slotWidth * safeIndex,
-            animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring()),
-            label = "slmSegmentedThumb",
-        )
         // matchParentSize lets the thumb inherit the Row's resolved height without
         // contributing to it, so the track stays exactly as tall as its labels.
         Box(modifier = Modifier.matchParentSize()) {
@@ -85,7 +84,10 @@ fun SlmSegmented(
                 modifier = Modifier
                     .fillMaxWidth(1f / count)
                     .fillMaxHeight()
-                    .offset { IntOffset(thumbOffset.roundToPx(), 0) }
+                    .graphicsLayer {
+                        val dir = if (isRtl) -1f else 1f
+                        translationX = dir * thumbIndexState.value * size.width
+                    }
                     .shadow(1.dp, SlmShapes.xs, ambientColor = ThumbShadow, spotColor = ThumbShadow)
                     .clip(SlmShapes.xs)
                     .background(colors.surface),
