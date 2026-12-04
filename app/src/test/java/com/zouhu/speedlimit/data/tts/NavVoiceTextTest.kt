@@ -42,6 +42,26 @@ class NavVoiceTextTest {
     }
 
     @Test
+    fun `starting above 500m announces rounded true distance and dedupes within band`() {
+        val at620 = navVoiceCue(NavUiState().copy(turn = NavTurn(620, "鸿雁路", NavManeuver.RIGHT)))
+        val at680 = navVoiceCue(NavUiState().copy(turn = NavTurn(680, "鸿雁路", NavManeuver.RIGHT)))
+        val at840 = navVoiceCue(NavUiState().copy(turn = NavTurn(840, "鸿雁路", NavManeuver.RIGHT)))
+        val at520 = navVoiceCue(NavUiState().copy(turn = NavTurn(520, "鸿雁路", NavManeuver.RIGHT)))
+        val at495 = navVoiceCue(NavUiState().copy(turn = NavTurn(495, "鸿雁路", NavManeuver.RIGHT)))
+
+        assertEquals("前方600米右转进入鸿雁路", at620?.text)
+        assertEquals("前方700米右转进入鸿雁路", at680?.text)
+        assertEquals("前方800米右转进入鸿雁路", at840?.text)
+        // All distances in 550..1000 m share the 1000-node dedupe key so continuous driving
+        // does not repeat until the 500 m node.
+        assertEquals(at680?.key, at620?.key)
+        assertEquals(at840?.key, at620?.key)
+        // 501..549 m folds into the 500 m node so 520 m -> 495 m never double-announces.
+        assertEquals("前方500米右转进入鸿雁路", at520?.text)
+        assertEquals(at495?.key, at520?.key)
+    }
+
+    @Test
     fun `distance changes inside one node do not produce a new cue`() {
         val a = NavUiState().copy(turn = NavTurn(480, "仙林大道", NavManeuver.RIGHT))
         val b = NavUiState().copy(turn = NavTurn(430, "仙林大道", NavManeuver.RIGHT))

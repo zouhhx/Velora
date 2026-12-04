@@ -17,7 +17,10 @@ import com.baidu.navisdk.adapter.BNaviCommonParams
 import com.baidu.navisdk.adapter.IBaiduNaviManager
 import com.baidu.navisdk.adapter.IBNRouteGuideManager
 import com.baidu.navisdk.adapter.IBNRoutePlanManager
+import com.baidu.navisdk.adapter.IBNTTSManager
 import com.baidu.navisdk.adapter.IBNaviListener
+import com.baidu.navisdk.comapi.tts.IBNTTSPlayerListener
+import com.baidu.navisdk.comapi.tts.TTSPlayerControl
 import com.baidu.navisdk.adapter.struct.BNCameraInfo
 import com.baidu.navisdk.adapter.struct.BNGuideConfig
 import com.baidu.navisdk.adapter.struct.BNTrafficLight
@@ -35,7 +38,10 @@ import com.zouhu.speedlimit.domain.model.NavTrafficLight
 import com.zouhu.speedlimit.domain.model.NavTurn
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.domain.model.TrafficLightState
+import com.zouhu.speedlimit.data.audio.BeepPlayer
+import com.zouhu.speedlimit.data.tts.NativeTtsDispatcher
 import com.zouhu.speedlimit.data.tts.NavSpeaker
+import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.data.tts.navVoiceCue
 import com.zouhu.speedlimit.data.settings.SecretRedaction
 
@@ -47,7 +53,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -97,6 +103,106 @@ class BaiduNavSource : NavSource {
     private var navDark: Boolean = false
     @Volatile
     private var naviAutoMode: Boolean = true
+    @Volatile
+    private var voiceEnabled: Boolean = true
+    @Volatile
+    private var voiceSource: String = VoiceConfig.SOURCE_COMPACT
+    @Volatile
+    private var baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED
+
+    fun setVoiceSettings(enabled: Boolean, source: String, baiduMode: String) {
+        val normSource = VoiceConfig.normalizeSource(source)
+        val normMode = VoiceConfig.normalizeBaiduMode(baiduMode)
+        val changed = voiceEnabled != enabled || voiceSource != normSource || baiduVoiceMode != normMode
+        voiceEnabled = enabled
+        voiceSource = normSource
+        baiduVoiceMode = normMode
+        if (!changed) return
+        NavTrace.log("TTS", "settings enabled=$enabled source=$normSource baiduMode=$normMode")
+        if (!enabled || normSource != VoiceConfig.SOURCE_BAIDU_NATIVE || normMode == VoiceConfig.BAIDU_MODE_MUTE) {
+            nativeTtsDispatcher?.stopAll()
+        }
+        if (!enabled || normSource != VoiceConfig.SOURCE_COMPACT) {
+            runCatching { speaker?.stop() }
+        }
+        if (naviInited) {
+            ensureNativeTtsRegistered()
+            applyBaiduVoiceMode()
+        }
+    }
+
+    private fun applyBaiduVoiceMode() {
+        val sdkMode = VoiceConfig.effectiveBaiduSdkVoiceMode(
+            ttsEnabled = voiceEnabled,
+            source = voiceSource,
+            baiduMode = baiduVoiceMode,
+        )
+        val ok = runCatching {
+            BaiduNaviManagerFactory.getProfessionalNaviSettingManager().setVoiceMode(sdkMode, 0)
+            true
+        }.onFailure {
+            NavTrace.log("TTS", "setVoiceMode($sdkMode) threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        NavTrace.log("TTS", "applyBaiduVoiceMode sdkMode=$sdkMode ok=$ok")
+    }
+
+    private fun ensureNativeTtsRegistered() {
+        if (nativeTtsRegistered) return
+        val callback = object : IBNTTSManager.IBNOuterTTSPlayerCallback() {
+            override fun playTTSText(
+                speech: String?,
+                id: String?,
+                preempt: Int,
+                extra: String?,
+            ): Int {
+                if (!guideActive ||
+                    !voiceEnabled ||
+                    voiceSource != VoiceConfig.SOURCE_BAIDU_NATIVE ||
+                    baiduVoiceMode == VoiceConfig.BAIDU_MODE_MUTE
+                ) {
+                    return 0
+                }
+                val accepted = nativeTtsDispatcher?.submit(speech, preempt != 0) == true
+                NavTrace.log(
+                    "TTS",
+                    "native cb preempt=$preempt accepted=$accepted len=${speech?.length ?: 0} " +
+                        "preview=${speech?.take(28).orEmpty()}",
+                )
+                return if (accepted) 1 else 0
+            }
+
+            override fun getTTSState(): Int =
+                if (nativeTtsDispatcher?.isPlaying == true) {
+                    IBNTTSPlayerListener.PLAYER_STATE_PLAYING
+                } else {
+                    IBNTTSPlayerListener.PLAYER_STATE_IDLE
+                }
+
+            override fun stopTTS() {
+                nativeTtsDispatcher?.stopAll()
+            }
+
+            override fun pauseTTS() {
+                nativeTtsDispatcher?.stopAll()
+            }
+
+            override fun releaseTTSPlayer() {
+                nativeTtsDispatcher?.stopAll()
+            }
+
+            override fun hasInitialized(): Boolean = true
+        }
+        val ok = runCatching {
+            val ttsMgr = BaiduNaviManagerFactory.getTTSManager()
+            ttsMgr.setRemovePolyphonicPinyin(true)
+            ttsMgr.initTTS(callback)
+            true
+        }.onFailure {
+            NavTrace.log("TTS", "initTTS(outerCallback) threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        nativeTtsRegistered = ok
+        NavTrace.log("TTS", "register outer TTS callback ok=$ok")
+    }
 
     fun setThemeState(appDark: Boolean, navDark: Boolean, naviAutoMode: Boolean) {
         this.appDark = appDark
@@ -157,6 +263,10 @@ class BaiduNavSource : NavSource {
      */
     private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var voiceJob: Job? = null
+    private var nativeTtsDispatcher: NativeTtsDispatcher? = null
+    private val nativeBeepPlayer = BeepPlayer()
+    @Volatile
+    private var nativeTtsRegistered = false
 
     @Volatile
     private var speaker: NavSpeaker? = null
@@ -190,6 +300,8 @@ class BaiduNavSource : NavSource {
     @Volatile
     private var remainLights: Int = 0
     @Volatile
+    private var lastTurnIconName: String? = null
+    @Volatile
     private var lastSpeed = Int.MIN_VALUE
     @Volatile
     private var lastLimit = Int.MIN_VALUE
@@ -209,14 +321,38 @@ class BaiduNavSource : NavSource {
     fun attachVoice(speaker: NavSpeaker, enabled: () -> Boolean) {
         this.speaker = speaker
         voiceJob?.cancel()
+        nativeTtsDispatcher?.close()
+        nativeTtsDispatcher = NativeTtsDispatcher(
+            scope = voiceScope,
+            onSpeakAndWait = { text ->
+                speaker.speakAndWait(
+                    text,
+                    enabled() &&
+                        guideActive &&
+                        voiceSource == VoiceConfig.SOURCE_BAIDU_NATIVE &&
+                        baiduVoiceMode != VoiceConfig.BAIDU_MODE_MUTE,
+                )
+            },
+            onStopCurrent = { runCatching { speaker.stop() } },
+            onBeep = { nativeBeepPlayer.beep() },
+            onPlayStateChanged = { playing ->
+                runCatching { TTSPlayerControl.setTTSPlayStatus(playing) }
+            },
+            onTrace = { msg -> NavTrace.log("TTS", msg) },
+        )
         voiceJob = voiceScope.launch {
             _state.map { navVoiceCue(it) }
-                .distinctUntilChanged()
+                // Dedupe strictly by cue.key so distance ticks inside the 550..1000 m band
+                // (whose rounded text changes from 700 m to 600 m) never interrupt or repeat.
+                .distinctUntilChangedBy { it?.key }
                 .collectLatest { cue ->
                     if (cue == null) return@collectLatest
+                    // Stay completely hands-off while Baidu native TTS owns the speaker so
+                    // compact turn ticks never cut off native speech.
+                    if (voiceSource != VoiceConfig.SOURCE_COMPACT || !enabled()) return@collectLatest
                     // A new instruction supersedes the previous one; do not talk over it.
                     runCatching { speaker.stop() }
-                    runCatching { speaker.speak(cue.text, enabled()) }
+                    runCatching { speaker.speak(cue.text, true) }
                 }
         }
     }
@@ -224,6 +360,9 @@ class BaiduNavSource : NavSource {
     fun detachVoice() {
         voiceJob?.cancel()
         voiceJob = null
+        nativeTtsDispatcher?.close()
+        nativeTtsDispatcher = null
+        nativeBeepPlayer.release()
         runCatching { speaker?.stop() }
         speaker = null
     }
@@ -314,6 +453,8 @@ class BaiduNavSource : NavSource {
                     NavTrace.arm("navi-init-success")
                     naviInited = true
                     runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
+                    ensureNativeTtsRegistered()
+                    applyBaiduVoiceMode()
                     Log.i(TAG, "navi initSuccess")
                     NavTrace.log("INIT", "success")
                     _status.value = "导航就绪"
@@ -669,6 +810,11 @@ class BaiduNavSource : NavSource {
                 NavTrace.log("GUIDE", "setStartByFullView threw ${it.javaClass.simpleName}")
             }
             NavTrace.log("GUIDE", "setStartByFullView(false) ok=${startByFullView.isSuccess}")
+            // Pre-configure auto-scale and overview-zoom lock BEFORE onCreate so the first
+            // guidance frame starts in the target driving scale instead of jumping 300ms later.
+            MapSceneController.pinNaviView()
+            ensureNativeTtsRegistered()
+            applyBaiduVoiceMode()
             applyNaviDisplaySettings(true)
             val view = runCatching {
                 NavTrace.arm("guide-pre-oncreate")
@@ -836,23 +982,30 @@ class BaiduNavSource : NavSource {
                 MapSceneController.applyNaviDayNight(dark = navDark, autoMode = naviAutoMode)
                 // Re-assert display settings (multiRoute=false + clear popup layers) after
                 // the guide is actually running.
+                applyBaiduVoiceMode()
                 applyNaviDisplaySettings(true)
-                // Belt and braces: some builds still enter overview on the first frame or
-                // keep browseStatus=true from a previous exit.
+                // Sync auto-scale/car-lock synchronously right after onStart (not 300ms later)
+                // so we never introduce an app-driven secondary zoom/perspective jump. Only exit
+                // fullView if the SDK's RouteGuideFSM actually opened in Fullview.
                 MapSceneController.setNavBrowseStatus(false)
-                runCatching { manager.fullView(false) }
+                MapSceneController.pinNaviView()
+                val glassState = MapSceneController.currentGuideGlassState()
+                val exitedFullView = if (MapSceneController.isInGuideFullView()) {
+                    runCatching { manager.fullView(false) }.isSuccess
+                } else {
+                    false
+                }
                 update { it.copy(fullView = false) }
-                // Stop the engine from auto-zooming back out (that part worked: a manual
-                // zoom now sticks). Do NOT call setLevel here — the navi level scale is
-                // not the map zoom scale, and asserting it is what pulled the map away
-                // from the good driving zoom right after start.
+                // Delayed cleanup only touches popup overlay layers (never camera/scale).
                 val startSession = guideSession
                 mainHandler.postDelayed({
                     if (startSession != guideSession || !guideActive) return@postDelayed
-                    MapSceneController.pinNaviView()
                     MapSceneController.clearRoutePopupLayers()
                 }, 300L)
-                NavTrace.log("GUIDE", "onStart done, fullView=false")
+                NavTrace.log(
+                    "GUIDE",
+                    "onStart done, glassState=$glassState exitedFullView=$exitedFullView",
+                )
                 if (_selectedRouteIndex.value > 0) {
                     runCatching { manager.selectRoute(_selectedRouteIndex.value) }
                         .onFailure { Log.w(TAG, "guide selectRoute failed: ${it.message}") }
@@ -987,10 +1140,12 @@ class BaiduNavSource : NavSource {
             _selectedRouteIndex.value = 0
             // The next guide may start with the same speed/limit as the previous one;
             // keeping these two values would make onSpeedUpdate drop the first update.
+            lastTurnIconName = null
             lastSpeed = Int.MIN_VALUE
             lastLimit = Int.MIN_VALUE
             _status.value = "导航已结束"
             // Cut any instruction that is still playing; navigation is over.
+            nativeTtsDispatcher?.stopAll()
             mainHandler.post { runCatching { speaker?.stop() } }
         } finally {
             stopping = false
@@ -1048,6 +1203,13 @@ class BaiduNavSource : NavSource {
             if (info == null) return@guardedActive
             val nextManeuver = parseNavManeuver(info.turnIconName)
             val nextRoad = info.roadName ?: currentRoad
+            if (info.turnIconName != lastTurnIconName) {
+                lastTurnIconName = info.turnIconName
+                NavTrace.log(
+                    "TURN",
+                    "icon=${info.turnIconName} -> $nextManeuver dist=${info.distance} road=$nextRoad",
+                )
+            }
             updateForSession(session) {
                 // Lane guidance is only valid for the junction it was sent for. When the
                 // manoeuvre changes (we cleared a junction and the card moved on to the
@@ -1166,9 +1328,12 @@ class BaiduNavSource : NavSource {
                         else -> null
                     }
                     if (sdkNight != null) {
+                        val paletteChanged = navDark != sdkNight
                         _sdkNightMode.value = sdkNight
                         navDark = sdkNight
-                        MapSceneController.applyNaviDayNight(dark = sdkNight, autoMode = true)
+                        if (paletteChanged) {
+                            MapSceneController.applyNaviDayNight(dark = sdkNight, autoMode = true)
+                        }
                     }
                 } else {
                     // Forced dark mode: re-assert locked night palette so the SDK cannot flip to day.
@@ -1221,22 +1386,34 @@ class BaiduNavSource : NavSource {
 }
 
 /**
- * Map `carnavi-9.0.2` turn icon resource names (`nsdk_drawable_rg_ic_turn_*`) to [NavManeuver].
+ * Map `carnavi-9.0.2` turn icon names (`turn_*.png` delivered by `BNaviInfo.turnIconName`,
+ * as well as `nsdk_drawable_rg_ic_turn_*` / `nsdk_drawable_rg_hud_turn_*` / `nsdk_ic_turn_*`)
+ * to [NavManeuver].
  *
- * Matches primary action prefixes before branch suffixes so straight-with-branch icons
- * (`turn_front_2branch_left`) map to STRAIGHT rather than LEFT, and `turn_back*` / `turn_ring*` /
- * `turn_dest*` map to UTURN / ROUNDABOUT / ARRIVE instead of falling through to STRAIGHT.
+ * Bytecode of `com.baidu.navisdk.api.commonresource.data.{a,b,c}` confirms all 96 runtime
+ * `BNaviInfo.turnIconName` values use bare `turn_<name>.png` filenames (e.g. `turn_left.png`,
+ * `turn_right.png`, `turn_left_front.png`, `turn_na_ring.png`). Stripping both the file
+ * extension and the `turn_` prefix is mandatory — otherwise every turn falls through to STRAIGHT.
+ *
+ * Primary action prefixes are matched before branch suffixes so `turn_front_2branch_left.png`
+ * still maps to STRAIGHT rather than LEFT.
  */
 internal fun parseNavManeuver(turnIconName: String?): NavManeuver {
-    val raw = turnIconName.orEmpty().substringAfterLast('/').lowercase()
+    val raw = turnIconName.orEmpty().substringAfterLast('/').trim().lowercase()
     if (raw.isBlank()) return NavManeuver.STRAIGHT
     val body = raw
-        .removePrefix("nsdk_drawable_rg_ic_turn_")
-        .removePrefix("nsdk_ic_turn_")
+        .removeSuffix(".png")
+        .removeSuffix(".webp")
         .removeSuffix("_dark")
+        .removePrefix("nsdk_drawable_rg_ic_turn_")
+        .removePrefix("nsdk_drawable_rg_hud_turn_")
+        .removePrefix("nsdk_ic_turn_")
+        .removePrefix("turn_")
     return when {
         body.startsWith("dest") || body.contains("arrive") -> NavManeuver.ARRIVE
-        body.startsWith("ring") || body.contains("round") -> NavManeuver.ROUNDABOUT
+        body.startsWith("ring") || body.startsWith("na_ring") || body.contains("round") -> NavManeuver.ROUNDABOUT
+        body == "lb_not_back" -> NavManeuver.LEFT
+        body == "rb_not_back" -> NavManeuver.RIGHT
         body.startsWith("back") ||
             body.startsWith("left_back") ||
             body.startsWith("right_back") ||
@@ -1247,15 +1424,23 @@ internal fun parseNavManeuver(turnIconName: String?): NavManeuver {
             body.startsWith("along") ||
             body.startsWith("branch_center") ||
             body.startsWith("start") ||
-            body.startsWith("tollgate") -> NavManeuver.STRAIGHT
+            body.startsWith("tollgate") ||
+            body.startsWith("inferry") ||
+            body.startsWith("outferry") ||
+            body.startsWith("via") -> NavManeuver.STRAIGHT
         body.startsWith("left_front") ||
             body.startsWith("lf_") ||
             body.startsWith("slight_left") ||
-            body.startsWith("left_side") -> NavManeuver.SLIGHT_LEFT
+            body.startsWith("left_side") ||
+            body.startsWith("left_straight") ||
+            body.startsWith("branch_left_straight") -> NavManeuver.SLIGHT_LEFT
         body.startsWith("right_front") ||
+            body.startsWith("near_right_front") ||
             body.startsWith("rf_") ||
             body.startsWith("slight_right") ||
-            body.startsWith("right_side") -> NavManeuver.SLIGHT_RIGHT
+            body.startsWith("right_side") ||
+            body.startsWith("right_straight") ||
+            body.startsWith("branch_right_straight") -> NavManeuver.SLIGHT_RIGHT
         body.startsWith("left") || body.startsWith("branch_left") -> NavManeuver.LEFT
         body.startsWith("right") || body.startsWith("branch_right") -> NavManeuver.RIGHT
         else -> NavManeuver.STRAIGHT

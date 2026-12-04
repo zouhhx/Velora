@@ -6,8 +6,11 @@ import android.os.PowerManager
 import android.util.Base64
 import android.util.Log
 import com.zouhu.speedlimit.BuildConfig
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,14 +30,18 @@ import java.util.concurrent.TimeUnit
 class TtsPlayer(
     private val context: Context,
     private val apiKeyProvider: () -> String = { BuildConfig.MIMO_API_KEY },
+    private val voiceProvider: () -> String = { VoiceConfig.MIMO_VOICE_DEFAULT },
 ) : NavSpeaker {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
         .build()
+    private val playerLock = Any()
     private var player: MediaPlayer? = null
+    @Volatile
     private var lastText: String? = null
+    private var activeCompletion: CancellableContinuation<Boolean>? = null
     private val powerManager =
         context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
@@ -49,6 +56,19 @@ class TtsPlayer(
 
     override suspend fun speak(text: String, enabled: Boolean) {
         if (!enabled || text.isBlank() || text == lastText) return
+        withWakeLock {
+            speakInternal(text, awaitCompletion = false, dedupeLastText = true)
+        }
+    }
+
+    override suspend fun speakAndWait(text: String, enabled: Boolean): Boolean {
+        if (!enabled || text.isBlank()) return false
+        return withWakeLock {
+            speakInternal(text, awaitCompletion = true, dedupeLastText = false)
+        }
+    }
+
+    private suspend fun <T> withWakeLock(block: suspend () -> T): T {
         // Screen-off playback needs the CPU to finish the request and start audio.
         // MediaPlayer's wake mode then covers the playback tail (VA-F03).
         val wakeLock = powerManager
@@ -57,23 +77,27 @@ class TtsPlayer(
                 setReferenceCounted(false)
                 runCatching { acquire(30_000L) }
             }
-        try {
-            speakInternal(text)
+        return try {
+            block()
         } finally {
             runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
         }
     }
 
-    private suspend fun speakInternal(text: String) {
+    private suspend fun speakInternal(
+        text: String,
+        awaitCompletion: Boolean,
+        dedupeLastText: Boolean,
+    ): Boolean {
         val gen = generation
         val bytes = withContext(Dispatchers.IO) {
             if (gen != generation) return@withContext null
             runCatching { directWav(text, gen) }
                 .onFailure { Log.w(TAG, "tts failed: ${it.javaClass.simpleName}") }
                 .getOrNull()
-        } ?: return
+        } ?: return false
         // A navigation may have ended while the request was blocked in execute().
-        if (gen != generation) return
+        if (gen != generation) return false
         val file = File(context.cacheDir, "velora-tts-$gen.wav")
         val written = withContext(Dispatchers.IO) {
             runCatching {
@@ -85,45 +109,91 @@ class TtsPlayer(
         }
         if (!written || gen != generation) {
             runCatching { file.delete() }
-            return
+            return false
         }
-        withContext(Dispatchers.Main) {
+        return withContext(Dispatchers.Main) {
             if (gen != generation) {
                 runCatching { file.delete() }
-                return@withContext
+                return@withContext false
             }
-            var mp: MediaPlayer? = null
-            val played = runCatching {
-                runCatching { player?.release() }
-                player = null
-                val created = MediaPlayer()
-                mp = created
-                created.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-                created.setDataSource(file.absolutePath)
-                created.setOnCompletionListener { finished ->
-                    runCatching { finished.release() }
+            if (!awaitCompletion) {
+                val played = startMediaPlayer(file, onFinished = null)
+                if (played && dedupeLastText) lastText = text
+                return@withContext played
+            }
+            suspendCancellableCoroutine { cont ->
+                val prev = synchronized(playerLock) {
+                    activeCompletion.also { activeCompletion = cont }
+                }
+                if (prev != null && prev.isActive) prev.resume(false)
+                val started = startMediaPlayer(file) { ok ->
+                    val target = synchronized(playerLock) {
+                        if (activeCompletion === cont) {
+                            activeCompletion = null
+                            cont
+                        } else null
+                    }
+                    if (target != null && target.isActive) target.resume(ok)
+                }
+                if (!started) {
+                    val target = synchronized(playerLock) {
+                        if (activeCompletion === cont) {
+                            activeCompletion = null
+                            cont
+                        } else null
+                    }
+                    if (target != null && target.isActive) target.resume(false)
+                } else {
+                    if (dedupeLastText) lastText = text
+                    cont.invokeOnCancellation {
+                        val mpToRelease = synchronized(playerLock) {
+                            if (activeCompletion === cont) activeCompletion = null
+                            player.also { player = null }
+                        }
+                        runCatching { mpToRelease?.stop() }
+                        runCatching { mpToRelease?.release() }
+                        runCatching { file.delete() }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startMediaPlayer(file: File, onFinished: ((Boolean) -> Unit)?): Boolean {
+        var mp: MediaPlayer? = null
+        return runCatching {
+            val old = synchronized(playerLock) { player.also { player = null } }
+            runCatching { old?.release() }
+            val created = MediaPlayer()
+            mp = created
+            created.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+            created.setDataSource(file.absolutePath)
+            created.setOnCompletionListener { finished ->
+                synchronized(playerLock) {
                     if (player === finished) player = null
-                    runCatching { file.delete() }
                 }
-                created.setOnErrorListener { failed, _, _ ->
-                    runCatching { failed.release() }
-                    if (player === failed) player = null
-                    runCatching { file.delete() }
-                    true
-                }
-                created.prepare()
-                created.start()
-                player = created
-                true
-            }.getOrElse {
-                runCatching { mp?.release() }
+                runCatching { finished.release() }
                 runCatching { file.delete() }
-                Log.w(TAG, "tts playback failed: ${it.message}")
-                false
+                onFinished?.invoke(true)
             }
-            // Only a played instruction is deduped. A failed request must stay
-            // retryable; recording it up-front swallowed every later attempt (VA-F11).
-            if (played) lastText = text
+            created.setOnErrorListener { failed, _, _ ->
+                synchronized(playerLock) {
+                    if (player === failed) player = null
+                }
+                runCatching { failed.release() }
+                runCatching { file.delete() }
+                onFinished?.invoke(false)
+                true
+            }
+            created.prepare()
+            created.start()
+            synchronized(playerLock) { player = created }
+            true
+        }.getOrElse {
+            runCatching { mp?.release() }
+            runCatching { file.delete() }
+            Log.w(TAG, "tts playback failed: ${it.message}")
+            false
         }
     }
 
@@ -138,15 +208,23 @@ class TtsPlayer(
             activeCall.also { activeCall = null }
         }
         runCatching { call?.cancel() }
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
-        player = null
+        val (mpToRelease, contToCancel) = synchronized(playerLock) {
+            val mp = player.also { player = null }
+            val cont = activeCompletion.also { activeCompletion = null }
+            mp to cont
+        }
+        runCatching { mpToRelease?.stop() }
+        runCatching { mpToRelease?.release() }
         lastText = null
+        if (contToCancel != null && contToCancel.isActive) {
+            contToCancel.resume(false)
+        }
     }
 
     private fun directWav(text: String, gen: Int): ByteArray? {
         val key = apiKeyProvider().trim()
         if (key.isBlank() || text.length > 500) return null
+        val voice = VoiceConfig.normalizeMimoVoice(voiceProvider())
         val body = JSONObject()
             .put("model", "mimo-v2.5-tts")
             .put(
@@ -156,7 +234,7 @@ class TtsPlayer(
                     .put(JSONObject().put("role", "user").put("content", "请用自然、清晰的导航播报语气。"))
                     .put(JSONObject().put("role", "assistant").put("content", text)),
             )
-            .put("audio", JSONObject().put("format", "wav").put("voice", "mimo_default"))
+            .put("audio", JSONObject().put("format", "wav").put("voice", voice))
             .toString()
             .toRequestBody(JSON)
         val request = Request.Builder()

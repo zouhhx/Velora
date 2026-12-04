@@ -6,6 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +66,7 @@ import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.label
 import com.zouhu.speedlimit.data.settings.AppSigningInfo
+import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.feature.accel.ui.AccelActivity
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
@@ -74,6 +81,9 @@ data class SettingsUi(
     val soundEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
     val ttsEnabled: Boolean = true,
+    val navVoiceSource: String = VoiceConfig.SOURCE_COMPACT,
+    val baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED,
+    val mimoVoice: String = VoiceConfig.MIMO_VOICE_DEFAULT,
     val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
     val serverAkMasked: String = "",
     val serverAkConfigured: Boolean = false,
@@ -92,6 +102,9 @@ fun SettingsScreen(
     onThreshold: (Int) -> Unit,
     onSound: (Boolean) -> Unit,
     onTts: (Boolean) -> Unit,
+    onNavVoiceSource: (String) -> Unit,
+    onBaiduVoiceMode: (String) -> Unit,
+    onMimoVoice: (String) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onAppearanceMode: (String) -> Unit,
     onOpenDataServices: () -> Unit,
@@ -146,6 +159,51 @@ fun SettingsScreen(
                 ToggleRow("超速提示音", state.soundEnabled, onSound)
                 SettingsDivider()
                 ToggleRow("导航语音播报", state.ttsEnabled, onTts)
+                AnimatedVisibility(
+                    visible = state.ttsEnabled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        SettingsDivider()
+                        SegmentRow(
+                            title = "播报内容",
+                            options = listOf(
+                                VoiceConfig.SOURCE_COMPACT to "精简播报",
+                                VoiceConfig.SOURCE_BAIDU_NATIVE to "百度原生",
+                            ),
+                            selected = state.navVoiceSource,
+                            onSelect = onNavVoiceSource,
+                        )
+                        AnimatedVisibility(
+                            visible = state.navVoiceSource == VoiceConfig.SOURCE_BAIDU_NATIVE,
+                            enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                SettingsDivider()
+                                SegmentRow(
+                                    title = "播报档位",
+                                    options = listOf(
+                                        VoiceConfig.BAIDU_MODE_DETAILED to "详细",
+                                        VoiceConfig.BAIDU_MODE_CONCISE to "简洁",
+                                        VoiceConfig.BAIDU_MODE_WARNING to "仅警示",
+                                        VoiceConfig.BAIDU_MODE_MUTE to "静音",
+                                    ),
+                                    selected = state.baiduVoiceMode,
+                                    onSelect = onBaiduVoiceMode,
+                                )
+                            }
+                        }
+                        SettingsDivider()
+                        SegmentRow(
+                            title = "播报音色",
+                            options = VoiceConfig.MIMO_VOICE_OPTIONS.map { it.id to it.label },
+                            selected = state.mimoVoice,
+                            onSelect = onMimoVoice,
+                        )
+                    }
+                }
             }
 
             SettingsSection(title = "显示") {
@@ -775,6 +833,38 @@ private fun ToggleRow(
                 uncheckedBorderColor = colors.text.copy(alpha = 0.12f),
             ),
         )
+    }
+}
+
+@Composable
+private fun SegmentRow(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val colors = LocalSlmColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            title,
+            color = colors.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, label) ->
+                Segment(
+                    text = label,
+                    selected = selected == value,
+                    modifier = Modifier.weight(1f),
+                ) { onSelect(value) }
+            }
+        }
     }
 }
 

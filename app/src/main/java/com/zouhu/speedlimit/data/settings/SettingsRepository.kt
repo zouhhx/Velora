@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -38,6 +39,12 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val soundEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
+    /** Navigation voice source: "compact" (NavVoiceText) | "baidu_native" (SDK callback). */
+    val navVoiceSource: String = VoiceConfig.SOURCE_COMPACT,
+    /** Baidu native voice verbosity: "detailed" | "concise" | "warning" | "mute". */
+    val baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED,
+    /** MiMo-V2.5-TTS preset Voice ID (`audio.voice`). */
+    val mimoVoice: String = VoiceConfig.MIMO_VOICE_DEFAULT,
     val providerMode: String = "direct",
     val gatewayUrl: String = "",
     val gatewayToken: String = "",
@@ -82,6 +89,9 @@ class SettingsRepository(context: Context) {
         val KEEP_ON = booleanPreferencesKey("keep_on")
         val SOUND = booleanPreferencesKey("sound")
         val TTS = booleanPreferencesKey("tts")
+        val NAV_VOICE_SOURCE = stringPreferencesKey("nav_voice_source")
+        val BAIDU_VOICE_MODE = stringPreferencesKey("baidu_voice_mode")
+        val MIMO_VOICE = stringPreferencesKey("mimo_voice")
         val MODE = stringPreferencesKey("mode")
         val URL = stringPreferencesKey("gateway_url")
         val TOKEN = stringPreferencesKey("gateway_token")
@@ -102,6 +112,9 @@ class SettingsRepository(context: Context) {
             keepScreenOn = p[Keys.KEEP_ON] ?: true,
             soundEnabled = p[Keys.SOUND] ?: true,
             ttsEnabled = p[Keys.TTS] ?: true,
+            navVoiceSource = VoiceConfig.normalizeSource(p[Keys.NAV_VOICE_SOURCE]),
+            baiduVoiceMode = VoiceConfig.normalizeBaiduMode(p[Keys.BAIDU_VOICE_MODE]),
+            mimoVoice = VoiceConfig.normalizeMimoVoice(p[Keys.MIMO_VOICE]),
             providerMode = if (p[Keys.MODE] == "remote") "remote" else "direct",
             gatewayUrl = p[Keys.URL] ?: "",
             gatewayToken = credentials[Keys.TOKEN] ?: "",
@@ -122,6 +135,21 @@ class SettingsRepository(context: Context) {
     suspend fun setKeepScreenOn(v: Boolean) { ds.edit { it[Keys.KEEP_ON] = v } }
     suspend fun setSoundEnabled(v: Boolean) { ds.edit { it[Keys.SOUND] = v } }
     suspend fun setTtsEnabled(v: Boolean) { ds.edit { it[Keys.TTS] = v } }
+    suspend fun setNavVoiceSource(v: String) {
+        val normalized = VoiceConfig.normalizeSource(v)
+        require(normalized in VoiceConfig.VALID_SOURCES)
+        ds.edit { it[Keys.NAV_VOICE_SOURCE] = normalized }
+    }
+    suspend fun setBaiduVoiceMode(v: String) {
+        val normalized = VoiceConfig.normalizeBaiduMode(v)
+        require(normalized in VoiceConfig.VALID_BAIDU_MODES)
+        ds.edit { it[Keys.BAIDU_VOICE_MODE] = normalized }
+    }
+    suspend fun setMimoVoice(v: String) {
+        val normalized = VoiceConfig.normalizeMimoVoice(v)
+        require(normalized in VoiceConfig.VALID_MIMO_VOICES)
+        ds.edit { it[Keys.MIMO_VOICE] = normalized }
+    }
     suspend fun setProviderMode(v: String) {
         require(v == "remote" || v == "direct")
         ds.edit { it[Keys.MODE] = v }
@@ -187,6 +215,8 @@ class SettingsRepository(context: Context) {
     fun currentMimoKey(): String = secrets.current().mimoKey.ifBlank {
         com.zouhu.speedlimit.BuildConfig.MIMO_API_KEY
     }
+
+    fun currentMimoVoice(): String = VoiceConfig.normalizeMimoVoice(latest.mimoVoice)
 
     fun currentMapAk(): String = secrets.current().mapAk.ifBlank {
         com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK

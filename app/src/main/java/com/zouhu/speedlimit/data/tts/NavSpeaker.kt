@@ -7,5 +7,15 @@ package com.zouhu.speedlimit.data.tts
  */
 interface NavSpeaker {
     suspend fun speak(text: String, enabled: Boolean)
+
+    /**
+     * Synthesize and play [text], suspending until playback finishes or is stopped.
+     * Used by the Baidu native TTS queue so consecutive non-preempt prompts play in order.
+     */
+    suspend fun speakAndWait(text: String, enabled: Boolean): Boolean {
+        speak(text, enabled)
+        return enabled && text.isNotBlank()
+    }
+
     fun stop()
 }

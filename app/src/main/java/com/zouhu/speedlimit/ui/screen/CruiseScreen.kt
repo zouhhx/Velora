@@ -108,7 +108,11 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     val appContext = LocalContext.current.applicationContext
     val settingsRepo = remember(appContext) { AppGraph.settingsRepository(appContext) }
     val tts = remember(appContext) {
-        TtsPlayer(appContext) { settingsRepo.currentMimoKey() }
+        TtsPlayer(
+            context = appContext,
+            apiKeyProvider = { settingsRepo.currentMimoKey() },
+            voiceProvider = { settingsRepo.currentMimoVoice() },
+        )
     }
     LaunchedEffect(navSource) {
         navSource.attachVoice(tts) { viewModel.state.value.ttsEnabled }
@@ -169,6 +173,13 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             appDark = resolvedTheme.appDark,
             navDark = resolvedTheme.navDark,
             naviAutoMode = resolvedTheme.naviAutoMode,
+        )
+    }
+    LaunchedEffect(cruise.ttsEnabled, cruise.navVoiceSource, cruise.baiduVoiceMode) {
+        navSource.setVoiceSettings(
+            enabled = cruise.ttsEnabled,
+            source = cruise.navVoiceSource,
+            baiduMode = cruise.baiduVoiceMode,
         )
     }
     // Keep status/navigation bar icon contrast aligned when night anti-glare darkens

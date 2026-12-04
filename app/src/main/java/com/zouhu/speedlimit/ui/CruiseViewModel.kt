@@ -9,6 +9,7 @@ import com.zouhu.speedlimit.data.location.LocationTier
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.data.settings.AppSettings
+import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.engine.DistanceFormat
 import com.zouhu.speedlimit.domain.engine.IntervalEngine
@@ -58,6 +59,9 @@ data class CruiseUiState(
     val thresholdPct: Int = 10,
     val soundEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
+    val navVoiceSource: String = VoiceConfig.SOURCE_COMPACT,
+    val baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED,
+    val mimoVoice: String = VoiceConfig.MIMO_VOICE_DEFAULT,
     val keepScreenOn: Boolean = true,
     val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
     /** Any usable position: the map may show. */
@@ -214,6 +218,9 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             thresholdPct = th,
             soundEnabled = settings.soundEnabled,
             ttsEnabled = settings.ttsEnabled,
+            navVoiceSource = settings.navVoiceSource,
+            baiduVoiceMode = settings.baiduVoiceMode,
+            mimoVoice = settings.mimoVoice,
             keepScreenOn = settings.keepScreenOn,
             appearanceMode = settings.appearanceMode,
             hasPosition = status.hasPosition,

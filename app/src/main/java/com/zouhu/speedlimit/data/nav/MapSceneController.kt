@@ -10,6 +10,7 @@ import com.baidu.navisdk.comapi.mapcontrol.BNMapController
 import com.baidu.navisdk.comapi.mapcontrol.NavMapManager
 import com.baidu.navisdk.comapi.mapcontrol.NavMapModeManager
 import com.baidu.navisdk.comapi.routeguide.BNRouteGuider
+import com.baidu.navisdk.ui.routeguide.fsm.RouteGuideFSM
 import com.baidu.platform.comapi.map.MapController
 
 /**
@@ -357,6 +358,18 @@ object MapSceneController {
             .onFailure { NavTrace.log("SCENE", "interruptOverview threw ${it.javaClass.simpleName}") }
         NavTrace.log("SCENE", "interruptOverviewAutoZoom=$interrupted")
     }
+
+    /**
+     * Current RouteGuideFSM glass state (e.g. `"Fullview"`, `"Car3D"`), or null when unavailable.
+     * Used on guide start so we only invoke `fullView(false)` when the SDK actually entered
+     * overview, avoiding a redundant `RGStateCar3D` camera reset on frame 1.
+     */
+    fun currentGuideGlassState(): String? = runCatching {
+        RouteGuideFSM.getInstance().currentGlassState
+    }.getOrNull()
+
+    fun isInGuideFullView(): Boolean =
+        currentGuideGlassState()?.equals("Fullview", ignoreCase = true) == true
 
     fun pinNaviView() {
         controller() ?: return

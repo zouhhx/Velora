@@ -662,9 +662,9 @@ private fun LiveBaiduMap(
         }
     }
 
-    // P5 completeness: skipping new writes is not enough — an animateMapStatus started
-    // just before navigation would still run for up to 450ms and fight the navi car
-    // lock. Setting the current status once cancels any in-flight animation.
+    // P5 completeness: stop any in-flight cruise animation before the navi engine takes over,
+    // without touching the camera when idle. Calling public BaiduMap.setMapStatus unconditionally
+    // after manager.onCreate() fights the SDK's initial 3D setup and zeroes Baidu's native yOffset.
     LaunchedEffect(navActive) {
         if (!navActive) {
             dragGen[0]++
@@ -674,11 +674,18 @@ private fun LiveBaiduMap(
             activePointerId[0] = MotionEvent.INVALID_POINTER_ID
             return@LaunchedEffect
         }
+        if (!cameraMoving.get()) {
+            NavTrace.log("CAM", "handover to sdk, idle (no app camera write)")
+            return@LaunchedEffect
+        }
         val view = mapHolder[0] ?: return@LaunchedEffect
         runCatching {
-            val status = view.map.mapStatus ?: return@runCatching
-            view.map.setMapStatus(MapStatusUpdateFactory.newMapStatus(status))
-            NavTrace.log("CAM", "handover to sdk, cancel app camera zoom=${status.zoom}")
+            val ctrl = view.map.mapTextureView?.controller
+            val nativeStatus = ctrl?.mapStatus
+            if (ctrl != null && nativeStatus != null) {
+                ctrl.setMapStatus(nativeStatus, false)
+                NavTrace.log("CAM", "handover to sdk, stopped in-flight anim via native controller")
+            }
         }
     }
 
@@ -777,11 +784,17 @@ private fun LiveBaiduMap(
     }
 
     // Keep the TextureMapView's own base-map palette synced with global dark mode and
-    // navigation night anti-glare. Also refresh the blurred corner snapshot when darkMap
-    // toggles in browse mode so the home corner edge never shows stale day/night tiles.
+    // navigation night anti-glare. Avoid injecting a redundant day theme write when entering
+    // daytime navigation (darkMap already false) right between manager.onCreate() and onStart(),
+    // while still re-asserting dark mode on nav entry so the shared engine stays dark.
+    val lastAppliedDarkMap = remember { arrayOfNulls<Boolean>(1) }
     LaunchedEffect(darkMap, firstFrame, navActive) {
         val view = mapHolder[0] ?: return@LaunchedEffect
-        MapSceneController.applyMapTheme(view, darkMap)
+        val themeChanged = lastAppliedDarkMap[0] != darkMap
+        val shouldApply = themeChanged || (navActive && darkMap)
+        if (shouldApply && MapSceneController.applyMapTheme(view, darkMap)) {
+            lastAppliedDarkMap[0] = darkMap
+        }
         if (firstFrame && !navActive) {
             scheduleSnapshot(view, 320)
         }
@@ -808,7 +821,9 @@ private fun LiveBaiduMap(
             view.map.setMapType(BaiduMap.MAP_TYPE_NORMAL)
             // setMapType(MAP_TYPE_NORMAL) internally resets MapController theme to 1 (day);
             // always re-apply dark/day theme immediately after it.
-            MapSceneController.applyMapTheme(view, darkMapNow)
+            if (MapSceneController.applyMapTheme(view, darkMapNow)) {
+                lastAppliedDarkMap[0] = darkMapNow
+            }
             view.map.setBuildingsEnabled(false)
             // The navi scene has its own POI/traffic toggles; MapType alone does not
             // restore the browse map's base POIs.

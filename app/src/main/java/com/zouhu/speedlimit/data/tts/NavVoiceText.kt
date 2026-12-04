@@ -12,8 +12,34 @@ import com.zouhu.speedlimit.domain.model.NavUiState
  */
 data class NavVoiceCue(val key: String, val text: String)
 
-/** Fixed announcement nodes, matching the product decision. */
+/** Fixed announcement nodes below/at 500 m, plus the 550..1000 m far-approach band. */
 private val DISTANCE_NODES = intArrayOf(1000, 500, 300, 100, 50)
+
+/**
+ * Resolve `(dedupeNode, spokenDistanceM)` for a turn distance.
+ *
+ * - Above 1000 m: silent until the first announcement band.
+ * - 550..1000 m: keep a single dedupe bucket (`1000`) so continuous driving announces once
+ *   upon entering the band and stays quiet until 500 m, while rounding the spoken distance
+ *   to the nearest 100 m (600/700/800/900/1000 m). Starting at ~620 m therefore speaks
+ *   "前方600米" instead of a misleading "前方1000米".
+ * - 501..549 m: fold directly into the `500` bucket ("前方500米") so starting at ~520 m
+ *   announces 500 m once and never double-announces upon crossing 500 m.
+ * - 0..500 m: exact fixed nodes 500 / 300 / 100 / 50 m.
+ */
+internal fun resolveVoiceDistance(distanceM: Int): Pair<Int, Int>? {
+    if (distanceM > DISTANCE_NODES.first()) return null
+    val meters = distanceM.coerceAtLeast(0)
+    if (meters >= 550) {
+        val spoken = ((meters + 50) / 100) * 100
+        return 1000 to spoken.coerceIn(600, 1000)
+    }
+    if (meters > 500) {
+        return 500 to 500
+    }
+    val node = DISTANCE_NODES.lastOrNull { meters <= it } ?: return null
+    return node to node
+}
 
 /**
  * Navigation instruction, independent of Compose.
@@ -25,16 +51,12 @@ fun navVoiceCue(nav: NavUiState): NavVoiceCue? {
     if (nav.arrived) return NavVoiceCue("arrive", "已到达目的地")
     if (nav.reroute) return NavVoiceCue("reroute", "偏航，正在重新规划路线")
     val turn = nav.turn ?: return null
-    // Above the farthest node there is nothing new to say yet.
-    if (turn.distanceM > DISTANCE_NODES.first()) return null
-    // Pick the smallest node >= distanceM so each bucket announces at its true threshold
-    // (e.g. 501..1000 -> 1000, 301..500 -> 500, 101..300 -> 300, 51..100 -> 100, 0..50 -> 50).
-    val node = DISTANCE_NODES.lastOrNull { turn.distanceM <= it } ?: return null
+    val (node, spokenM) = resolveVoiceDistance(turn.distanceM) ?: return null
     val road = turn.roadName.trim()
     val text = if (road.isNotEmpty()) {
-        "前方${node}米${maneuverText(turn.maneuver)}进入$road"
+        "前方${spokenM}米${maneuverText(turn.maneuver)}进入$road"
     } else {
-        "前方${node}米${maneuverText(turn.maneuver)}"
+        "前方${spokenM}米${maneuverText(turn.maneuver)}"
     }
     return NavVoiceCue(
         key = "turn|${turn.maneuver}|$road|$node",
