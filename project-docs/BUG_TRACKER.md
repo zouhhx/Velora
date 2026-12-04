@@ -1,10 +1,10 @@
 # BUG_TRACKER.md — 已知问题、限制与验证状态
 
-> 基线：`main` 最新代码提交 **`5c8d497`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 基线：`main` 最新代码提交 **`e2106a9`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd`）。
 > 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
-## 0.1 当前权威状态（2026-12-04，代码提交 `5c8d497`）
+## 0.1 当前权威状态（2026-12-05，代码提交 `e2106a9`）
 
-> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§36 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
+> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§37 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
 
 | 项 | 当前状态 |
 |---|---|
@@ -20,6 +20,8 @@
 | NAV-15 起步 >500m 播报距离失真（600m 误报 1000m） | 🟡 **代码 + 单测通过、待真机路试（`5c8d497`）**：`NavVoiceText` 550–1000m 改就近百米四舍五入并按 `cue.key` 去重，501–549m 并入 500 桶；500m 内节点不变 |
 | NAV-16 “直行+左转”等组合车道丢方向 & 箭头造型生硬 | 🟡 **字节码定位根因，代码 + 单测通过、待真机路试（`5c8d497`）**：`LaneDrawableMapper` 补 `2cross`/`3cross` 解码与 `!isGray` 推荐态；`NavHud` 重绘圆角直角分叉与各向矢量箭头 |
 | TTS-01 导航语音双来源、百度原生 4 档与 MiMo 音色 | 🟡 **代码 + 单测通过、待真机实测（`5c8d497`）**：接入 `IBNOuterTTSPlayerCallback`、`BaiduTtsTextSanitizer`、`NativeTtsDispatcher`、`TtsPlayer.speakAndWait` 与 5 种 MiMo-V2.5-TTS 音色；见 POST §36.3 |
+| SEARCH-01 地标缩写（如“昆山南”）被外围停车场霸榜前三 & 联想缺地址/子POI | ✅ **已真机验收通过（`e2106a9`，2026-12-05）**：补齐 `SuggestionSearch` 的 `city + location` 与字段映射，拆分联想/正式搜索链路，`SearchRanking` 区分特定地名（保留百度顺位 + 降权未请求附属设施）与泛品类（距离优先），新增列表与预览子 POI 芯片与 `naviLocation` 落点（+8 单测） |
+| SEARCH-02 路线预览蓝色路线终点直接截断、无收尾圆点 | ✅ **已真机验收通过（`e2106a9`，2026-12-05）**：`MapScreen` 在 `routePts.last()` 新增与起点蓝点呼应的红色 `destinationDot`（`zIndex(11)`），随子 POI / 方案重算同步更新 |
 | THEME-01 导航深色模式无效（始终白底） | 🟡 **字节码定位根因，代码已修、待真机复验（`9db33d5`）**：旧代码未切换自建 `TextureMapView` 的 `BMThemeMode.MapThemeModeDark (21)`/`switchDayOrDarkTheme`，未调官方 `getProfessionalNaviSettingManager().setDayNightMode`，且 `setMapType(MAP_TYPE_NORMAL)` 会重置主题为 `1`；已全链路修复并新增 `ThemePolicy` + 6 JVM 单测 |
 | THEME-02 零百页/弹窗/开始导航按钮深色异常 | 🟡 **代码已改、待真机复验（`9db33d5`）**：移除 `AccelActivity` 硬编码 `darkTheme = false`，补齐 `Theme.kt` M3 深色容器色，修正 `NavSearchScreen`「开始导航」按钮文字为 `Color.White` |
 | UI-01 设置页触摸失效 / 穿透 / 零百打开闪退 / 返回滚回顶部 | 🟡 **代码已改、待真机复验（`287d06b`/`0b18a2c`/`c6b614b`）**：修复 `AccelViewModel` `init` 前属性声明顺序 NPE；改用 `.pointerInput(Unit) {}` 并最终升级为独立 `SettingsActivity`/`DataServicesActivity`，原生返回栈保持滚动位置 |
@@ -218,13 +220,13 @@
   2. 搜“充电”，2.3km 的结果排在 1.1km 的结果之前；对“充电”这种目的地类型高度相关、范围很广的关键词，用户预期**距离优先于泛相关度**。
 - 当前实现：`NavSearchScreen` 将 nearby（距离升序）与 nationwide suggestion 合并；本地噪声时全国结果置顶；合并上限 30。代码的具体排序权重需在修复时再核对。
 - 影响：跨城能力可用，但“附近优先”的产品预期不成立；驾驶场景下会误导用户选远处地点。
-- 状态：🟡 **代码已改（Q-21/O04）**：相关度分层 + 层内距离 + 6 JVM；真机“健身房/充电”回放顺路观察，不再冻结。
+- 状态：✅ **已真机验收通过（2026-12-05，`e2106a9`）**：双模式排序（地标缩写尊重百度顺位并降权未请求附属子点、泛品类距离优先）+ 子 POI 芯片 + 18 条搜索单测。
 
 ## 4. 工程/配置/安全
 
 ### ENG-01 版本控制/基线
 
-- 当前分支 `main`（最新代码提交 **`5c8d497`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
+- 当前分支 `main`（最新代码提交 **`e2106a9`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
 - 状态：✅ 2.9.2 起已纳入规范 Git 提交（历史未提交风险已消除）。
 
 ### ENG-02 APK 含密钥

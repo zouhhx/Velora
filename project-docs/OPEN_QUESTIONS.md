@@ -1,8 +1,8 @@
 # OPEN_QUESTIONS.md — 未确定、待验证、待决策事项
 
-> 基线：`main` 最新代码提交 **`5c8d497`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 基线：`main` 最新代码提交 **`e2106a9`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd`）。
 >
-> **状态总览（2026-12-04）**：**Q-05 已关闭**（全局外观模式 + 导航夜间防眩目已定稿并落地 `9db33d5`，待真机实测）；Q-21、Q-24–Q-28 已关闭（Q-27 于 `5c8d497` 细化 >500m 取整并扩展百度原生 4 档与 MiMo 5 音色，待实测）；Q-06/Q-07/Q-08/Q-10 已按 SDK 边界或产品决策关闭；Q-04（单指拖动）在 `09d23d3` 有 `setBrowseStatus` + `yOffset` 新方案待真机复验；Q-23 仍为未定位的长时连续导航项。其余 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
+> **状态总览（2026-12-05）**：**Q-05 已关闭**（全局外观模式 + 导航夜间防眩目已定稿并落地 `9db33d5`，待真机实测）；**Q-21 已于 `e2106a9` 重构并真机验收通过**（双链路搜索 + 双模式排序 + 子 POI 芯片 + 路线终点标记）；Q-24–Q-28 已关闭（Q-27 于 `5c8d497` 细化 >500m 取整并扩展百度原生 4 档与 MiMo 5 音色，待实测）；Q-06/Q-07/Q-08/Q-10 已按 SDK 边界或产品决策关闭；Q-04（单指拖动）在 `09d23d3` 有 `setBrowseStatus` + `yOffset` 新方案待真机复验；Q-23 仍为未定位的长时连续导航项。其余 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
 > 这里只放“需要有人回答/提供证据”的问题；已确认 Bug 在 `BUG_TRACKER.md`，已决策在 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -142,10 +142,10 @@
 - 待确认：保留为历史分支/zip，还是清理；不要误装 2.9.3 实验包。
 - 关闭条件：用户决定；清理前确认备份。
 
-### Q-15 222 单测之外，UI/SDK 行为如何验证？
+### Q-15 240 单测之外，UI/SDK 行为如何验证？
 
 - Owner：开发/真机
-- 现状：222 tests / 220 passed / 0 failures / 2 live skipped（含 `ThemePolicyTest`、`NaviSdkDependencyTest`、`BaiduMappersTest`、`NavMappersTest`、`NavHudFormatTest`、`VoiceConfigTest`、`NativeTtsDispatcherTest` 等）；覆盖纯逻辑与关键依赖守护，**不覆盖** Compose UI 渲染、百度 SDK 实际回调、TTS 真机听感与地图底图切换视觉。
+- 现状：240 tests / 238 passed / 0 failures / 2 live skipped（含 `ThemePolicyTest`、`NaviSdkDependencyTest`、`BaiduMappersTest`、`NavMappersTest`、`NavHudFormatTest`、`VoiceConfigTest`、`NativeTtsDispatcherTest`、`ServiceStatusTextTest`、`SearchRankingTest`、`SearchPlaceTest` 等）；覆盖纯逻辑与关键依赖守护，**不覆盖** Compose UI 渲染、百度 SDK 实际回调、TTS 真机听感与地图底图切换视觉。
 - 待确认：是否需要补充更多 instrumentation/截图回归；当前以真机验收为主。
 - 关闭条件：确定验证策略；不要把单测绿当成功能验收。
 
@@ -192,7 +192,7 @@
   - 搜“充电”，2.3km 结果排在 1.1km 结果前。
 - 用户口径：对“充电/健身房”这类目的地类型高度相关、范围很广的关键词，**距离应优先于泛相关度**；跨城关键词仍需保留全国结果。
 - 当前实现：nearby 距离升序 + nationwide suggestion 合并；**具体排序权重未核对**，用户实测不符合“距离优先”口径。
-- 状态：✅ **已关闭**（2026-11-20 决策，`SearchRanking` + 6 JVM 测试；真机回放顺路观察）。
+- 状态：✅ **已关闭并真机验收通过**（2026-12-05，`e2106a9`）：升级为双链路检索 + 双模式排序（特定地名/缩写尊重百度顺位并降权未请求附属设施，解决「昆山南」停车场霸榜；泛品类词保持距离优先）+ 子 POI 芯片 + 18 条搜索 JVM 单测，真机实测通过。
 - **决策：相关度分层 + 层内距离优先。** T0 完全匹配、T1 名称包含完整查询、T2 查询包含名称、T3 类别/模糊；层内距离升序，未知距离最后，上限 30。实现 `SearchRanking`，6 条 JVM 测试。
 - 保留验证：真机搜“健身房/充电”，确认 1km 内结果不再被远城/更远结果压后。
 

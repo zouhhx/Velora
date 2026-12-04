@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：`main` 最新代码提交 **`5c8d497`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
+> 基线：`main` 最新代码提交 **`e2106a9`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `archive/DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -131,16 +131,19 @@
 - 不再用“非 NETWORK 默认 30m”把未知精度当成 GOOD；NETWORK 源维持 APPROXIMATE。
 - 该规则同时约束 UI 门控与 Provider 数据喂入（`LocationQuality` 是唯一来源）。
 
-### 2.14 搜索排序（Q-21 / VA-O04，2026-11-20 确认）
+### 2.14 搜索排序与双链路检索（Q-21 / VA-O04，2026-12-05 重构并真机验收 `e2106a9`）
 
-- 采用**相关度分层 + 层内距离优先**：
-  - T0 名称完全等于查询；
-  - T1 名称包含完整查询；
-  - T2 查询包含名称（较短但仍相关）；
-  - T3 类别/模糊匹配（如“健身房”→“XX健身俱乐部”）。
-- 同一层内按距离从近到远，未知距离（-1）排在该层最后；结果上限 30。
-- 跨城精确目的地仍排最前；附近类别结果不再被更远的同类结果压后。
-- 该策略取代原“本地是否回答查询”的 `remoteFirst` 启发式。
+- 字节码核查 `BaiduMapSDK_Search:9.0.0` 确认三项关键事实：
+  1. `PoiNearbySearchOption.sortType` 在 9.0.0 `com.baidu.platform.core.poi.g` 中从未被写入 HTTP 请求（历史空壳字段）；
+  2. `SuggestionSearchOption` 支持 `.city(当前城市)` + `.location(center)` + `.citylimit(false)`，后端自带意图/热度/距离综合排序，并返回 `address`、`tag` 与 `poiChildrenInfoList`（但 `sug.b` 不解析子点 `location`）；
+  3. `PoiCitySearchOption` / `PoiNearbySearchOption` 开启 `scope(2)` + `setExtendChildPoi(true)` 可返回 `naviLocation`（导航引导点）与带精确坐标的子 POI；`poi.v3`（`IPoiPlaceSearch`）在 9.0.0 中接口桩为空且走独立 token，暂不采用。
+- **现行策略（已真机验收通过）**：
+  - **打字联想（260ms 防抖）**：常规查询单走带 `city + location + citylimit(false)` 的 `SuggestionSearch`；泛品类查询额外并行 `PoiNearbySearch(scope=2)`；
+  - **点击键盘「搜索」**：主走 `PoiCitySearch(scope=2, setCenter, extendChildPoi=true)`（泛品类走 `PoiNearbySearch(scope=2)`），辅以 `SuggestionSearch` 并合并补齐 `address`/`tag`/`naviLocation`/子点坐标；
+  - **双模式排序（`SearchRanking`）**：
+    - **特定地名/缩写**（如「昆山南」「上海外滩」「南京禄口」）：尊重百度综合顺位，主实体优先、紧密前缀优先，当 `query` 未含停车/出入口/门意图时自动降权附属子设施（停车场/进站口/出入口/`-` 子点，不误伤「中山门」「天安门」等主地标），避免外围停车场按直线距离压过主枢纽；
+    - **泛品类查询**（`isCategoryQuery`，如「健身房」「充电」「附近加油站」）：按相关度分层（T0–T3）+ 层内距离从近到远，未知距离排最后；
+  - **子 POI 与精准落点**：列表与路线预览展示最多 4 个可点击子 POI 芯片（无坐标子点点击时按需 `searchPoiDetail(uid)` 解析，1.8s 超时回退父坐标 + `child.uid`）；算路优先使用 `naviLocation` 并传真实终点名；路线预览地图在 `routePts.last()` 渲染红色 `destinationDot` 收尾圆点。
 
 ### 2.15 版本与发布节奏（2026-11-29 更新）
 

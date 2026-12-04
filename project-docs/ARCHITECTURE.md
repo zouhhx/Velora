@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：`main` 最新代码提交 **`5c8d497`**（2026-12-04，基于发行 tag `v2.9.5` / 37）。
+> 基线：`main` 最新代码提交 **`e2106a9`**（2026-12-05，基于发行 tag `v2.9.5` / 37）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -48,7 +48,7 @@ AppGraph (direct-only)
 | `data/nav/` | 导航桥接/启动门控 | `BaiduNavSource`、`MapSceneController`、`GuideStartGate`、`LaneDrawableMapper`、`NavSentinels`、`NavTrace` |
 | `data/map/baidu/` | 百度地图初始化/协议/缓存/时间门控 | `BaiduMapSdk`、`BaiduCruiseApi`、`HorizonProtocol`、`HorizonLocStamp`、`MapImageCache`、`CoordUtil` |
 | `data/settings/` | DataStore 与加密凭据存储 | `SettingsRepository`、`SecretStore`、`AppSigningInfo`、`SecretRedaction`、`GatewaySettingsMigration`（仅迁移） |
-| `data/search/` | 搜索模型/历史/距离 | `SearchPlace`、`SearchHistoryStore` |
+| `data/search/` | 搜索模型/子POI/历史/双模式排序 | `SearchPlace`、`SearchChildPlace`、`SearchHistoryStore`、`SearchRanking` |
 | `data/tts/` | MiMo 语音与播报调度 | `TtsPlayer`、`NavSpeaker`、`NavVoiceText`、`VoiceConfig`、`NativeTtsDispatcher` |
 | `data/audio/` | 超速提示音 | `BeepPlayer` |
 | `domain/model/` | 数据模型 | `RoadData`、`GpsSample`、`TrafficLightInfo`、`IntervalSnapshot`、`NavUiState`、`Lane`、`CameraInfo` |
@@ -132,7 +132,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 - 底图深浅色同步：`MapLayer`/`LiveBaiduMap` 接收 `darkMap`（由 `ThemePolicy.resolve` 产出），在 `setMapType(MAP_TYPE_NORMAL)` 后、首帧回调、`darkMap` 变更及退出导航复位时均调用 `MapSceneController.applyMapTheme(view, darkMap)`（`BMThemeMode.MapThemeModeDark/Default` + `switchDayOrDarkTheme(21/1, dark)`），并在巡航态刷新角落边缘快照。
 - 跟随：`follow` 只在 GOOD 时传 true；死区 `max(20m, accuracy×0.8)`；
 - 路线 fit：`newLatLngBounds(bounds, fitW, fitH)`，`fitW/H = view 尺寸 - 28dp×2`；记录 `applied` + zoom；
-- 搜索预览：`fitRoute`/`preview` 分支；预览结束后回中心。
+- 搜索预览：`fitRoute`/`preview` 分支；绘制蓝色路线 `Polyline` 并在 `routePts.last()` 渲染与起点圆点呼应的红色 `destinationDot` 终点圆点（`zIndex(11)`，随子 POI / 方案切换同步更新，进导航或清空路线时移除）；预览结束后回中心。
 - `MapChrome`：收起、搜索、设置、红绿灯胶囊、底部速度/限速卡、归中按钮。
 - 降级：无 AK/SDK 不可用 → `MapBackdrop` 占位；静态图 `MapImageCache` 仅用于过渡/降级，不代表自研地图。
 
@@ -164,15 +164,16 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 ### 3.6 搜索
 
-`NavSearchScreen`：
+`NavSearchScreen` + `SearchRanking` + `SearchHistoryStore`：
 
-- `runSearch()` 并行发起：
-  - `searchNearby`（当前点 5km、距离升序、20/页）；
-  - `requestSuggestion`（`citylimit(false)`，全国）；
-  - 都不足时 `searchInCity` 兜底；
-- 按 uid 合并去重（uid 空用 name@city），上限 30；本地结果噪声时全国结果置顶；2.5s 超时；
-- `seq` 令牌丢弃过期回调；
-- 选中地点后写入 `SearchHistoryStore`（SharedPreferences，最多 10 条）。
+- `reverseGeoCode` 仅首次解析当前城市写入非状态引用 `cityRef`（避免城市回传触发列表二次闪刷）；
+- 两条检索路径：
+  - **打字联想（260ms 防抖 `runSuggest`）**：以带 `city + location + citylimit(false)` 的 `SuggestionSearch` 为主力，完整解析 `address`/`tag`/`poiChildrenInfoList`；仅当 `SearchRanking.isCategoryQuery(q)` 时并行 `PoiNearbySearch(5km, scope=2, extendChildPoi=true)`；为空时自动降级 `PoiCitySearch`；
+  - **显式搜索（IME Search `runFullSearch`）**：主走 `PoiCitySearch(scope=2, setCenter, extendChildPoi=true, cityLimit=false)`（泛品类走 `PoiNearbySearch(scope=2)`）并辅以 `SuggestionSearch`，拿齐 `naviLocation` 与精确子点坐标；
+- `SearchRanking.rank()` 按 uid（空则 `name@city`）合并去重并融合互补字段（`address`/`tag`/`naviLocation`/`children`），上限 30，2.5s 超时兜底；特定地名保留百度顺位并降权未请求的附属子设施，泛品类词按层内距离优先；
+- 点击无坐标子 POI（来自 `SuggestionSearch`）时按需调 `searchPoiDetail(uid)` 解析精准 `naviLocation`/`location`（1.8s 超时回退父坐标 + `child.uid`）；
+- `seq` / `detailSeq` 令牌与 `disposed` 守卫丢弃过期回调；
+- `SearchHistoryStore`（SharedPreferences，最多 10 条）支持单条删除与实时定位距离重算；路线预览页支持顶栏修改与顶部子 POI 一键切换重算。
 
 ### 3.7 设置与语音
 

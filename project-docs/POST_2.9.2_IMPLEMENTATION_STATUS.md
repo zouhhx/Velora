@@ -8,7 +8,7 @@
 >
 > 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
 >
-> 最近更新：**2026-12-04（`main` 最新代码提交 `5c8d497`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 音色扩展，见 §32–§36）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-12-05（`main` 最新代码提交 `e2106a9`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构，以及导航目的地搜索全面优化与路线预览终点圆点标记，见 §32–§37）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -46,7 +46,9 @@
 | B10 | `09d23d3`..`0b18a2c`（6 个单主题提交，2026-12-04） | 全量四模块 Bug 审计并分批合并：导航退出复位/备选气泡/Glide 4/单指拖动 `yOffset`/总览/转向车道播报、HTTP `lane_info`/区间限速与中点/配额分类、导航线程安全与 TTS/搜索隔离、核心并发/SecretStore/FGS/MainActivity、零百与 UI 动画/重叠/触摸防护 | JVM `204/0/2`；lint 0 errors；`assembleDebug` 成功 | Glide 4 崩溃与拖动跳变已由真机定位；全量修复待真机复测 |
 | B11 | `1e35c78`..`c6b614b`（4 个提交，2026-12-04） | 设置页简洁重排 + GitHub 链接；将设置页与数据服务页升级为独立原生 `SettingsActivity`/`DataServicesActivity`，消除 OpenGL 底图离屏合成导致的转场卡顿掉帧；缓存 `SettingsRepository.latest` 与异步缓存 `AppSigningInfo.sha1` | JVM `204/0/2`；lint 0 errors；`assembleDebug` 成功 | 待真机复测（已传 Google Drive `Velora-settings-ui-debug.apk`） |
 | B12 | `9db33d5`（2026-12-04） | 百度 Map-Navi 9.0.2 日夜机制字节码排查；设置页改为全局「外观模式」（跟随系统/浅色/深色）+ 导航夜间防眩目联动；修复 `TextureMapView` 底图主题控制链、零百页与核心 UI 深色适配 | JVM `210/0/2`（含新增 6 条 `ThemePolicyTest`）；lint 0 errors；`assembleDebug` 成功 | 待真机复测 |
-| B13 | `5c8d497`（`main` 当前最新代码提交，2026-12-04） | 导航路试修复（左下角车速卡/ETA 重叠、起步相机/主题跳变、96 种 `turn_*.png` 转向解析、`2cross`/`3cross` 与 `!isGray` 车道解析、矢量箭头重绘、>500m 播报就近百米取整）+ 导航语音双来源（精简 vs 百度原生 `IBNOuterTTSPlayerCallback` 4 档）+ MiMo-V2.5-TTS 5 音色 + 清洗/队列调度 | JVM `222/0/2`（220 passed，新增 `NavHudFormatTest`/`VoiceConfigTest`/`NativeTtsDispatcherTest` 等）；lint 0 新增错误；`assembleDebug` 成功 | 左下角 HUD 重叠已真机验证解决；路试修复与语音多模式待实测 |
+| B13 | `5c8d497`（2026-12-04） | 导航路试修复（左下角车速卡/ETA 重叠、起步相机/主题跳变、96 种 `turn_*.png` 转向解析、`2cross`/`3cross` 与 `!isGray` 车道解析、矢量箭头重绘、>500m 播报就近百米取整）+ 导航语音双来源（精简 vs 百度原生 `IBNOuterTTSPlayerCallback` 4 档）+ MiMo-V2.5-TTS 5 音色 + 清洗/队列调度 | JVM `222/0/2`（220 passed，新增 `NavHudFormatTest`/`VoiceConfigTest`/`NativeTtsDispatcherTest` 等）；lint 0 新增错误；`assembleDebug` 成功 | 左下角 HUD 重叠已真机验证解决；路试修复与语音多模式待实测 |
+| B14 | `d0283f6`..`a4f4f9f`（2026-12-04） | UI/UX 与动效系统重构阶段 0–4 及设置页跟手度二轮优化（详见 `UI_REFACTOR_PLAN.md`） | JVM `232/0/0`；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | 转场回退平台默认、语音展开及设置页跟手度已真机复测通过 |
+| B15 | `e2106a9`（`main` 当前最新代码提交，2026-12-05） | 导航目的地搜索全面重构（`BaiduMapSDK_Search:9.0.0` 字节码核查、双链路检索、`SearchRanking` 主实体优先与泛品类距离优先、列表/预览子 POI 芯片与按需详情解析、`naviLocation` 与真实终点名、交互打磨）+ 路线预览红色 `destinationDot` 终点圆点标记 | JVM `240/0/2`（238 passed；`SearchPlaceTest` 7、`SearchRankingTest` 11）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机实测验收通过**（排序、子 POI 切换、交互与终点收尾圆点均已确认） |
 
 
 > **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [rchive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
@@ -202,3 +204,33 @@
 - **自动化**：JVM **222 / 220 passed / 0 failures / 2 live skipped**（新增 `NavHudFormatTest` 3、`VoiceConfigTest` 4、`NativeTtsDispatcherTest` 3，扩充 `NavMappersTest`、`NavVoiceTextTest`）；`lintDebug` 0 新增错误/警告；`assembleDebug` 通过。
 - **最新测试包**：`D:/1/Velora-nav-tts-modes-debug.apk`（SHA-256：`0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B`；`dist/Velora-preview-debug.apk` 未覆盖）。
 - **状态**：左下角 HUD 重叠已真机验证解决；路试转向/车道/距离播报修复与百度原生 4 档 / MiMo 5 音色为**代码 + 单测 + 构建通过，待真机实测**。
+
+---
+
+## 37. 导航目的地搜索全面重构与路线预览终点圆点标记（2026-12-05，commit `e2106a9`，✅ 已真机验收）
+
+### 37.1 `BaiduMapSDK_Search:9.0.0` 独立字节码调研结论
+
+- 反汇编 `com.baidu.platform.core.poi.g`、`com.baidu.platform.core.poi.f`、`com.baidu.platform.core.sug.b/c` 与 `com.baidu.platform.core.poi.v3.b` 查明：
+  1. `PoiNearbySearchOption.sortType` 在 9.0.0 请求组装代码中**从未被读取**；
+  2. `SuggestionSearchOption` 完整支持 `.city(当前城市)` + `.location(center)` + `.citylimit(false)`，后端按意图/热度/距离综合排序并返回 `address`、`tag`、`poiChildrenInfoList`（其中 Sug 子点不解析 `location`）；旧实现传 `.city("全国")` 且不传 `location`，并丢弃了上述字段与百度原始顺位；
+  3. `PoiCitySearchOption` / `PoiNearbySearchOption` 开启 `scope(2)` + `setExtendChildPoi(true)` 可返回 `naviLocation` 与带精确坐标的子 POI；`poi.v3` 在 9.0.0 中接口桩为空且走独立 token，不采用；
+  4. 旧版 `SearchRanking` 把所有 `contains(query)` 压平到同一层并纯按直线距离重排，导致搜「昆山南」时外围更近的「昆山南站某某停车场」稳压「昆山南站」本体。
+
+### 37.2 实际改动（commit `e2106a9`）
+
+- **双链路检索与双模式排序**（`NavSearchScreen.kt`、`SearchRanking.kt`）：
+  - 打字 260ms 防抖走带 `city + location + citylimit(false)` 的 `SuggestionSearch`（泛品类词并行 5km `PoiNearbySearch(scope=2)`，空结果降级 `PoiCitySearch`）；点击键盘「搜索」走 `PoiCitySearch(scope=2, setCenter, extendChildPoi=true)` 并融合联想结果。
+  - `SearchRanking` 区分特定地名/缩写与泛品类查询（`isCategoryQuery`）：特定地名尊重百度综合顺位、紧密前缀优先，并在用户未请求停车/出入口/门时降权附属子设施（`isAuxiliarySubPlace`，不误伤「中山门/天安门」）；泛品类词保持层内距离优先；合并去重自动融合互补元数据与子 POI 精确坐标。
+- **子 POI 芯片、`naviLocation` 与交互打磨**（`SearchHistoryStore.kt`、`NavSearchScreen.kt`、`BaiduNavSource.kt`）：
+  - 新增 `SearchChildPlace`（可空坐标，兼容 Sug 无坐标子点）；列表与路线预览页顶部展示最多 4 个 `Slm` 风格可点击子 POI 芯片，支持无坐标子点点击后按需调 `searchPoiDetail(uid)` 解析 `naviLocation`/`location`（1.8s 超时回退父坐标 + `child.uid`）。
+  - `BaiduNavSource.plan` 优先使用 `place.navLat/navLng` 并传入真实 `place.name` 替代写死的 `"终点"`。
+  - 落地进入自动聚焦、预览顶栏「修改」摘要条、返回键优先回结果列表（不乱弹键盘）、静默 `cityRef` 缓存防二次闪刷、历史记录实时重算距离与单条 `×` 删除。
+- **路线预览终点收尾标记**（`MapScreen.kt`）：
+  - 新增与起点蓝点 `locationDot` 同尺寸（`36dp`）同结构呼应的红色 `destinationDot`（柔和外晕 + 白环 + 红芯 + 白中心点），`zIndex(11)` 锚定 `routePts.last()`，随子 POI / 方案重算同步更新，进导航或清空路线时自动移除。
+
+### 37.3 验证与真机验收
+
+- **自动化**：JVM **240 / 238 passed / 0 failures / 2 live skipped**（`SearchPlaceTest` 7、`SearchRankingTest` 11）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过。
+- **产物**：`dist/Velora-preview-debug.apk`（SHA-256：`C50ECB2F14245278FB500D4F2C92441F75B69040C4AD09EA72587630F93124D8`）。
+- **真机验收（2026-12-05）**：用户实机测试确认搜索排序（「昆山南」→「昆山南站」居首）、路线预览页顶部子 POI 芯片切换（南/北进站口、停车场等）、交互流程与蓝色路线末端红色终点收尾圆点均**通过验收**。

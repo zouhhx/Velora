@@ -1,8 +1,8 @@
 # HANDOFF.md — Velora 开发交接基线（post-v2.9.5，含 UI 重构阶段 0–4）
 
-> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 已推进至 **UI 重构阶段 0–4 全部完成**（2026-12-04，尚未打新版本 tag）。
-> 产物：最新预览包 `dist/Velora-preview-debug.apk`（阶段 4 收尾版，含 `local.properties` 凭据，**不外发**）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
-> 自动化：JVM **232 / 232 passed / 0 failures**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过；instrumentation 4/4（SM-S9210 历史记录）。
+> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`e2106a9`**（2026-12-05，UI 重构阶段 0–4 + 导航目的地搜索全面优化与路线终点圆点标记均已完成，尚未打新版本 tag）。
+> 产物：最新预览包 `dist/Velora-preview-debug.apk`（SHA-256：`C50ECB2F14245278FB500D4F2C92441F75B69040C4AD09EA72587630F93124D8`，含 `local.properties` 凭据，**不外发**）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
+> 自动化：JVM **240 / 238 passed / 0 failures / 2 live skipped**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
 
 ---
@@ -30,20 +30,20 @@
 
 ## 1. 一句话现状
 
-在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**，以及最新一轮 **导航路试问题集中修复（HUD 重叠、起步相机跳变、`turn_*.png` 转向解析、`2cross`/`3cross` 车道解析与矢量重绘、>500m 播报距离取整）与导航语音双来源 / 百度原生 4 档位 / MiMo-V2.5-TTS 5 音色扩展**。全部代码已合入 `main`（`5c8d497`），自动化测试 222 条（220 通过 / 2 真网跳过），左下角 HUD 重叠已真机验证解决，其余改动**尚待真机路试验收**。
+在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**、**导航路试问题集中修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 5 音色扩展**、**UI/UX 阶段 0–4 与动效性能系统性重构**（`a4f4f9f`），以及最新一轮 **导航目的地搜索全面重构与路线预览终点圆点标记**（`e2106a9`，**已真机实测验收通过**）。全部代码已合入 `main`（`e2106a9`），自动化测试 240 条（238 通过 / 2 真网跳过 / 0 失败）。
 
 ## 2. 当前事实快照
 
 | 项 | 值 |
 |---|---|
-| 当前分支 / 最新代码提交 | `main` / **UI 重构阶段 0–4**（2026-12-04） |
+| 当前分支 / 最新代码提交 | `main` / **`e2106a9`**（2026-12-05，UI 重构阶段 0–4 + 目的地搜索优化与终点标记） |
 | 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；post-v2.9.5 尚未打新 tag |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入） |
-| 最新测试 APK | `dist/Velora-preview-debug.apk`（阶段 4 收尾版，含 `local.properties` 凭据，**不外发**） |
-| 自动化验证 | JVM **232 / 232 passed / 0 failures**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 |
+| 最新测试 APK | `dist/Velora-preview-debug.apk`（SHA-256 `C50ECB2F...24D8`，含 `local.properties` 凭据，**不外发**） |
+| 自动化验证 | JVM **240 / 238 passed / 0 failures / 2 live skipped**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 |
 | instrumentation | 4/4（2.9.4 SM-S9210 历史记录；UI 重构阶段未重跑） |
 
-## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§36）
+## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§37）
 
 1. **README 完善与历史脱敏**（`3f18d96`..`7c0fa00`）：完善根目录 `README.md`，脱敏身份信息并记录 Git 历史重写。
 2. **全量四模块 Bug 审计与 6 批修复**（`09d23d3`..`0b18a2c`）：
@@ -59,6 +59,10 @@
    - **导航 HUD 重叠与起步视角跳变修复**：重构 `NavHud` 底部叠放排版彻底消除车速卡与 ETA 胶囊压边重叠（**已真机验证解决**），补充 `NavHudFormatTest`（+3 条）；移除启动阶段多余相机写入、`setAutoScale` 滞后设置与重复主题刷新，减轻起导航视角跳变。
    - **转向解析、车道解码、矢量箭头与 >500m 播报修复**：`parseNavManeuver` 补全全部 96 种 `carnavi:9.0.2` 运行时 `turn_*.png` 文件名映射（彻底解决真实左右转误报“直行”）；`LaneDrawableMapper` 解码 `2cross_turn_left`/`2cross_turn_right`/`3cross*` 复合车道并按 `!isGray` 判推荐态；`NavHud` 重绘圆角直角分叉与各向车道/转向箭头；`NavVoiceText` 550–1000m 按最近百米四舍五入且按 `cue.key` 去重（500/300/100/50m 节点不变）。
    - **导航语音双来源、百度原生 4 档与 MiMo-V2.5-TTS 音色**：设置页「导航语音播报」开启后平滑展开「播报内容」（`精简播报` / `百度原生`）、「播报档位」（`详细`/`简洁`/`仅警示`/`静音`，映射 `IBNOuterSettingParams.VoiceMode`）与「播报音色」（`默认`/`冰糖`/`茉莉`/`苏打`/`白桦`）；接入 `IBNOuterTTSPlayerCallback`（含 `getTTSState()` 与 `setTTSPlayStatus`）+ `BaiduTtsTextSanitizer`（剥离小写多音字拼音、转译音效占位词）+ `NativeTtsDispatcher`（有界顺序队列、`preempt` 打断、8s 过期丢弃、4s 去重）+ `TtsPlayer.speakAndWait()`；补 `VoiceConfigTest`（+4）、`NativeTtsDispatcherTest`（+3）。
+6. **UI/UX 与动效阶段 0–4 系统重构**（`d0283f6`..`a4f4f9f`）：详见 §0 与 `project-docs/UI_REFACTOR_PLAN.md`。
+7. **导航目的地搜索重构与路线预览终点圆点标记（✅ 已真机验收通过）**（`e2106a9`）：
+   - 字节码核查 `BaiduMapSDK_Search:9.0.0`：确认 `PoiNearbySearchOption.sortType` 在 9.0.0 请求组装中未被读取、`SuggestionSearchOption` 支持 `city + location + citylimit(false)` 综合排序且返回 `address`/`tag`/`poiChildrenInfoList`（其中 Sug 子点无 `location`，`PoiSearch(scope=2, extendChildPoi=true)` 返回精确子点坐标与 `naviLocation`）。
+   - 重构 `NavSearchScreen` 与 `SearchRanking`：区分打字防抖联想（带 `city + location`）与点击搜索（`PoiCitySearch scope=2` / 泛品类 `PoiNearbySearch`）；特定地名/缩写（如「昆山南」）保留百度综合顺位并降权未请求的外围停车场/出入口，泛品类词（「健身房」「充电」等）维持相关度分层 + 距离优先；列表与路线预览页新增子 POI 芯片（支持无坐标子点按需 `searchPoiDetail` 解析）、可点击修改的预览顶栏、返回优先回列表、自动聚焦、单条删除与实时历史距离；`BaiduNavSource.plan` 改用 `naviLocation` 与真实终点名；`MapScreen` 在路线预览终点补齐与起点呼应的红色 `destinationDot` 收尾圆点（+8 条单测，全量 240 条）。
 
 ## 4. 下一会话待办与真机实测清单（TODO）
 
@@ -98,7 +102,7 @@
 
 - 主题策略与主题：`ui/theme/ThemePolicy.kt`、`ui/theme/Theme.kt`、`ui/theme/Color.kt`
 - 设置与原生子页：`ui/screen/SettingsActivity.kt`、`ui/screen/SettingsScreen.kt`、`data/settings/SettingsRepository.kt`、`data/settings/SecretStore.kt`
-- 导航与地图场景：`data/nav/BaiduNavSource.kt`、`data/nav/MapSceneController.kt`、`data/nav/LaneDrawableMapper.kt`、`ui/nav/NavHud.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`
+- 导航与地图场景：`data/nav/BaiduNavSource.kt`、`data/nav/MapSceneController.kt`、`data/nav/LaneDrawableMapper.kt`、`ui/nav/NavHud.kt`、`ui/nav/NavSearchScreen.kt`、`data/search/SearchRanking.kt`、`data/search/SearchHistoryStore.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`
 - 语音播报链路：`data/tts/VoiceConfig.kt`、`data/tts/NativeTtsDispatcher.kt`、`data/tts/NavVoiceText.kt`、`data/tts/NavSpeaker.kt`、`data/tts/TtsPlayer.kt`
 - 诊断日志：`diag/nav-trace.log`、`diag/camera-trace.jsonl`、`diag/horizon-diag.log`（设置 →「关于」→ 连点版本号 7 次 →「开发者选项」→ 导航诊断与日志）。**`nav-trace.log` / `crash.log` 的文件写入仅 debug**；release 保留 `Log.i("VeloraNavTrace", …)` 与 `CrashHandler`，不写磁盘。
 - UI 设计系统（阶段 1 建立，阶段 2–4 全量接入）：`ui/theme/Motion.kt`（`SlmMotion` 弹簧 + `slmPressable` + `SlmReducedMotionCache`）、`ui/theme/Type.kt`（`SlmTypography` 8 档 + `SlmTypeTokens.heroNumber/tabular`）、`ui/theme/Shape.kt`（`SlmRadius.concentric` + `slmFloatingCard`）、`ui/theme/Space.kt`（`SlmSpace`）、`ui/theme/Color.kt`（`hairline`/`hairlineStrong`/`*Dim`/`signInk`）；自绘组件 `ui/component/SlmSwitch.kt`、`SlmSegmented.kt`、`SlmDialog.kt`、`SlmToast.kt`、`SlmTopBar.kt`。
