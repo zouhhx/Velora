@@ -40,7 +40,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 最新测试 APK | **`D:/1/Velora-theme-night-nav-debug.apk`**（`9db33d5`，SHA-256 `A1B0B4BBC720D2874C86006D02BD89503D5DA0701A6FFD40BCC9EFF3B9BCEDC2`，含本地凭据不外发） |
 | 历史发行 / 封版 APK | `D:/1/Velora-v2.9.5-public.apk`（v2.9.5 公开发行包，仅地图 AK）；`dist/Velora-preview-debug.apk`（**2.9.4/36 历史封版**，未覆盖） |
 | 当前单测 | **210 / 0 失败 / 2 live skipped**（含新增 6 条 `ThemePolicyTest`）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` **0 errors** |
-| 地图验收记录 | `MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-04 确认 JNI 缺失；MAP-01 与单指拖动在 `09d23d3` 有新代码修复，**待真机复验** |
+| 地图验收记录 | `archive/MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-04 确认 JNI 缺失；MAP-01 与单指拖动在 `09d23d3` 有新代码修复，**待真机复验** |
 
 > 读文档时先记住：**当前开源发行 tag 是 `v2.9.5`（`d589dcd`），`main` 最新开发提交是 `9db33d5`（待真机验收）。** 任何“已验证”必须以真机记录为准。
 
@@ -87,7 +87,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 - 新增双 AK 配置：Android 应用端 AK（map/navi/search）与服务端 AK/SK（Horizon/HTTP/lamp）分离；设置页可加密保存并脱敏显示。
 - 服务端 AK 为空时不创建 Horizon/HTTP/lamp 请求；鉴权失败/服务到期进入长退避并在设置页温和提示，不崩溃、不伪造限速或红绿灯。
 - 地图 AK 使用 `SDKInitializer.setApiKey` 在初始化前注入，保存后需重启 App；`local.properties` 仍是编译期回退。
-- 详单见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19；`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读未修改。
+- 详单见 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §19；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读未修改。
 
 ## 3. 技术栈
 
@@ -158,7 +158,7 @@ mimo.api.key=...      # 小米 MiMo TTS
   开发验证构建时请使用 `gradlew.bat assembleDebug`，避免 `build.ps1` 覆盖封版 APK。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
-- 当前分支没有 remote；仓库只有本机副本。开源上传前请先完成敏感历史清理（见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19）。
+- 当前分支没有 remote；仓库只有本机副本。开源上传前请先完成敏感历史清理（见 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §19）。
 
 ## 6. 项目入口与目录
 
@@ -175,18 +175,31 @@ mimo.api.key=...      # 小米 MiMo TTS
 - 备份：旧 `backups/` 已清理；2.9.2 以 git 基线 `v2.9.2` 为准，当前 APK 在 `dist/Velora-preview-debug.apk`。
 - 源码快照：`<workspace>/archive/Velora-2.9.2-source.zip`（来自 tag `v2.9.2`，不含密钥）。
 
-## 7. 本目录文档职责
+## 7. 本目录文档职责（冷热分离）
+
+### 主目录（活跃热文档，新会话直接全读）
 
 | 文件 | 只负责 |
 |---|---|
 | `README.md` | 项目简介、技术栈、环境、构建运行、目录、文档索引 |
+| `HANDOFF.md` | 当前进度、最新测试包、待真机清单、交接顺序 |
+| `POST_2.9.2_IMPLEMENTATION_STATUS.md` | §1 状态口径、§2 全量批次总览（B1–B12）及 v2.9.5 之后的最新实施记录（§32 起） |
 | `PRODUCT_REQUIREMENTS.md` | 产品定位、核心功能、预期行为、当前验收状态 |
 | `ARCHITECTURE.md` | 真实架构、模块、依赖、数据流、关键实现 |
 | `DECISIONS_AND_BOUNDARIES.md` | 已明确的技术/产品决策、边界、禁止事项 |
 | `BUG_TRACKER.md` | 已知 Bug/限制、复现、影响、修复与验证状态 |
 | `OPEN_QUESTIONS.md` | 未确定/待验证/待决策的问题 |
-| `DEVELOPMENT_HISTORY.md` | 版本变化、架构演进、失败尝试、经验 |
-| `HANDOFF.md` | 当前进度、进行中工作、未完成任务、交接顺序 |
+| `VA_C01_CAMERA_CAPTURE_FORMAT.md` | 道路实测采集格式（按需查阅） |
+
+### `archive/`（已结项历史冷归档，按需按索引翻查）
+
+| 文件 | 归档内容 |
+|---|---|
+| `archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` | 2.9.2 原始全量技术审计总报告（只读原件） |
+| `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` | v2.9.2 至 v2.9.5 封版前的实施详情（原 POST §3–§31） |
+| `archive/EXP_NAV_ACTIVITY.md` | 独立 NavActivity 实验失败结项归档 |
+| `archive/MAP_RESTORE_ACCEPTANCE.md` | 2.9.3/2.9.4 地图恢复专项验收记录 |
+| `archive/DEVELOPMENT_HISTORY.md` | 早期版本演进、失败尝试与历史经验 |
 
 ## 8. 证据等级（全文统一）
 
@@ -204,4 +217,4 @@ mimo.api.key=...      # 小米 MiMo TTS
 3. **不要改包名/签名**：百度 AK 绑定 `com.zouhu.speedlimit` + SHA1。
 4. **不要把 APK 外发**：BuildConfig 内含 HORIZON_AK / MiMo key。
 5. **根目录旧文档**（`HANDOFF.md`、`BUG_TRACKER.md` 等）是 2.3.9 前后的历史快照；本目录是 2.9.2 的当前知识库。
-6. **开源历史已清理（2026-12-01）**：Git 历史已用 `git filter-repo` 重写（全部 refs/tags），密钥、学校/姓名/QQ 邮箱等身份信息已从历史移除；密钥轮换按用户决定暂缓。详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §19。
+6. **开源历史已清理（2026-12-01）**：Git 历史已用 `git filter-repo` 重写（全部 refs/tags），密钥、学校/姓名/QQ 邮箱等身份信息已从历史移除；密钥轮换按用户决定暂缓。详见 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §19。

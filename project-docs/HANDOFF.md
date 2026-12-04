@@ -3,7 +3,7 @@
 > 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；当前 `main` 已推进至 **`9db33d5`**（2026-12-04，在 `v2.9.5` 之后累计 21 个提交，尚未打新版本 tag）。
 > 产物：最新全量测试包 `D:/1/Velora-theme-night-nav-debug.apk`（SHA-256：`A1B0B4BBC720D2874C86006D02BD89503D5DA0701A6FFD40BCC9EFF3B9BCEDC2`）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物；`dist/Velora-preview-debug.apk` 仍保留 2.9.4/36 历史封版（不覆盖）。
 > 自动化：JVM **210 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
-> `dist/` 按 `.gitignore` 不纳入 Git；`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改。
+> `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
 
 ---
 
@@ -63,7 +63,7 @@
 - **不要**用 `awaitPointerEvent(PointerEventPass.Final)` 在父容器消费事件防穿透（会破坏子控件点击/滚动；应使用 `.pointerInput(Unit) {}` 或独立 Activity）。
 - **不要**重新接入 `setIsOnlyDisplayMainRoute`（`carnavi:9.0.2` 缺 JNI）。
 - **不要**移除 `io.reactivex:rxjava:1.3.8` 或 `com.github.bumptech.glide:glide:4.16.0`（两者均为百度导航运行时防闪退必需依赖，由 `NaviSdkDependencyTest` 守护）。
-- **不要**把调试包（含 `HORIZON_AK`/`MIMO_API_KEY`）外发；**不要**修改 `applicationId`/`namespace`/签名；**不要**运行 `build.ps1` 覆盖 `dist/Velora-preview-debug.apk`；**不要**修改只读文件 `VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`；**不要**跑在线百度 API 测试。
+- **不要**把调试包（含 `HORIZON_AK`/`MIMO_API_KEY`）外发；**不要**修改 `applicationId`/`namespace`/签名；**不要**运行 `build.ps1` 覆盖 `dist/Velora-preview-debug.apk`；**不要**修改只读文件 `archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`；**不要**跑在线百度 API 测试。
 
 ## 6. 关键代码入口
 

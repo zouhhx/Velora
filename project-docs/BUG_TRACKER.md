@@ -4,7 +4,7 @@
 > 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
 ## 0.1 当前权威状态（2026-12-04，HEAD `9db33d5`）
 
-> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §11/§16/§18/§33–§35 一致。
+> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§35 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
 
 | 项 | 当前状态 |
 |---|---|
@@ -24,11 +24,11 @@
 | F02 真实导航/演示互斥 | ✅ 演示入口已移除；真实导航启动与退出门控保留 |
 | HTTP 302 静止节流 & `[AUTH]` 脱敏 | ✅ `CruiseRequestPolicy` + 掩码日志（单测确认）；旧历史日志仍需按需轮换凭据 |
 
-> 本文件下方 `NAV-xx`/`MAP-xx` 是 2.9.2 时代的历史编号；其中 `MAP-01`（跨城搜索）与 `MAP_RESTORE_ACCEPTANCE.md` 的 `MAP-01`（地图恢复）不是同一项，阅读时以本表和 POST 的 MAP 组为准。
+> 本文件下方 `NAV-xx`/`MAP-xx` 是 2.9.2 时代的历史编号；其中 `MAP-01`（跨城搜索）与 `archive/MAP_RESTORE_ACCEPTANCE.md` 的 `MAP-01`（地图恢复）不是同一项，阅读时以本表和归档 MAP 组为准。
 
 ## 0.2 exp/nav-activity 实验结项（2026-11-29，已失败归档）
 
-> 实验分支已归档，NavActivity 实验代码不合并；有效代码已提纯到 `main`。详细根因/修复见 POST §29/§30 与 `EXP_NAV_ACTIVITY.md` §9/§10。
+> 实验分支已归档，NavActivity 实验代码不合并；有效代码已提纯到 `main`。详细根因/修复见 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §29/§30 与 `archive/EXP_NAV_ACTIVITY.md` §9/§10。
 
 **正式结论：已结项 — 架构硬边界导致失败。即使补上 `externalLocation(true)`，百度原生 MapView 依然不工作；退出时即使调用 `restoreCruiseScene`，主屏 `TextureMapView` 依然无法恢复样式 A。未来禁止在该方向重蹈覆辙。**
 

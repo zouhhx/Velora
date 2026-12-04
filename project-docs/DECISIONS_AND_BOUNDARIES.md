@@ -1,7 +1,7 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
 > 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd` 演进 21 个提交）。
-> 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
+> 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `archive/DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
 
@@ -88,7 +88,7 @@
 - 区间平均判定使用区间自己的限速（`intervalSpeedLimit`），不是道路或普通摄像头限速。
 - 同一台被选中的相机必须同时提供类型、距离和它的限速；不允许“距离取最近相机、限速取另一台更远相机”。
 - 不允许为了保证界面始终有数字而混用数据；未知就隐藏。
-- 相关实现：`RoadData.kt`、`BaiduMappers.kt`、`MergedBaiduProvider.kt`、`CruiseViewModel.kt`。状态见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` 的 D01/D02。
+- 相关实现：`RoadData.kt`、`BaiduMappers.kt`、`MergedBaiduProvider.kt`、`CruiseViewModel.kt`。状态见 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` 的 D01/D02。
 
 ### 2.8 导航语音在后台/锁屏继续播报（2026-11-20 用户确认）
 
