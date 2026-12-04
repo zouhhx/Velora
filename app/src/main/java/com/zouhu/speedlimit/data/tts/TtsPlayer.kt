@@ -68,26 +68,56 @@ class TtsPlayer(
         val gen = generation
         val bytes = withContext(Dispatchers.IO) {
             if (gen != generation) return@withContext null
-            runCatching { directWav(text) }
+            runCatching { directWav(text, gen) }
                 .onFailure { Log.w(TAG, "tts failed: ${it.javaClass.simpleName}") }
                 .getOrNull()
         } ?: return
         // A navigation may have ended while the request was blocked in execute().
         if (gen != generation) return
-        val file = File(context.cacheDir, "velora-tts.wav")
-        withContext(Dispatchers.IO) { runCatching { file.writeBytes(bytes) } }
+        val file = File(context.cacheDir, "velora-tts-$gen.wav")
+        val written = withContext(Dispatchers.IO) {
+            runCatching {
+                file.writeBytes(bytes)
+                true
+            }.onFailure {
+                Log.w(TAG, "tts cache write failed: ${it.javaClass.simpleName}")
+            }.getOrDefault(false)
+        }
+        if (!written || gen != generation) {
+            runCatching { file.delete() }
+            return
+        }
         withContext(Dispatchers.Main) {
-            if (gen != generation) return@withContext
+            if (gen != generation) {
+                runCatching { file.delete() }
+                return@withContext
+            }
+            var mp: MediaPlayer? = null
             val played = runCatching {
-                player?.release()
-                player = MediaPlayer().apply {
-                    setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-                    setDataSource(file.absolutePath)
-                    prepare()
-                    start()
+                runCatching { player?.release() }
+                player = null
+                val created = MediaPlayer()
+                mp = created
+                created.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+                created.setDataSource(file.absolutePath)
+                created.setOnCompletionListener { finished ->
+                    runCatching { finished.release() }
+                    if (player === finished) player = null
+                    runCatching { file.delete() }
                 }
+                created.setOnErrorListener { failed, _, _ ->
+                    runCatching { failed.release() }
+                    if (player === failed) player = null
+                    runCatching { file.delete() }
+                    true
+                }
+                created.prepare()
+                created.start()
+                player = created
                 true
             }.getOrElse {
+                runCatching { mp?.release() }
+                runCatching { file.delete() }
                 Log.w(TAG, "tts playback failed: ${it.message}")
                 false
             }
@@ -114,7 +144,7 @@ class TtsPlayer(
         lastText = null
     }
 
-    private fun directWav(text: String): ByteArray? {
+    private fun directWav(text: String, gen: Int): ByteArray? {
         val key = apiKeyProvider().trim()
         if (key.isBlank() || text.length > 500) return null
         val body = JSONObject()
@@ -135,7 +165,10 @@ class TtsPlayer(
             .post(body)
             .build()
         val call = client.newCall(request)
-        synchronized(callLock) { activeCall = call }
+        synchronized(callLock) {
+            if (gen != generation) return null
+            activeCall = call
+        }
         try {
             return call.execute().use { response ->
                 if (!response.isSuccessful) {

@@ -515,7 +515,7 @@ fun NavHud(
             NavAnimated(visible = nav.turn != null && !nav.reroute && !nav.arrived) {
                 nav.turn?.let { TurnCard(it) }
             }
-            NavAnimated(visible = nav.lanes.isNotEmpty()) {
+            NavAnimated(visible = nav.lanes.isNotEmpty() && !nav.reroute && !nav.arrived) {
                 NavLaneGuide(nav.lanes)
             }
         }
@@ -525,11 +525,17 @@ fun NavHud(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val camType = nav.camera?.type ?: com.zouhu.speedlimit.domain.model.CameraType.SPEED
+            val camLabel = when (camType) {
+                com.zouhu.speedlimit.domain.model.CameraType.MOBILE -> "移动测速"
+                com.zouhu.speedlimit.domain.model.CameraType.INTERVAL -> "区间测速"
+                else -> "测速"
+            }
             CameraCapsule(
-                visible = nav.camera != null,
-                cameraType = nav.camera?.type ?: com.zouhu.speedlimit.domain.model.CameraType.SPEED,
+                visible = nav.camera != null && !nav.arrived,
+                cameraType = camType,
                 distText = "${nav.camera?.distanceM ?: 0}m",
-                label = "测速",
+                label = camLabel,
                 limit = nav.camera?.limit,
                 compact = true,
             )

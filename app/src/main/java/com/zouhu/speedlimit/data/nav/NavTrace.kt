@@ -76,16 +76,18 @@ internal object NavTrace {
     }
 
     fun log(tag: String, message: String) {
-        val line = "${clock.format(Date())} [$tag] ${SecretRedaction.redact(message)}"
-        Log.i("VeloraNavTrace", line)
-        synchronized(lock) {
-            runCatching { file?.appendText(line + "\n") }
+        val redacted = SecretRedaction.redact(message)
+        val line = synchronized(lock) {
+            val formatted = "${clock.format(Date())} [$tag] $redacted"
+            runCatching { file?.appendText(formatted + "\n") }
+            formatted
         }
+        Log.i("VeloraNavTrace", line)
     }
 
     /** Durable write: a native kill or `System.exit` right after must not lose the stack. */
     private fun writeCrash(thread: Thread, throwable: Throwable) {
-        val stamp = clock.format(Date())
+        val stamp = synchronized(lock) { clock.format(Date()) }
         log("CRASH", "thread=${thread.name} armedAt=$armedReason ${throwable.javaClass.name}: ${throwable.message}")
         val d = dir ?: return
         val block = buildString {

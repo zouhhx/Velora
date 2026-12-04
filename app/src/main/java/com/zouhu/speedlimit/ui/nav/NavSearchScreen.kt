@@ -105,8 +105,16 @@ fun NavSearchScreen(
     val progress = remember { Animatable(1f) }
 
     val geo = remember { GeoCoder.newInstance() }
-    val poi = remember { PoiSearch.newInstance() }
-    val suggestion = remember { SuggestionSearch.newInstance() }
+    val poiHolder = remember { arrayOfNulls<PoiSearch>(1) }
+    val suggestionHolder = remember { arrayOfNulls<SuggestionSearch>(1) }
+    fun freshPoi(): PoiSearch {
+        poiHolder[0]?.let { runCatching { it.destroy() } }
+        return PoiSearch.newInstance().also { poiHolder[0] = it }
+    }
+    fun freshSuggestion(): SuggestionSearch {
+        suggestionHolder[0]?.let { runCatching { it.destroy() } }
+        return SuggestionSearch.newInstance().also { suggestionHolder[0] = it }
+    }
     DisposableEffect(Unit) {
         onDispose {
             NavTrace.log("MAP", "search preview dispose")
@@ -115,9 +123,11 @@ fun NavSearchScreen(
             disposed.set(true)
             searchSeq += 1
             searchHandler.removeCallbacksAndMessages(null)
-            geo.destroy()
-            poi.destroy()
-            suggestion.destroy()
+            runCatching { geo.destroy() }
+            poiHolder[0]?.let { runCatching { it.destroy() } }
+            poiHolder[0] = null
+            suggestionHolder[0]?.let { runCatching { it.destroy() } }
+            suggestionHolder[0] = null
         }
     }
 
@@ -159,9 +169,10 @@ fun NavSearchScreen(
             publish(seq, emptyList())
             return
         }
+        val poi = freshPoi()
         poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
             override fun onGetPoiResult(result: PoiResult?) {
-                if (seq != searchSeq) return
+                if (disposed.get() || seq != searchSeq) return
                 val places = result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
                 NavTrace.log("SEARCH", "city q=$q city=$inCity n=${places.size}")
                 publish(seq, SearchRanking.rank(q, places, emptyList()))
@@ -230,12 +241,12 @@ fun NavSearchScreen(
         }
 
         if (center != null) {
+            val poi = freshPoi()
             poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
                 override fun onGetPoiResult(result: PoiResult?) {
-                    if (seq == searchSeq) {
-                        local += result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
-                        NavTrace.log("SEARCH", "nearby q=$q n=${local.size}")
-                    }
+                    if (disposed.get() || seq != searchSeq) return
+                    local += result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
+                    NavTrace.log("SEARCH", "nearby q=$q n=${local.size}")
                     done()
                 }
 
@@ -261,25 +272,25 @@ fun NavSearchScreen(
         }
 
         // Nationwide, always; `city` only biases ranking once `citylimit(false)`.
+        val suggestion = freshSuggestion()
         suggestion.setOnGetSuggestionResultListener(object : OnGetSuggestionResultListener {
             override fun onGetSuggestionResult(result: SuggestionResult?) {
-                if (seq == searchSeq) {
-                    remote += result?.allSuggestions.orEmpty().mapNotNull { item ->
-                        val point = item.pt ?: return@mapNotNull null
-                        SearchPlace(
-                            name = item.key ?: "",
-                            uid = item.uid ?: "",
-                            lat = point.latitude,
-                            lng = point.longitude,
-                            city = item.city ?: "",
-                            area = item.district ?: "",
-                            distanceM = center?.let {
-                                distanceMeters(it.latitude, it.longitude, point.latitude, point.longitude)
-                            } ?: -1,
-                        )
-                    }
-                    NavTrace.log("SEARCH", "suggestion q=$q n=${remote.size}")
+                if (disposed.get() || seq != searchSeq) return
+                remote += result?.allSuggestions.orEmpty().mapNotNull { item ->
+                    val point = item.pt ?: return@mapNotNull null
+                    SearchPlace(
+                        name = item.key ?: "",
+                        uid = item.uid ?: "",
+                        lat = point.latitude,
+                        lng = point.longitude,
+                        city = item.city ?: "",
+                        area = item.district ?: "",
+                        distanceM = center?.let {
+                            distanceMeters(it.latitude, it.longitude, point.latitude, point.longitude)
+                        } ?: -1,
+                    )
                 }
+                NavTrace.log("SEARCH", "suggestion q=$q n=${remote.size}")
                 done()
             }
         })
@@ -318,18 +329,23 @@ fun NavSearchScreen(
         }
     }
 
-    // Baidu POI search requires a city; derive it from the current fix.
-    LaunchedEffect(cruise.hasPosition, cruise.latitude, cruise.longitude) {
+    // Baidu POI search requires a city; derive it once per search session once a fix arrives.
+    // Never key on latitude/longitude (that re-issued reverseGeoCode at ~1 Hz while driving).
+    LaunchedEffect(cruise.hasPosition) {
         if (!cruise.hasPosition) {
-            status = "未定位：仍可搜索全国目的地，规划路线需等待定位"
+            if (selected == null && query.isBlank()) {
+                status = "未定位：仍可搜索全国目的地，规划路线需等待定位"
+            }
             return@LaunchedEffect
         }
+        if (city.isNotBlank()) return@LaunchedEffect
         geo.setOnGetGeoCodeResultListener(object : OnGetGeoCoderResultListener {
             override fun onGetGeoCodeResult(result: com.baidu.mapapi.search.geocode.GeoCodeResult?) = Unit
 
             override fun onGetReverseGeoCodeResult(result: ReverseGeoCodeResult?) {
-                city = result?.addressDetail?.city ?: ""
-                if (city.isBlank()) status = "无法解析当前城市"
+                if (disposed.get()) return
+                val resolved = result?.addressDetail?.city.orEmpty()
+                if (resolved.isNotBlank()) city = resolved
             }
         })
         val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
@@ -337,6 +353,7 @@ fun NavSearchScreen(
     }
 
     LaunchedEffect(query, city, cruise.hasPosition) {
+        if (selected != null) return@LaunchedEffect
         if (query.isBlank()) {
             // Clearing the box is an async exit too: invalidate the previous query so
             // its in-flight callbacks cannot refill the list (VA-S01).
