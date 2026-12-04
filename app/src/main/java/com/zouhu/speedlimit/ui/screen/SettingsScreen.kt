@@ -62,6 +62,7 @@ import com.zouhu.speedlimit.data.service.label
 import com.zouhu.speedlimit.data.settings.AppSigningInfo
 import com.zouhu.speedlimit.feature.accel.ui.AccelActivity
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -73,7 +74,7 @@ data class SettingsUi(
     val soundEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
     val ttsEnabled: Boolean = true,
-    val dayNightMode: String = "day",
+    val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
     val serverAkMasked: String = "",
     val serverAkConfigured: Boolean = false,
     val serverSkMasked: String = "",
@@ -92,7 +93,7 @@ fun SettingsScreen(
     onSound: (Boolean) -> Unit,
     onTts: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
-    onDayNight: (String) -> Unit,
+    onAppearanceMode: (String) -> Unit,
     onOpenDataServices: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -157,22 +158,22 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        "导航地图日夜",
+                        "外观模式",
                         color = colors.text,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
-                            "day" to "白天",
-                            "night" to "夜间",
-                            "system" to "跟随系统",
+                            ThemePolicy.MODE_SYSTEM to "跟随系统",
+                            ThemePolicy.MODE_LIGHT to "浅色模式",
+                            ThemePolicy.MODE_DARK to "深色模式",
                         ).forEach { (value, label) ->
                             Segment(
                                 text = label,
-                                selected = state.dayNightMode == value,
+                                selected = state.appearanceMode == value,
                                 modifier = Modifier.weight(1f),
-                            ) { onDayNight(value) }
+                            ) { onAppearanceMode(value) }
                         }
                     }
                 }

@@ -105,6 +105,7 @@ import com.zouhu.speedlimit.ui.component.MiniLimitSign
 import com.zouhu.speedlimit.ui.component.SettingsButton
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.LocalSlmDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -157,6 +158,8 @@ fun MapLayer(
     navActive: Boolean = false,
     /** True while the navi HUD is showing the whole-route overview (VA-F08). */
     navFullView: Boolean = false,
+    /** Whether the Baidu base map should render in dark theme (theme 21) vs day (theme 1). */
+    darkMap: Boolean = LocalSlmDarkTheme.current,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
@@ -231,6 +234,7 @@ fun MapLayer(
                 resetKey = resetKey,
                 navActive = navActive,
                 navFullView = navFullView,
+                darkMap = darkMap,
                 recenterKey = recenterKey,
                 recenterZoomReset = recenterZoomReset,
                 modifier = Modifier.fillMaxSize(),
@@ -376,6 +380,7 @@ private fun LiveBaiduMap(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    darkMap: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
@@ -388,6 +393,7 @@ private fun LiveBaiduMap(
     val currentOnRevealed by rememberUpdatedState(onRevealed)
     val fullViewNow by rememberUpdatedState(navFullView)
     val navActiveNow by rememberUpdatedState(navActive)
+    val darkMapNow by rememberUpdatedState(darkMap)
     val markerIcon = remember(colors.mint) {
         BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
     }
@@ -770,6 +776,17 @@ private fun LiveBaiduMap(
         NavTrace.log("CAM", "recenter key=$recenterKey zoomReset=$recenterZoomReset")
     }
 
+    // Keep the TextureMapView's own base-map palette synced with global dark mode and
+    // navigation night anti-glare. Also refresh the blurred corner snapshot when darkMap
+    // toggles in browse mode so the home corner edge never shows stale day/night tiles.
+    LaunchedEffect(darkMap, firstFrame, navActive) {
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        MapSceneController.applyMapTheme(view, darkMap)
+        if (firstFrame && !navActive) {
+            scheduleSnapshot(view, 320)
+        }
+    }
+
     // Navigation hands the shared native map engine back in the navi scene (3D/tilted,
     // navi palette, route highlighted). Re-assert the cruise map's own look after every
     // navigation session so the home and expanded map return to the flat 2D style —
@@ -787,8 +804,11 @@ private fun LiveBaiduMap(
         lastFollowed[0] = null
         runCatching {
             view.onResume()
-            MapSceneController.restoreTextureMapController(view)
+            MapSceneController.restoreTextureMapController(view, dark = darkMapNow)
             view.map.setMapType(BaiduMap.MAP_TYPE_NORMAL)
+            // setMapType(MAP_TYPE_NORMAL) internally resets MapController theme to 1 (day);
+            // always re-apply dark/day theme immediately after it.
+            MapSceneController.applyMapTheme(view, darkMapNow)
             view.map.setBuildingsEnabled(false)
             // The navi scene has its own POI/traffic toggles; MapType alone does not
             // restore the browse map's base POIs.
@@ -1038,6 +1058,7 @@ private fun LiveBaiduMap(
                 setLogoPosition(LogoPosition.logoPostionCenterBottom)
                 map.apply {
                     setMapType(BaiduMap.MAP_TYPE_NORMAL)
+                    MapSceneController.applyMapTheme(mapView, darkMapNow)
                     setTrafficEnabled(false)
                     setBuildingsEnabled(false)
                     uiSettings.isCompassEnabled = false
@@ -1058,6 +1079,7 @@ private fun LiveBaiduMap(
                             post {
                                 firstFrameNow.set(true)
                                 firstFrame = true
+                                MapSceneController.applyMapTheme(mapView, darkMapNow)
                                 scheduleSnapshot(mapView, 250)
                             }
                         }

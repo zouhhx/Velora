@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.ui.screen
 
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -21,6 +22,7 @@ import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.data.settings.SettingsRepository
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
+import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -41,14 +43,14 @@ class SettingsActivity : AppCompatActivity() {
 
         setContent {
             val state = collectSettingsUi(repo)
-            ThemedPageContent {
+            ThemedPageContent(appearanceMode = state.appearanceMode) {
                 SettingsScreen(
                     state = state,
                     onThreshold = { v -> lifecycleScope.launch { repo.setThreshold(v) } },
                     onSound = { v -> lifecycleScope.launch { repo.setSoundEnabled(v) } },
                     onTts = { v -> lifecycleScope.launch { repo.setTtsEnabled(v) } },
                     onKeepScreenOn = { v -> lifecycleScope.launch { repo.setKeepScreenOn(v) } },
-                    onDayNight = { v -> lifecycleScope.launch { repo.setDayNightMode(v) } },
+                    onAppearanceMode = { v -> lifecycleScope.launch { repo.setAppearanceMode(v) } },
                     onOpenDataServices = {
                         runCatching {
                             startActivity(Intent(this, DataServicesActivity::class.java))
@@ -76,7 +78,7 @@ class DataServicesActivity : AppCompatActivity() {
 
         setContent {
             val state = collectSettingsUi(repo)
-            ThemedPageContent {
+            ThemedPageContent(appearanceMode = state.appearanceMode) {
                 DataServicesPage(
                     state = state,
                     onSaveServerAk = { v -> lifecycleScope.launch { repo.setDirectAk(v) } },
@@ -93,9 +95,13 @@ class DataServicesActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun AppCompatActivity.ThemedPageContent(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+private fun AppCompatActivity.ThemedPageContent(
+    appearanceMode: String,
+    content: @Composable () -> Unit,
+) {
+    val dark = ThemePolicy.isAppDark(appearanceMode, isSystemInDarkTheme())
     SideEffect {
+        window.setBackgroundDrawable(ColorDrawable(if (dark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()))
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
@@ -121,7 +127,7 @@ private fun AppSettings.toSettingsUi(serviceStatus: ServiceStatus): SettingsUi =
     soundEnabled = soundEnabled,
     keepScreenOn = keepScreenOn,
     ttsEnabled = ttsEnabled,
-    dayNightMode = dayNightMode,
+    appearanceMode = appearanceMode,
     serverAkMasked = SecretRedaction.mask(directAk),
     serverAkConfigured = directAk.isNotBlank(),
     serverSkMasked = SecretRedaction.mask(serverSk),

@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +33,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,9 +79,10 @@ import com.zouhu.speedlimit.ui.nav.NavStartGate
 import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
+import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import java.util.Calendar
 import kotlin.math.roundToInt
 
 private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -118,6 +123,26 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     val navActive by navSource.active.collectAsStateWithLifecycle()
     val realNav by navSource.state.collectAsStateWithLifecycle()
     val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
+    val sdkNightMode by navSource.sdkNightMode.collectAsStateWithLifecycle()
+    val systemDark = isSystemInDarkTheme()
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    val resolvedTheme = ThemePolicy.resolve(
+        mode = cruise.appearanceMode,
+        systemDark = systemDark,
+        navActive = navActive,
+        hourOfDay = currentHour,
+        sdkNightMode = sdkNightMode,
+    )
+    // Refresh the wall-clock hour periodically while auto night anti-glare can trigger
+    // (entering nav or crossing 18:00 / 06:00 while driving).
+    LaunchedEffect(navActive, resolvedTheme.naviAutoMode) {
+        currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (!navActive || !resolvedTheme.naviAutoMode) return@LaunchedEffect
+        while (true) {
+            delay(60_000L)
+            currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        }
+    }
     val nav = if (navActive) {
         realNav
     } else {
@@ -137,9 +162,26 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     LaunchedEffect(navActive) {
         viewModel.setNavActive(navActive)
     }
-    // Keep the navi scene palette in sync with the user's choice, including while a
-    // navigation session is already running.
-    LaunchedEffect(cruise.dayNightMode) { navSource.setDayNightMode(cruise.dayNightMode) }
+    // Keep Baidu Navi day/night mode and night anti-glare synced with global appearance
+    // mode, system theme, and SDK auto callbacks (including during active navigation).
+    LaunchedEffect(resolvedTheme.appDark, resolvedTheme.navDark, resolvedTheme.naviAutoMode) {
+        navSource.setThemeState(
+            appDark = resolvedTheme.appDark,
+            navDark = resolvedTheme.navDark,
+            naviAutoMode = resolvedTheme.naviAutoMode,
+        )
+    }
+    // Keep status/navigation bar icon contrast aligned when night anti-glare darkens
+    // the navigation map over a light global app theme.
+    val statusBarDark = if (mapExpanded) resolvedTheme.mapDark else resolvedTheme.appDark
+    SideEffect {
+        (context as? Activity)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !statusBarDark
+                isAppearanceLightNavigationBars = !statusBarDark
+            }
+        }
+    }
     DisposableEffect(Unit) {
         onDispose {
             navSource.stop()
@@ -192,6 +234,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             resetKey = sceneRevision,
             navActive = navActive,
             navFullView = nav.fullView,
+            darkMap = resolvedTheme.mapDark,
             recenterKey = recenterKey,
             recenterZoomReset = recenterResetZoom,
             modifier = Modifier.fillMaxSize(),
@@ -234,6 +277,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 navSource = navSource,
                 nav = nav,
                 navActive = navActive,
+                navDark = resolvedTheme.navDark,
                 cruise = cruise,
             )
         }
@@ -284,6 +328,7 @@ private fun MapTransitionLayer(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    darkMap: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
@@ -339,6 +384,7 @@ private fun MapTransitionLayer(
             resetKey = resetKey,
             navActive = navActive,
             navFullView = navFullView,
+            darkMap = darkMap,
             recenterKey = recenterKey,
             recenterZoomReset = recenterZoomReset,
             modifier = Modifier.fillMaxSize(),
@@ -407,6 +453,7 @@ private fun MapLayerHost(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    darkMap: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
@@ -442,6 +489,7 @@ private fun MapLayerHost(
         resetKey = resetKey,
         navActive = navActive,
         navFullView = navFullView,
+        darkMap = darkMap,
         recenterKey = recenterKey,
         recenterZoomReset = recenterZoomReset,
         modifier = modifier.fillMaxSize(),
@@ -458,6 +506,7 @@ private fun MapChromeHost(
     navSource: BaiduNavSource,
     nav: NavUiState,
     navActive: Boolean,
+    navDark: Boolean,
     cruise: CruiseUiState,
 ) {
     val context = LocalContext.current
@@ -518,11 +567,13 @@ private fun MapChromeHost(
 
     Box(Modifier.fillMaxSize()) {
         if (navActive) {
-            NavHud(
-                nav = nav,
-                onExit = { navSource.stop() },
-                onToggleFullView = { navSource.setFullView(!nav.fullView) },
-            )
+            SpeedLimitMeterTheme(darkTheme = navDark) {
+                NavHud(
+                    nav = nav,
+                    onExit = { navSource.stop() },
+                    onToggleFullView = { navSource.setFullView(!nav.fullView) },
+                )
+            }
         } else {
             MapChrome(
                 speedKmh = status.speedKmh,

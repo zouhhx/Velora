@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -50,13 +51,12 @@ data class AppSettings(
     val mapAk: String = "",
     val debugLog: Boolean = false,
     /**
-     * Navigation map day/night: "day" | "night" | "system".
+     * Global appearance mode: "system" | "light" | "dark".
      *
-     * Defaults to "day": the navi SDK otherwise flips the map to a dark 3D night scene
-     * by wall-clock time, which the user cannot control and found surprising. "system"
-     * follows the phone's dark-mode setting; nothing here is time based.
+     * Replaces the old map-only day/night toggle; legacy "day"/"night" values in
+     * DataStore are automatically normalized on read.
      */
-    val dayNightMode: String = "day",
+    val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
 ) {
     override fun toString(): String = "AppSettings(providerMode=$providerMode, credentials=redacted)"
 }
@@ -88,6 +88,7 @@ class SettingsRepository(context: Context) {
         val LEGACY_DIRECT_AK = stringPreferencesKey("direct_ak")
         val LOG = booleanPreferencesKey("log")
         val DAY_NIGHT = stringPreferencesKey("map_day_night")
+        val APPEARANCE = stringPreferencesKey("appearance_mode")
     }
 
     @Volatile
@@ -113,7 +114,7 @@ class SettingsRepository(context: Context) {
             mimoKey = secret.mimoKey.ifBlank { com.zouhu.speedlimit.BuildConfig.MIMO_API_KEY },
             mapAk = secret.mapAk.ifBlank { com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK },
             debugLog = p[Keys.LOG] ?: false,
-            dayNightMode = p[Keys.DAY_NIGHT]?.takeIf { it in DAY_NIGHT_MODES } ?: "day",
+            appearanceMode = ThemePolicy.normalize(p[Keys.APPEARANCE] ?: p[Keys.DAY_NIGHT]),
         )
     }.onEach { latest = it }
 
@@ -192,12 +193,12 @@ class SettingsRepository(context: Context) {
     }
 
     suspend fun setDebugLog(v: Boolean) { ds.edit { it[Keys.LOG] = v } }
-    suspend fun setDayNightMode(v: String) {
-        require(v in DAY_NIGHT_MODES)
-        ds.edit { it[Keys.DAY_NIGHT] = v }
-    }
-
-    private companion object {
-        val DAY_NIGHT_MODES = setOf("day", "night", "system")
+    suspend fun setAppearanceMode(v: String) {
+        val normalized = ThemePolicy.normalize(v)
+        require(normalized in ThemePolicy.VALID_MODES)
+        ds.edit {
+            it[Keys.APPEARANCE] = normalized
+            it.remove(Keys.DAY_NIGHT)
+        }
     }
 }

@@ -87,15 +87,24 @@ class BaiduNavSource : NavSource {
     private val _sceneRevision = MutableStateFlow(0)
     val sceneRevision: StateFlow<Int> = _sceneRevision.asStateFlow()
 
-    /** User preference: "day" | "night" | "system" (never clock based). */
-    @Volatile
-    private var dayNightMode: String = MapSceneController.MODE_DAY
+    private val _sdkNightMode = MutableStateFlow<Boolean?>(null)
+    /** SDK-reported night state during active guidance (used when auto night anti-glare is active). */
+    val sdkNightMode: StateFlow<Boolean?> = _sdkNightMode.asStateFlow()
 
-    fun setDayNightMode(mode: String) {
-        if (!MapSceneController.isValidMode(mode)) return
-        dayNightMode = mode
-        val a = activity ?: return
-        if (guideActive) MapSceneController.applyNaviDayNight(a, mode)
+    @Volatile
+    private var appDark: Boolean = false
+    @Volatile
+    private var navDark: Boolean = false
+    @Volatile
+    private var naviAutoMode: Boolean = true
+
+    fun setThemeState(appDark: Boolean, navDark: Boolean, naviAutoMode: Boolean) {
+        this.appDark = appDark
+        this.navDark = navDark
+        this.naviAutoMode = naviAutoMode
+        if (guideActive) {
+            MapSceneController.applyNaviDayNight(dark = navDark, autoMode = naviAutoMode)
+        }
     }
 
     /**
@@ -600,7 +609,8 @@ class BaiduNavSource : NavSource {
                 .onFailure { NavTrace.log("GUIDE", "failGuideStart removeNaviListener threw ${it.javaClass.simpleName}") }
         }
         applyNaviDisplaySettings(false)
-        MapSceneController.restoreCruiseScene("start-failed")
+        MapSceneController.restoreCruiseScene("start-failed", dark = appDark)
+        _sdkNightMode.value = null
         _sceneRevision.value += 1
         _guideView.value = null
         _active.value = false
@@ -644,10 +654,11 @@ class BaiduNavSource : NavSource {
         // so the guide-UI crash was never about who owns the map.
         NavTrace.log("GUIDE", "params addMap=false realNavi=true fullScreen=false")
         try {
-            // The navi scene owns the shared map engine; fix the palette before the guide
-            // renders its first frame, otherwise it opens on the SDK's clock-based choice.
+            // The navi scene owns the shared map engine; set the SDK's day/night setting
+            // and initial nav palette before onCreate spawns the guide engine.
+            _sdkNightMode.value = null
             MapSceneController.enterNaviScene()
-            MapSceneController.applyNaviDayNight(a, dayNightMode)
+            MapSceneController.applyNaviDayNight(dark = navDark, autoMode = naviAutoMode)
             // Default is to open guidance in "whole route overview". At a standstill the SDK
             // stays there and re-fits the camera on every manual zoom, which is exactly the
             // "map keeps snapping back to the overview" report. Start in driving view and
@@ -677,8 +688,8 @@ class BaiduNavSource : NavSource {
             // handler would exit the process silently. Re-arm immediately.
             NavTrace.arm("guide-post-oncreate")
             NavTrace.log("GUIDE", "onCreate returned ${view.javaClass.simpleName}")
-            // Guide creation reconfigures the map scene; re-assert the user's choice.
-            MapSceneController.applyNaviDayNight(a, dayNightMode)
+            // Guide creation reconfigures the map scene; re-assert the resolved day/night state.
+            MapSceneController.applyNaviDayNight(dark = navDark, autoMode = naviAutoMode)
 
             guideManager = manager
             guideSession++
@@ -820,9 +831,9 @@ class BaiduNavSource : NavSource {
                 _status.value = "导航中"
                 NavTrace.log("GUIDE", "started addMap=false")
                 Log.i(TAG, "guide started, addMap=false")
-                // onStart is when the SDK re-applies its own auto day/night decision;
-                // assert the user's choice again after it.
-                activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
+                // onStart is when the SDK initializes its auto day/night engine;
+                // sync the resolved state again right after it.
+                MapSceneController.applyNaviDayNight(dark = navDark, autoMode = naviAutoMode)
                 // Re-assert display settings (multiRoute=false + clear popup layers) after
                 // the guide is actually running.
                 applyNaviDisplaySettings(true)
@@ -922,7 +933,7 @@ class BaiduNavSource : NavSource {
             if (manager != null) {
                 // P1 timing, part 1: drop the navi layers while the engine is still alive.
                 // After onDestroy the controller can already be unusable.
-                MapSceneController.restoreCruiseScene("pre-destroy")
+                MapSceneController.restoreCruiseScene("pre-destroy", dark = appDark)
                 runCatching { manager.removeNaviListener(naviListener) }
                     .onFailure { NavTrace.log("GUIDE", "removeNaviListener threw ${it.javaClass.simpleName}") }
             }
@@ -950,7 +961,8 @@ class BaiduNavSource : NavSource {
             // the SDK ended guidance itself before we got here) the old code skipped the
             // whole restore, which left the destination pin, the navi palette and the
             // guidance zoom on the shared engine until the process restarted.
-            MapSceneController.restoreCruiseScene("post-destroy")
+            MapSceneController.restoreCruiseScene("post-destroy", dark = appDark)
+            _sdkNightMode.value = null
             _sceneRevision.value += 1
             val session = guideSession
             cancelRestoreVerify()
@@ -958,7 +970,7 @@ class BaiduNavSource : NavSource {
                 // A new guide or route plan within 600 ms owns the scene now; the old verify
                 // must not clear a newly planned route or restore cruise over it (VA-N04).
                 if (session == guideSession && !guideActive && !routeReady && planHandler == null) {
-                    MapSceneController.restoreCruiseScene("verify")
+                    MapSceneController.restoreCruiseScene("verify", dark = appDark)
                 }
             }
             restoreVerifyTask = verifyTask
@@ -1142,16 +1154,26 @@ class BaiduNavSource : NavSource {
         }
 
         override fun onDayNightChanged(mode: IBNaviListener.DayNightMode?) = guardedActive("onDayNightChanged") { session ->
-            // The SDK re-decides day/night by wall-clock time. Treat every change as a
-            // hint to re-assert the user's choice and log it, instead of silently
-            // letting the map flip under the driver.
-            NavTrace.log("SCENE", "onDayNightChanged sdk=$mode user=$dayNightMode")
-            // The SDK may call this on a non-main thread; the scene controller is not
-            // thread-safe. Apply the user's choice on the main thread and only while
-            // this guide is still the active one.
+            NavTrace.log("SCENE", "onDayNightChanged sdk=$mode auto=$naviAutoMode navDark=$navDark")
             mainHandler.post {
                 if (!guideActive || session != guideSession) return@post
-                activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
+                if (naviAutoMode) {
+                    // Light / light-system mode with night anti-glare enabled: follow the SDK's
+                    // auto sunrise/sunset/tunnel decision and propagate it to our TextureMapView.
+                    val sdkNight = when (mode) {
+                        IBNaviListener.DayNightMode.NIGHT -> true
+                        IBNaviListener.DayNightMode.DAY -> false
+                        else -> null
+                    }
+                    if (sdkNight != null) {
+                        _sdkNightMode.value = sdkNight
+                        navDark = sdkNight
+                        MapSceneController.applyNaviDayNight(dark = sdkNight, autoMode = true)
+                    }
+                } else {
+                    // Forced dark mode: re-assert locked night palette so the SDK cannot flip to day.
+                    MapSceneController.applyNaviDayNight(dark = true, autoMode = false)
+                }
             }
         }
     }

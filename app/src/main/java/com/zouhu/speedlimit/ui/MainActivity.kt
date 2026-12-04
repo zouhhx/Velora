@@ -3,6 +3,7 @@ package com.zouhu.speedlimit.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -10,7 +11,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
 import com.zouhu.speedlimit.data.nav.NavTrace
@@ -18,10 +25,13 @@ import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.service.CruiseService
 import com.zouhu.speedlimit.ui.screen.CruiseScreen
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
+import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -76,7 +86,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContent {
-            SpeedLimitMeterTheme {
+            val appearanceFlow = remember(settingsRepo) {
+                settingsRepo.settings.map { it.appearanceMode }.distinctUntilChanged()
+            }
+            val appearanceMode by appearanceFlow.collectAsStateWithLifecycle(
+                initialValue = settingsRepo.latest.appearanceMode,
+            )
+            val appDark = ThemePolicy.isAppDark(appearanceMode, isSystemInDarkTheme())
+            SideEffect {
+                window.setBackgroundDrawable(ColorDrawable(if (appDark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()))
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !appDark
+                    isAppearanceLightNavigationBars = !appDark
+                }
+            }
+            SpeedLimitMeterTheme(darkTheme = appDark) {
                 val viewModel: CruiseViewModel = viewModel()
                 CruiseScreen(viewModel)
             }

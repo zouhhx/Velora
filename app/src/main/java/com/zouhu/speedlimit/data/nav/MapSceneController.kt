@@ -1,11 +1,11 @@
 package com.zouhu.speedlimit.data.nav
 
-import android.content.Context
-import android.content.res.Configuration
 import android.os.Bundle
+import com.baidu.mapapi.map.BMThemeMode
 import com.baidu.mapapi.map.TextureMapView
 import com.baidu.mapsdkplatform.comapi.commonutils.DayNightModeManager
 import com.baidu.navisdk.adapter.BaiduNaviManagerFactory
+import com.baidu.navisdk.adapter.IBNOuterSettingParams
 import com.baidu.navisdk.comapi.mapcontrol.BNMapController
 import com.baidu.navisdk.comapi.mapcontrol.NavMapManager
 import com.baidu.navisdk.comapi.mapcontrol.NavMapModeManager
@@ -28,12 +28,9 @@ import com.baidu.platform.comapi.map.MapController
  *    layers, so they must be cleared here and the layer mode returned to BROWSE_MAP.
  */
 object MapSceneController {
-    const val MODE_DAY = "day"
-    const val MODE_NIGHT = "night"
-    const val MODE_SYSTEM = "system"
-
     // com.baidu.navisdk.comapi.mapcontrol.MapParams.Const.MapStyleMode
     private const val STYLE_MAP_DAY = 2
+    private const val STYLE_MAP_NIGHT = 3
     private const val STYLE_NAV_DAY = 4
     private const val STYLE_NAV_NIGHT = 5
 
@@ -42,8 +39,11 @@ object MapSceneController {
     // 2 = slight navi; 5 = route result.
     private const val NAVI_MAP_MODE_BROWSE = 0
 
-    // MapController.forceSetMapThemeScene: theme 1 = normal day, scene 0 = normal browse.
+    // MapController.forceSetMapThemeScene / switchDayOrDarkTheme:
+    // theme 1 = BMThemeMode.MapThemeModeDefault, theme 21 = BMThemeMode.MapThemeModeDark,
+    // scene 0 = normal browse.
     private const val MAP_THEME_NORMAL = 1
+    private const val MAP_THEME_DARK = 21
     private const val MAP_SCENE_NORMAL = 0
 
     // MapParams.Const.LayerMode / LayerType
@@ -69,17 +69,32 @@ object MapSceneController {
         LAYER_TYPE_ROUTE_UGC,
     )
 
-    fun isValidMode(mode: String): Boolean = mode in setOf(MODE_DAY, MODE_NIGHT, MODE_SYSTEM)
-
-    /** "system" follows the phone's dark-mode flag; never the clock. */
-    fun naviStyle(context: Context, mode: String): Int = when (mode) {
-        MODE_DAY -> STYLE_NAV_DAY
-        MODE_NIGHT -> STYLE_NAV_NIGHT
-        else -> {
-            val night = (context.resources.configuration.uiMode and
-                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            if (night) STYLE_NAV_NIGHT else STYLE_NAV_DAY
+    /**
+     * Apply day/dark base-map theme directly to our own [TextureMapView].
+     *
+     * Because guidance runs with `ADD_MAP = false`, Baidu's internal `maplayer` helper
+     * cannot reach our [TextureMapView]. Calling both the public [BMThemeMode] API
+     * (theme 21 vs 1) and `MapController.switchDayOrDarkTheme` switches the actual
+     * rendered map tiles and background reliably in both browse and guidance modes.
+     */
+    fun applyMapTheme(view: TextureMapView, dark: Boolean): Boolean {
+        val themeMode = if (dark) BMThemeMode.MapThemeModeDark else BMThemeMode.MapThemeModeDefault
+        val themeId = if (dark) MAP_THEME_DARK else MAP_THEME_NORMAL
+        var ok = false
+        runCatching {
+            view.map.setMapThemeMode(themeMode)
+            ok = true
+        }.onFailure {
+            NavTrace.log("SCENE", "setMapThemeMode($themeMode) threw ${it.javaClass.simpleName}")
         }
+        runCatching {
+            view.map.mapTextureView?.controller?.switchDayOrDarkTheme(themeId, dark)
+            ok = true
+        }.onFailure {
+            NavTrace.log("SCENE", "switchDayOrDarkTheme($themeId,$dark) threw ${it.javaClass.simpleName}")
+        }
+        NavTrace.log("SCENE", "applyMapTheme dark=$dark themeId=$themeId ok=$ok")
+        return ok
     }
 
     /**
@@ -103,21 +118,41 @@ object MapSceneController {
     }
 
     /**
-     * Apply the user's choice to the navi map. Called before the guide is created, right
-     * after it is created, and again after onStart — the SDK re-applies its own auto
-     * decision at several points, so one call is not enough.
+     * Apply day/night mode to the Baidu navigation engine.
+     *
+     * Uses the official 9.0.2 `IBNProfessionalNaviSetting.setDayNightMode` API
+     * (`DAY_NIGHT_MODE_AUTO = 1`, `DAY_NIGHT_MODE_DAY = 2`, `DAY_NIGHT_MODE_NIGHT = 3`)
+     * together with `BNMapController.setNightMode` and `setDayNightMode` so both the
+     * SDK's internal auto-day-night state machine and native nav layers stay aligned.
      */
-    fun applyNaviDayNight(context: Context, mode: String): Boolean {
-        val style = naviStyle(context, mode)
+    fun applyNaviDayNight(dark: Boolean, autoMode: Boolean): Boolean {
+        val settingMode = when {
+            autoMode -> IBNOuterSettingParams.DayNightMode.DAY_NIGHT_MODE_AUTO
+            dark -> IBNOuterSettingParams.DayNightMode.DAY_NIGHT_MODE_NIGHT
+            else -> IBNOuterSettingParams.DayNightMode.DAY_NIGHT_MODE_DAY
+        }
+        val settingOk = runCatching {
+            BaiduNaviManagerFactory.getProfessionalNaviSettingManager()
+                .setDayNightMode(settingMode, 0)
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "proSetting.setDayNightMode($settingMode) threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+
+        val style = if (dark) STYLE_NAV_NIGHT else STYLE_NAV_DAY
         val c = controller()
-        val applied = runCatching { c?.setDayNightMode(style) ?: false }
+        val nightOk = runCatching { c?.setNightMode(dark) ?: false }
+            .onFailure { NavTrace.log("SCENE", "setNightMode($dark) threw ${it.javaClass.simpleName}") }
+            .getOrDefault(false)
+        val styleOk = runCatching { c?.setDayNightMode(style) ?: false }
             .onFailure { NavTrace.log("SCENE", "setDayNightMode($style) threw ${it.javaClass.simpleName}") }
             .getOrDefault(false)
         NavTrace.log(
             "SCENE",
-            "navi dayNight mode=$mode style=$style applied=$applied mapSdkMode=${mapSdkMode()}",
+            "navi dayNight dark=$dark auto=$autoMode settingMode=$settingMode " +
+                "settingOk=$settingOk nightOk=$nightOk style=$style styleOk=$styleOk mapSdkMode=${mapSdkMode()}",
         )
-        return applied
+        return settingOk || nightOk || styleOk
     }
 
     /**
@@ -131,7 +166,7 @@ object MapSceneController {
      * engine layers, which is exactly what stayed on screen after an exit. Leaving the
      * guide layer mode is also what restores single-finger panning.
      */
-    fun restoreCruiseScene(stage: String) {
+    fun restoreCruiseScene(stage: String, dark: Boolean = false) {
         val c = controller()
         if (c == null) {
             NavTrace.log("SCENE", "restore($stage) skipped: controller unavailable")
@@ -212,7 +247,9 @@ object MapSceneController {
         runCatching { c.setEndNodeNameVisible(false) }
         runCatching { c.setMap2DLook(true) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) setMap2DLook threw ${it.javaClass.simpleName}") }
-        val day = runCatching { c.setDayNightMode(STYLE_MAP_DAY) }.getOrDefault(false)
+        val browseStyle = if (dark) STYLE_MAP_NIGHT else STYLE_MAP_DAY
+        runCatching { c.setNightMode(dark) }
+        val day = runCatching { c.setDayNightMode(browseStyle) }.getOrDefault(false)
         // Apply style first, then the layer switches: a style change can reset POI/traffic
         // flags, and the last write must be the browse state.
         val trafficOff = runCatching { c.showTrafficMap(false) }.isSuccess
@@ -235,20 +272,22 @@ object MapSceneController {
      * Reset the TextureMapView's own MapController theme/scene/control mode back to
      * normal browse after a navigation session ends.
      */
-    fun restoreTextureMapController(view: TextureMapView) {
+    fun restoreTextureMapController(view: TextureMapView, dark: Boolean = false) {
         runCatching {
             val ctrl = view.map.mapTextureView?.controller
             if (ctrl == null) {
                 NavTrace.log("SCENE", "textureCtrl restore skipped: controller null")
                 return
             }
+            val themeId = if (dark) MAP_THEME_DARK else MAP_THEME_NORMAL
             val before = "navi=${ctrl.isNaviMode} theme=${ctrl.mapTheme} scene=${ctrl.mapScene}"
-            val themeOk = ctrl.forceSetMapThemeScene(MAP_THEME_NORMAL, MAP_SCENE_NORMAL, Bundle())
+            val themeOk = ctrl.forceSetMapThemeScene(themeId, MAP_SCENE_NORMAL, Bundle())
             val modeRet = ctrl.setMapControlMode(MapController.MapControlMode.DEFAULT)
+            applyMapTheme(view, dark)
             val after = "navi=${ctrl.isNaviMode} theme=${ctrl.mapTheme} scene=${ctrl.mapScene}"
             NavTrace.log(
                 "SCENE",
-                "textureCtrl restore before=($before) themeOk=$themeOk modeRet=$modeRet after=($after)",
+                "textureCtrl restore dark=$dark before=($before) themeOk=$themeOk modeRet=$modeRet after=($after)",
             )
         }.onFailure {
             NavTrace.log("SCENE", "textureCtrl restore threw ${it.javaClass.simpleName}: ${it.message}")

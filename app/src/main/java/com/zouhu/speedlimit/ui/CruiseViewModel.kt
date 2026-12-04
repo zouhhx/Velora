@@ -22,6 +22,7 @@ import com.zouhu.speedlimit.domain.model.Lane
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.domain.model.RoadData
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
+import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +59,7 @@ data class CruiseUiState(
     val soundEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
-    val dayNightMode: String = "day",
+    val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
     /** Any usable position: the map may show. */
     val hasPosition: Boolean = false,
     /** Current link-accurate position: limit / lanes / camera / light may show. */
@@ -214,7 +215,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             soundEnabled = settings.soundEnabled,
             ttsEnabled = settings.ttsEnabled,
             keepScreenOn = settings.keepScreenOn,
-            dayNightMode = settings.dayNightMode,
+            appearanceMode = settings.appearanceMode,
             hasPosition = status.hasPosition,
             showCruiseData = status.cruiseData,
             showSpeed = status.speed,
@@ -234,7 +235,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     fun setSoundEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setSoundEnabled(v) } }
     fun setTtsEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setTtsEnabled(v) } }
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { settingsRepo.setKeepScreenOn(v) } }
-    fun setDayNightMode(v: String) { viewModelScope.launch { settingsRepo.setDayNightMode(v) } }
+    fun setAppearanceMode(v: String) { viewModelScope.launch { settingsRepo.setAppearanceMode(v) } }
     fun setDirectAk(v: String) { viewModelScope.launch { settingsRepo.setDirectAk(v) } }
     fun setServerSk(v: String) { viewModelScope.launch { settingsRepo.setServerSk(v) } }
     fun setMimoKey(v: String) { viewModelScope.launch { settingsRepo.setMimoKey(v) } }

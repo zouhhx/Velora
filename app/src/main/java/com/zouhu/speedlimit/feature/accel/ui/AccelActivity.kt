@@ -2,17 +2,26 @@ package com.zouhu.speedlimit.feature.accel.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.feature.accel.AccelViewModel
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
+import com.zouhu.speedlimit.ui.theme.ThemePolicy
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Standalone performance-test host, reached only from Settings.
@@ -27,15 +36,24 @@ class AccelActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
-        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val settingsRepo = AppGraph.settingsRepository(this)
         setContent {
-            // The performance screen deliberately uses the same light SlmColors as the
-            // settings/home family even when the system is in dark mode.
-            SpeedLimitMeterTheme(darkTheme = false) {
+            val appearanceFlow = remember(settingsRepo) {
+                settingsRepo.settings.map { it.appearanceMode }.distinctUntilChanged()
+            }
+            val appearanceMode by appearanceFlow.collectAsStateWithLifecycle(
+                initialValue = settingsRepo.latest.appearanceMode,
+            )
+            val appDark = ThemePolicy.isAppDark(appearanceMode, isSystemInDarkTheme())
+            SideEffect {
+                window.setBackgroundDrawable(ColorDrawable(if (appDark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()))
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !appDark
+                    isAppearanceLightNavigationBars = !appDark
+                }
+            }
+            SpeedLimitMeterTheme(darkTheme = appDark) {
                 AccelScreen(viewModel = viewModel, onBack = { finish() })
             }
         }

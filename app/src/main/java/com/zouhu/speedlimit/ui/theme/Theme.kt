@@ -10,6 +10,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 val LocalSlmColors = staticCompositionLocalOf { DarkSlmColors }
+val LocalSlmDarkTheme = staticCompositionLocalOf { true }
 
 @Composable
 fun SpeedLimitMeterTheme(
@@ -25,6 +26,10 @@ fun SpeedLimitMeterTheme(
             onBackground = slm.text,
             surface = slm.surface,
             onSurface = slm.text,
+            surfaceVariant = slm.surface2,
+            onSurfaceVariant = slm.muted,
+            surfaceContainerHigh = slm.surface,
+            outline = slm.text.copy(alpha = 0.22f),
             error = slm.red,
         )
     } else {
@@ -35,10 +40,17 @@ fun SpeedLimitMeterTheme(
             onBackground = slm.text,
             surface = slm.surface,
             onSurface = slm.text,
+            surfaceVariant = slm.surface2,
+            onSurfaceVariant = slm.muted,
+            surfaceContainerHigh = slm.surface,
+            outline = slm.text.copy(alpha = 0.22f),
             error = slm.red,
         )
     }
-    CompositionLocalProvider(LocalSlmColors provides slm) {
+    CompositionLocalProvider(
+        LocalSlmColors provides slm,
+        LocalSlmDarkTheme provides darkTheme,
+    ) {
         MaterialTheme(colorScheme = scheme, typography = SlmTypography, content = content)
     }
 }
