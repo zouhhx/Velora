@@ -23,10 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 
 @Composable
@@ -61,6 +61,7 @@ fun MiniLimitSign(limit: Int?, modifier: Modifier = Modifier, size: Dp = 40.dp) 
 
 @Composable
 private fun LimitSignFace(value: Int, size: Dp, border: Dp, ring: Color) {
+    val fontSize = with(LocalDensity.current) { (size * 0.43f).toSp() }
     Box(
         modifier = Modifier
             .size(size)
@@ -72,8 +73,11 @@ private fun LimitSignFace(value: Int, size: Dp, border: Dp, ring: Color) {
         Text(
             value.toString(),
             color = Color(0xFF1A1C20),
-            fontSize = (size.value * 0.43f).sp,
+            fontSize = fontSize,
+            lineHeight = fontSize,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

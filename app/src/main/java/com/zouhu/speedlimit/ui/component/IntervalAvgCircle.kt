@@ -1,11 +1,5 @@
 package com.zouhu.speedlimit.ui.component
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +8,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 
@@ -38,18 +31,12 @@ fun IntervalAvgCircle(
 ) {
     val colors = LocalSlmColors.current
     val frac = if (limit != null && limit > 0) (avgKmh / (limit * 1.2f)).coerceIn(0f, 1f) else 0f
-    val flash = state == OverSpeedState.SEVERE
-    val infinite = rememberInfiniteTransition(label = "avg")
-    val blink by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.4f,
-        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
-        label = "blink",
-    )
-    val a = if (flash) blink else 1f
+    val a = if (state == OverSpeedState.SEVERE) rememberSevereBlinkAlpha("avg") else 1f
     val over = state == OverSpeedState.OVER || state == OverSpeedState.SEVERE
     val ringColor = if (over) colors.red else colors.mint
     val numColor = if (over) colors.red else colors.text
+    val numSize = with(LocalDensity.current) { (diameter * 0.30f).toSp() }
+    val labelSize = with(LocalDensity.current) { (diameter * 0.078f).toSp() }
 
     Box(modifier.size(diameter), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -82,14 +69,18 @@ fun IntervalAvgCircle(
             Text(
                 avgKmh.toString(),
                 color = numColor.copy(alpha = a),
-                fontSize = (diameter.value * 0.30f).sp,
-                lineHeight = (diameter.value * 0.30f).sp,
+                fontSize = numSize,
+                lineHeight = numSize,
                 fontWeight = FontWeight.Light,
+                maxLines = 1,
+                softWrap = false,
             )
             Text(
                 "区间平均",
                 color = colors.dim,
-                fontSize = (diameter.value * 0.078f).sp,
+                fontSize = labelSize,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

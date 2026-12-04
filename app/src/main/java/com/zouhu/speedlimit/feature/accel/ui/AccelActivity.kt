@@ -1,12 +1,16 @@
 package com.zouhu.speedlimit.feature.accel.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.feature.accel.AccelViewModel
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
 
@@ -39,6 +43,16 @@ class AccelActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            AppGraph.locationRepository(this).apply {
+                start()
+                refreshPermissions()
+            }
+        }
         viewModel.onHostStart()
     }
 

@@ -35,6 +35,9 @@ class AccelSpeedFilter {
             } else {
                 intervalEmaSeconds * 0.70 + dtFix * 0.30
             }
+        } else if (dtFix >= 5.0) {
+            accelEstimate = 0.0
+            intervalEmaSeconds = 0.0
         }
 
         var correctionAtFix = displaySpeed - speedMps

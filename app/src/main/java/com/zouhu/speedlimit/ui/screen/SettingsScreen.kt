@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -95,7 +97,7 @@ fun SettingsScreen(
 ) {
     val colors = LocalSlmColors.current
     val context = LocalContext.current
-    var showDataServices by remember { mutableStateOf(false) }
+    var showDataServices by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
     BackHandler(enabled = showDataServices) { showDataServices = false }
@@ -118,6 +120,10 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bg)
+            // Intercept hit-testing (like Material3 Surface) so touches on empty space
+            // never fall through to MapChrome/TextureMapView underneath, without
+            // consuming PointerEventPass.Final and cancelling child clicks/scrolls.
+            .pointerInput(Unit) {}
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -373,6 +379,7 @@ private fun DataServicesPage(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bg)
+            .pointerInput(Unit) {}
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {

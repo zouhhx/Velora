@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +50,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
@@ -81,8 +86,9 @@ private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun CruiseScreen(viewModel: CruiseViewModel) {
-    var showSettings by remember { mutableStateOf(false) }
-    var mapExpanded by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var mapExpanded by rememberSaveable { mutableStateOf(false) }
+    var wasMapExpanded by remember { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
     // Bumped by the 归中 button and when the map page collapses, so the shared map view
     // returns to the car instead of leaving the home corner map where the user browsed.
@@ -151,10 +157,14 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         )
     }
     LaunchedEffect(mapExpanded) {
-        if (!mapExpanded) {
+        if (!mapExpanded && wasMapExpanded) {
+            // Only re-center when returning from an expanded map (never on cold launch),
+            // and wait for the 620 ms zoom-continuity animation so pan does not race zoom.
+            delay(640)
             recenterResetZoom = false
             recenterKey += 1
         }
+        wasMapExpanded = mapExpanded
         if (mapExpanded) {
             delay(640)
             mapSettled = true
@@ -411,16 +421,19 @@ private fun MapLayerHost(
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
     val initialTarget = remember(viewModel) {
         val s = viewModel.state.value
         MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
     }
     var target by remember(viewModel) { mutableStateOf(initialTarget) }
-    LaunchedEffect(viewModel) {
-        while (true) {
-            val s = viewModel.state.value
-            target = MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
-            delay(500)
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val s = viewModel.state.value
+                target = MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
+                delay(500)
+            }
         }
     }
     MapLayer(
@@ -527,6 +540,7 @@ private fun MapChromeHost(
             }
         },
     )
+    val lifecycleOwner = LocalLifecycleOwner.current
     val initialStatus = remember(viewModel) {
         val s = viewModel.state.value
         MapStatus(
@@ -537,19 +551,21 @@ private fun MapChromeHost(
         )
     }
     var status by remember(viewModel) { mutableStateOf(initialStatus) }
-    LaunchedEffect(viewModel, live) {
+    LaunchedEffect(viewModel, live, lifecycleOwner) {
         if (!live) return@LaunchedEffect
-        // No text invalidation during the transform; resume the live speed once it settles.
-        delay(560)
-        while (true) {
-            val s = viewModel.state.value
-            status = MapStatus(
-                speedKmh = s.speedKmh,
-                limit = s.limit,
-                over = s.overSpeed == OverSpeedState.OVER || s.overSpeed == OverSpeedState.SEVERE,
-                trafficLight = s.trafficLight,
-            )
-            delay(120)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // No text invalidation during the transform; resume the live speed once it settles.
+            delay(560)
+            while (true) {
+                val s = viewModel.state.value
+                status = MapStatus(
+                    speedKmh = s.speedKmh,
+                    limit = s.limit,
+                    over = s.overSpeed == OverSpeedState.OVER || s.overSpeed == OverSpeedState.SEVERE,
+                    trafficLight = s.trafficLight,
+                )
+                delay(120)
+            }
         }
     }
     LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
@@ -600,6 +616,8 @@ private fun MapChromeHost(
 
 @Composable
 private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Modifier = Modifier) {
+    // Interval UI is governed by the interval state machine itself, not the nearest
+    // point camera type (a regular speed camera inside a section must not hide the avg ring).
     val inside = state.interval.phase == IntervalPhase.INSIDE
     val gaugeSize = if (landscape) 180.dp else 296.dp
     val avgSize = if (landscape) 104.dp else 128.dp
@@ -622,7 +640,7 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
         modifier = modifier.padding(top = topPad, bottom = bottomPad),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (landscape) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // No gauge without a live, accuracy-checked satellite speed. The
@@ -647,23 +665,34 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                     }
                 }
             } else {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = state.showSpeed,
-                    enter = gaugeEnter,
-                    exit = gaugeExit,
-                ) {
-                    GaugeWithSign(state, gaugeSize, signSize)
+                val showAvg = inside && state.intervalAvgVisible
+                val portraitGauge = if (showAvg) {
+                    minOf(gaugeSize, (maxHeight - avgSize - 24.dp).coerceAtLeast(160.dp))
+                } else {
+                    minOf(gaugeSize, (maxHeight - 12.dp).coerceAtLeast(160.dp))
                 }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = inside && state.intervalAvgVisible,
-                    enter = avgEnter,
-                    exit = avgExit,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                val portraitSign = portraitGauge * 0.243f
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
                 ) {
-                    IntervalAvgCircle(
-                        state.interval.avgKmh.roundToInt(), state.intervalAvg, state.intervalLimit,
-                        diameter = avgSize,
-                    )
+                    AnimatedVisibility(
+                        visible = state.showSpeed,
+                        enter = gaugeEnter,
+                        exit = gaugeExit,
+                    ) {
+                        GaugeWithSign(state, portraitGauge, portraitSign)
+                    }
+                    AnimatedVisibility(
+                        visible = showAvg,
+                        enter = avgEnter,
+                        exit = avgExit,
+                    ) {
+                        IntervalAvgCircle(
+                            state.interval.avgKmh.roundToInt(), state.intervalAvg, state.intervalLimit,
+                            diameter = avgSize,
+                        )
+                    }
                 }
             }
         }

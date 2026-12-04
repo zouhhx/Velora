@@ -300,7 +300,8 @@ public final class ZeroHundredSession {
     }
 
     public void onGnssFix(GnssFix fix) {
-        if (fix == null) return;
+        if (fix == null || fix.elapsedNanos <= 0L) return;
+        if (lastFixNs > 0L && fix.elapsedNanos <= lastFixNs) return;
 
         double kmh = fix.speedKmh();
         if (!Double.isFinite(kmh) || kmh < 0.0) return;

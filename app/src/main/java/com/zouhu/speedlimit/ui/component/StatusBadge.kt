@@ -1,11 +1,6 @@
 package com.zouhu.speedlimit.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,14 +30,7 @@ fun StatusBadge(state: OverSpeedState, modifier: Modifier = Modifier, compact: B
     val visible = state == OverSpeedState.OVER || state == OverSpeedState.SEVERE
     var lastState by remember { mutableStateOf(OverSpeedState.OVER) }
     if (visible) lastState = state
-    val flash = state == OverSpeedState.SEVERE
-    val infinite = rememberInfiniteTransition(label = "badge")
-    val blink by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.4f,
-        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
-        label = "blink",
-    )
+    val alpha = if (state == OverSpeedState.SEVERE) rememberSevereBlinkAlpha("badge") else 1f
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -58,7 +46,7 @@ fun StatusBadge(state: OverSpeedState, modifier: Modifier = Modifier, compact: B
         }
         Box(
             modifier = Modifier
-                .alpha(if (flash) blink else 1f)
+                .alpha(alpha)
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg)
                 .padding(

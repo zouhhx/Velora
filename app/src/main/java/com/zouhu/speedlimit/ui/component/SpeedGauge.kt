@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,20 +41,12 @@ fun SpeedGauge(
 ) {
     val colors = LocalSlmColors.current
     val frac = (speedKmh / 200f).coerceIn(0f, 1f)
-    val flash = overSpeed == OverSpeedState.SEVERE
-    val infinite = rememberInfiniteTransition(label = "gauge")
-    val blink by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.4f,
-        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
-        label = "blink",
-    )
-    val a = if (flash) blink else 1f
+    val a = if (overSpeed == OverSpeedState.SEVERE) rememberSevereBlinkAlpha("gauge") else 1f
     val over = overSpeed == OverSpeedState.OVER || overSpeed == OverSpeedState.SEVERE
     val numColor = if (over) colors.red else colors.text
     val track = colors.gaugeTrack
     val fillBrush = if (over) SolidColor(colors.red) else Brush.linearGradient(listOf(colors.mint, colors.blue))
-    val numberSize = (diameter.value * 0.365f).sp
+    val numberSize = with(LocalDensity.current) { (diameter * 0.365f).toSp() }
     val compact = diameter < 220.dp
 
     Box(modifier.size(diameter), contentAlignment = Alignment.Center) {
@@ -90,12 +83,16 @@ fun SpeedGauge(
                 fontSize = numberSize,
                 lineHeight = numberSize,
                 fontWeight = FontWeight.Light,
+                maxLines = 1,
+                softWrap = false,
             )
             Text(
                 "KM/H",
                 color = colors.dim,
-                fontSize = 12.sp,
+                fontSize = with(LocalDensity.current) { 12.dp.toSp() },
                 letterSpacing = 3.sp,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(top = if (compact) 6.dp else 12.dp),
             )
             Box(
@@ -108,4 +105,16 @@ fun SpeedGauge(
             }
         }
     }
+}
+
+@Composable
+internal fun rememberSevereBlinkAlpha(label: String): Float {
+    val infinite = rememberInfiniteTransition(label = label)
+    val blink by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.4f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
+        label = "blink",
+    )
+    return blink
 }

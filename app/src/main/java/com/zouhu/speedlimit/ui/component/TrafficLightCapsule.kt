@@ -43,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.zouhu.speedlimit.domain.engine.TrafficLightResolver
 import com.zouhu.speedlimit.domain.model.TrafficLightFlow
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
@@ -65,12 +68,16 @@ fun TrafficLightCapsule(
     compact: Boolean = false,
 ) {
     val colors = LocalSlmColors.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var nowMs by remember(info) { mutableStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(info) {
-        while (info != null) {
-            nowMs = System.currentTimeMillis()
-            delay(250)
+    LaunchedEffect(info, lifecycleOwner) {
+        if (info == null) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                delay(250)
+            }
         }
     }
 
@@ -112,7 +119,12 @@ fun TrafficLightCapsule(
         }
     }
     val visible = current != null && current.distanceM <= 300.0 && rows.isNotEmpty()
-    val flash = flashingAlpha()
+    // Only run the infinite flashing transition when a flashing-yellow light is actually on screen.
+    val flash = if (visible && rows.any { it.state == TrafficLightState.FLASHING_YELLOW }) {
+        flashingAlpha()
+    } else {
+        1f
+    }
 
     AnimatedVisibility(
         visible = visible,

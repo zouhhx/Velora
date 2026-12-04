@@ -20,9 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -70,6 +70,7 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     private val mode = TestMode.ZERO_100
     private val location: LocationRepository = AppGraph.locationRepository(app)
     private val store = TestStore(app)
+    private val storeExecutor = Executors.newSingleThreadExecutor()
     private val filter = AccelSpeedFilter()
     private val recent = ArrayDeque<GnssFix>()
     private val prefs = app.getSharedPreferences("velora_accel_prefs", Context.MODE_PRIVATE)
@@ -115,7 +116,10 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             while (isActive) {
                 delay(50L)
-                if (foreground) updateState()
+                if (foreground) {
+                    session?.tick(SystemClock.elapsedRealtimeNanos())
+                    updateState()
+                }
             }
         }
     }
@@ -207,9 +211,11 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         if (mode.isStationary) {
             // Reuse the old page's pre-roll injection so a driver who just stopped
             // does not have to wait another full two seconds after pressing start.
+            // Feed ALL recent fixes in chronological order (not just stationary ones)
+            // so any intervening or current movement properly resets standstill state.
             val cutoff = SystemClock.elapsedRealtimeNanos() - 4_000_000_000L
             for (fix in recent) {
-                if (fix.elapsedNanos >= cutoff && fix.speedKmh() < 0.8) {
+                if (fix.elapsedNanos >= cutoff) {
                     next.onGnssFix(fix)
                 }
             }
@@ -232,7 +238,9 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onLocation(sample: GpsSample) {
         if (!sample.hasFix || !sample.hasSpeed || sample.elapsedRealtimeNanos <= 0L) return
-        if (sample.source != LocationSource.GPS && sample.source != LocationSource.FUSED) return
+        // Only trust real GNSS/Doppler speed (or FUSED carrying borrowed GNSS speed).
+        if (sample.source != LocationSource.GPS && !sample.speedFromGnss) return
+        if (lastFixNanos > 0L && sample.elapsedRealtimeNanos <= lastFixNanos) return
 
         val fix = GnssFix(
             sample.elapsedRealtimeNanos,
@@ -249,8 +257,10 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
             recent.removeFirst()
         }
         filter.onFix(sample.speedMps, fix.elapsedNanos)
-        session?.onGnssFix(fix)
-        updateState()
+        if (foreground) {
+            session?.onGnssFix(fix)
+            updateState()
+        }
     }
 
     private fun updateState() {
@@ -326,10 +336,10 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveRecord(record: TestRecord) {
-        viewModelScope.launch(Dispatchers.IO) {
+        storeExecutor.execute {
             runCatching { store.save(record) }
             val best = runCatching { store.bestValid(mode) }.getOrNull()
-            withContext(Dispatchers.Main.immediate) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
                 bestRecord = best
                 updateState()
             }
@@ -337,9 +347,9 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadHistory() {
-        viewModelScope.launch(Dispatchers.IO) {
+        storeExecutor.execute {
             val best = runCatching { store.bestValid(mode) }.getOrNull()
-            withContext(Dispatchers.Main.immediate) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
                 bestRecord = best
                 updateState()
             }
@@ -375,8 +385,10 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        store.close()
         assistSensor.stop()
+        // Close SQLite only after any queued saveRecord() completes, off the main thread.
+        storeExecutor.execute { runCatching { store.close() } }
+        storeExecutor.shutdown()
         super.onCleared()
     }
 }
