@@ -75,6 +75,7 @@ import com.zouhu.speedlimit.feature.accel.ui.AccelActivity
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 
 private const val GITHUB_URL = "https://github.com/zouhhx/Velora"
+private const val GITHUB_LABEL = "github.com/zouhhx/Velora"
 private val SettingsEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 data class SettingsUi(
@@ -146,33 +147,21 @@ fun SettingsScreen(
                     .weight(1f)
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                SettingsSection(title = "驾驶与播报") {
+                SettingsSection(title = "提醒") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "超速预警阈值",
-                                color = colors.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                "+${state.thresholdPct}%",
-                                color = colors.mint,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                        Text(
+                            "超速阈值",
+                            color = colors.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(0, 5, 10, 15, 20).forEach { value ->
                                 Segment(
@@ -184,31 +173,13 @@ fun SettingsScreen(
                         }
                     }
                     SettingsDivider()
-                    ToggleRow(
-                        label = "超速提示音",
-                        subtitle = "车速超过限速阈值时发出警示音",
-                        checked = state.soundEnabled,
-                        onChange = onSound,
-                    )
+                    ToggleRow("超速提示音", state.soundEnabled, onSound)
                     SettingsDivider()
-                    ToggleRow(
-                        label = "导航语音播报",
-                        subtitle = "播报导航路口转向与电子眼提示",
-                        checked = state.ttsEnabled,
-                        onChange = onTts,
-                    )
+                    ToggleRow("导航语音播报", state.ttsEnabled, onTts)
                 }
 
-                SettingsSection(
-                    title = "画面与显示",
-                    footer = "导航地图日夜模式在导航开始时生效，不按时段自动切换。",
-                ) {
-                    ToggleRow(
-                        label = "保持屏幕常亮",
-                        subtitle = "巡航与导航期间防止自动息屏",
-                        checked = state.keepScreenOn,
-                        onChange = onKeepScreenOn,
-                    )
+                SettingsSection(title = "显示") {
+                    ToggleRow("保持屏幕常亮", state.keepScreenOn, onKeepScreenOn)
                     SettingsDivider()
                     Column(
                         modifier = Modifier
@@ -241,7 +212,6 @@ fun SettingsScreen(
                 SettingsSection(title = "工具与服务") {
                     NavigationRow(
                         title = "零百加速",
-                        subtitle = "0–100 km/h · 分段计时与历史最佳",
                         onClick = {
                             runCatching {
                                 context.startActivity(Intent(context, AccelActivity::class.java))
@@ -251,17 +221,15 @@ fun SettingsScreen(
                     SettingsDivider()
                     NavigationRow(
                         title = "数据服务与密钥",
-                        subtitle = serviceSummary(state),
                         statusColor = serviceSummaryColor(state),
                         onClick = { showDataServices = true },
                     )
                 }
 
                 if (BuildConfig.DEBUG) {
-                    SettingsSection(title = "开发诊断") {
+                    SettingsSection(title = "诊断") {
                         NavigationRow(
                             title = "超视距路测诊断",
-                            subtitle = "查看实时 WS 数据流与红绿灯字段",
                             onClick = {
                                 runCatching {
                                     context.startActivity(
@@ -276,7 +244,6 @@ fun SettingsScreen(
                         SettingsDivider()
                         NavigationRow(
                             title = "导航诊断与日志",
-                            subtitle = "查看导航轨迹并导出诊断日志",
                             onClick = {
                                 runCatching {
                                     context.startActivity(
@@ -291,10 +258,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsSection(
-                    title = "关于",
-                    footer = "本机保存的 AK/Key 仅保存在应用私有加密存储中，不写入日志；开源构建默认不含任何真实密钥。",
-                ) {
+                SettingsSection(title = "关于") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -302,52 +266,29 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f).padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                "Velora",
-                                color = colors.text,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "巡航限速与导航助手",
-                                color = colors.muted,
-                                fontSize = 11.5.sp,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(colors.surface2)
-                                .border(
-                                    1.dp,
-                                    colors.text.copy(alpha = 0.08f),
-                                    RoundedCornerShape(999.dp),
-                                )
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                "v${BuildConfig.VERSION_NAME}",
-                                color = colors.muted,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
+                        Text(
+                            "Velora",
+                            color = colors.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            "v${BuildConfig.VERSION_NAME}",
+                            color = colors.muted,
+                            fontSize = 13.sp,
+                        )
                     }
                     SettingsDivider()
                     NavigationRow(
-                        title = "GitHub 开源项目",
-                        subtitle = GITHUB_URL,
-                        subtitleColor = colors.mint,
+                        title = "GitHub",
+                        trailingText = GITHUB_LABEL,
+                        trailingColor = colors.mint,
                         onClick = {
                             val opened = runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
                             }.isSuccess
                             if (!opened) {
-                                Toast.makeText(context, "未找到可打开链接的浏览器", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "未找到浏览器", Toast.LENGTH_SHORT).show()
                             }
                         },
                     )
@@ -397,17 +338,17 @@ private enum class SecretField(
 ) {
     SERVER_AK(
         "服务端 AK",
-        "百度服务端 AK（超视距/HTTP 巡航/红绿灯）。保存后立即重连。",
+        "百度服务端 AK，保存后立即重连。",
         "粘贴服务端 AK",
     ),
     MIMO(
         "MiMo / TTS Key",
-        "小米 MiMo 语音合成 Key；保存后下一次播报生效。",
+        "保存后下一次播报生效。",
         "粘贴 MiMo Key",
     ),
     MAP(
         "Android 应用端 AK",
-        "地图/导航/搜索 AK，必须绑定包名 com.zouhu.speedlimit 与签名 SHA-1；保存后重启 App。",
+        "需绑定包名 com.zouhu.speedlimit 与签名 SHA-1，保存后重启生效。",
         "粘贴 Android 应用端 AK",
     ),
 }
@@ -451,12 +392,9 @@ private fun DataServicesPage(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            SettingsSection(
-                title = "密钥配置",
-                footer = "修改服务端 AK 会立即重连；修改 Android 应用端 AK 需重启应用后生效。",
-            ) {
+            SettingsSection(title = "密钥配置") {
                 SecretRow(
                     label = "服务端 AK",
                     masked = state.serverAkMasked,
@@ -484,7 +422,7 @@ private fun DataServicesPage(
                 )
             }
 
-            SettingsSection(title = "实时服务状态") {
+            SettingsSection(title = "服务状态") {
                 ServiceStatusRow("超视距", state.serviceStatus.horizon)
                 SettingsDivider()
                 ServiceStatusRow("红绿灯", state.serviceStatus.lamp)
@@ -510,11 +448,6 @@ private fun DataServicesPage(
                         visualTransformation = PasswordVisualTransformation(),
                         placeholder = { Text(field.placeholder) },
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        "留空不会保存；如需清除本机值，请使用“恢复内置”。",
-                        color = colors.dim,
-                        fontSize = 10.5.sp,
                     )
                 }
             },
@@ -546,9 +479,9 @@ private fun DataServicesPage(
             text = {
                 Text(
                     if (field == SecretField.MAP) {
-                        "将清除本机保存的地图 AK，改用构建内置值。重启 App 后生效。"
+                        "清除本机地图 AK 并恢复内置值，重启后生效。"
                     } else {
-                        "将清除本机保存的值，改用构建内置值；若构建也未配置，则该项保持未配置。"
+                        "清除本机配置并恢复内置值。"
                     },
                 )
             },
@@ -611,7 +544,6 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
 @Composable
 private fun SettingsSection(
     title: String,
-    footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalSlmColors.current
@@ -631,15 +563,6 @@ private fun SettingsSection(
                 .border(1.dp, colors.text.copy(alpha = 0.07f), RoundedCornerShape(18.dp)),
             content = content,
         )
-        if (!footer.isNullOrBlank()) {
-            Text(
-                footer,
-                color = colors.dim,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 7.dp),
-            )
-        }
     }
 }
 
@@ -656,8 +579,8 @@ private fun SettingsDivider() {
 @Composable
 private fun NavigationRow(
     title: String,
-    subtitle: String,
-    subtitleColor: Color? = null,
+    trailingText: String? = null,
+    trailingColor: Color? = null,
     statusColor: Color? = null,
     onClick: () -> Unit,
 ) {
@@ -668,37 +591,31 @@ private fun NavigationRow(
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.weight(1f).padding(end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                title,
-                color = colors.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+        Text(
+            title,
+            color = colors.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        if (statusColor != null) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(statusColor),
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (statusColor != null) {
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(statusColor),
-                    )
-                }
-                Text(
-                    subtitle,
-                    color = subtitleColor ?: colors.muted,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        }
+        if (trailingText != null) {
+            Text(
+                trailingText,
+                color = trailingColor ?: colors.muted,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         RowChevron(colors.dim)
     }
@@ -738,9 +655,9 @@ private fun SecurityCodeRow(context: Context) {
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                "当前安全码（SHA-1 / 包名）",
+                "当前安全码",
                 color = colors.muted,
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
             )
             Text(
                 sha1,
@@ -773,27 +690,6 @@ private fun SecurityCodeRow(context: Context) {
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
-}
-
-private fun serviceSummary(state: SettingsUi): String {
-    if (!state.serverAkConfigured) return "未配置服务端 AK"
-    val http = when (state.serviceStatus.cruise) {
-        ServiceHealth.ACTIVE -> "HTTP 正常"
-        ServiceHealth.EXPIRED -> "HTTP 不可用"
-        ServiceHealth.QUOTA -> "HTTP 配额用尽"
-        ServiceHealth.CONNECTING -> "HTTP 连接中"
-        else -> "HTTP 待连接"
-    }
-    val advanced = when {
-        state.serviceStatus.horizon == ServiceHealth.ACTIVE &&
-            state.serviceStatus.lamp == ServiceHealth.ACTIVE -> "超视距/红绿灯正常"
-        state.serviceStatus.horizon == ServiceHealth.EXPIRED ||
-            state.serviceStatus.lamp == ServiceHealth.EXPIRED -> "超视距/红绿灯不可用"
-        state.serviceStatus.horizon == ServiceHealth.QUOTA ||
-            state.serviceStatus.lamp == ServiceHealth.QUOTA -> "超视距/红绿灯配额用尽"
-        else -> "超视距/红绿灯检查中"
-    }
-    return "$http · $advanced"
 }
 
 @Composable
@@ -839,7 +735,7 @@ private fun SecretRow(
         ) {
             Text(label, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(
-                if (configured) "已配置：$masked" else "未配置",
+                if (configured) masked else "未配置",
                 color = if (configured) colors.muted else colors.amber,
                 fontSize = 11.5.sp,
                 maxLines = 1,
@@ -898,7 +794,7 @@ private fun ServiceStatusRow(label: String, health: ServiceHealth) {
                     .background(color),
             )
             Text(
-                if (health == ServiceHealth.UNCONFIGURED) "未配置（不请求）" else health.label(),
+                if (health == ServiceHealth.UNCONFIGURED) "未配置" else health.label(),
                 color = color,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -910,7 +806,6 @@ private fun ServiceStatusRow(label: String, health: ServiceHealth) {
 @Composable
 private fun ToggleRow(
     label: String,
-    subtitle: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
@@ -919,26 +814,17 @@ private fun ToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Text(
+            label,
+            color = colors.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f).padding(end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                label,
-                color = colors.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                subtitle,
-                color = colors.muted,
-                fontSize = 11.5.sp,
-            )
-        }
+        )
         Switch(
             checked = checked,
             onCheckedChange = onChange,
