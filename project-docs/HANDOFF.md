@@ -1,31 +1,31 @@
 # HANDOFF.md — Velora 开发交接基线（post-v2.9.5）
 
-> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；当前 `main` 已推进至 **`9db33d5`**（2026-12-04，在 `v2.9.5` 之后累计 21 个提交，尚未打新版本 tag）。
-> 产物：最新全量测试包 `D:/1/Velora-theme-night-nav-debug.apk`（SHA-256：`A1B0B4BBC720D2874C86006D02BD89503D5DA0701A6FFD40BCC9EFF3B9BCEDC2`）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物；`dist/Velora-preview-debug.apk` 仍保留 2.9.4/36 历史封版（不覆盖）。
-> 自动化：JVM **210 / 0 failures / 2 live skipped**；`lintDebug` **0 errors**；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
+> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；当前 `main` 最新代码提交已推进至 **`5c8d497`**（2026-12-04，尚未打新版本 tag）。
+> 产物：最新全量测试包 `D:/1/Velora-nav-tts-modes-debug.apk`（SHA-256：`0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B`）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物；`dist/Velora-preview-debug.apk` 仍保留 2.9.4/36 历史封版（不覆盖）。
+> 自动化：JVM **222 / 220 passed / 0 failures / 2 live skipped**；`lintDebug` 0 新增错误；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
 
 ---
 
 ## 1. 一句话现状
 
-在 `v2.9.5`（`d589dcd`）基础上，本阶段按单主题分批完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**，以及 **百度 Map-Navi 9.0.2 日夜机制字节码排查 + 全局外观模式与导航夜间防眩目联动**。全部改动已合入 `main`（`9db33d5`），自动化测试 210 条全绿、Lint 0 错误，**尚待真机逐项实测验收**。
+在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**，以及最新一轮 **导航路试问题集中修复（HUD 重叠、起步相机跳变、`turn_*.png` 转向解析、`2cross`/`3cross` 车道解析与矢量重绘、>500m 播报距离取整）与导航语音双来源 / 百度原生 4 档位 / MiMo-V2.5-TTS 5 音色扩展**。全部代码已合入 `main`（`5c8d497`），自动化测试 222 条（220 通过 / 2 真网跳过），左下角 HUD 重叠已真机验证解决，其余改动**尚待真机路试验收**。
 
 ## 2. 当前事实快照
 
 | 项 | 值 |
 |---|---|
-| 当前分支 / HEAD | `main` / **`9db33d5`**（2026-12-04） |
-| 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；本阶段 21 个提交尚未打新 tag |
+| 当前分支 / 最新代码提交 | `main` / **`5c8d497`**（2026-12-04） |
+| 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；post-v2.9.5 尚未打新 tag |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入） |
-| 最新测试 APK | `D:/1/Velora-theme-night-nav-debug.apk`（含 `local.properties` 凭据，**不外发**） |
-| 最新 APK SHA-256 | `A1B0B4BBC720D2874C86006D02BD89503D5DA0701A6FFD40BCC9EFF3B9BCEDC2` |
-| 阶段参考包 | `D:/1/Velora-settings-ui-debug.apk`（`c6b614b`，已传 Google Drive）、`D:/1/Velora-v2.9.5-public.apk`（公开包） |
+| 最新测试 APK | `D:/1/Velora-nav-tts-modes-debug.apk`（含 `local.properties` 凭据，**不外发**） |
+| 最新 APK SHA-256 | `0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B` |
+| 阶段参考包 | `D:/1/Velora-nav-roadfix-debug.apk`（`242BA23C...`）、`D:/1/Velora-nav-ui-fix-debug.apk`（`95DF2470...`）、`D:/1/Velora-theme-night-nav-debug.apk`（`A1B0B4BB...`）、`D:/1/Velora-v2.9.5-public.apk`（公开包） |
 | `dist/` 历史封版 | `dist/Velora-preview-debug.apk`（2.9.4/36，保持未覆盖） |
-| 自动化验证 | JVM **210 / 0 failures / 2 live skipped**；`lintDebug` **0 errors** |
+| 自动化验证 | JVM **222 / 220 passed / 0 failures / 2 live skipped**；`lintDebug` 0 新增错误 |
 | instrumentation | 4/4（2.9.4 SM-S9210 历史记录；本阶段未重跑） |
 
-## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§35）
+## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§36）
 
 1. **README 完善与历史脱敏**（`3f18d96`..`7c0fa00`）：完善根目录 `README.md`，脱敏身份信息并记录 Git 历史重写。
 2. **全量四模块 Bug 审计与 6 批修复**（`09d23d3`..`0b18a2c`）：
@@ -37,23 +37,32 @@
 4. **全局外观模式 + 百度导航夜间防眩目**（`9db33d5`）：
    - 字节码查明旧版导航夜间失效根因：`ADD_MAP=false` 下必须直接对自建 `TextureMapView` 调 `BaiduMap.setMapThemeMode(BMThemeMode.MapThemeModeDark/Default)`（主题 ID `21`/`1`）+ `MapController.switchDayOrDarkTheme`，并在 `setMapType(MAP_TYPE_NORMAL)` 之后重新应用；导航侧须走官方 `getProfessionalNaviSettingManager().setDayNightMode(AUTO=1 / DAY=2 / NIGHT=3, 0)` + `BNMapController.setNightMode`。
    - 落地 `ThemePolicy`（+6 条单测）：设置页改为全局「外观模式」（跟随系统 / 浅色模式 / 深色模式）；深色模式全天锁暗；浅色模式及浅色系统进入导航时自动开启夜间防眩目（SDK `onDayNightChanged` 优先、`18:00–06:00` 兜底），退出导航即恢复浅色；`MainActivity`/`SettingsActivity`/`DataServicesActivity`/`AccelActivity`/`Theme.kt`/`NavSearchScreen` 全部完成深色适配。
+5. **导航路试修复与语音播报双来源 / MiMo 多音色扩展**（`5c8d497`）：
+   - **导航 HUD 重叠与起步视角跳变修复**：重构 `NavHud` 底部叠放排版彻底消除车速卡与 ETA 胶囊压边重叠（**已真机验证解决**），补充 `NavHudFormatTest`（+3 条）；移除启动阶段多余相机写入、`setAutoScale` 滞后设置与重复主题刷新，减轻起导航视角跳变。
+   - **转向解析、车道解码、矢量箭头与 >500m 播报修复**：`parseNavManeuver` 补全全部 96 种 `carnavi:9.0.2` 运行时 `turn_*.png` 文件名映射（彻底解决真实左右转误报“直行”）；`LaneDrawableMapper` 解码 `2cross_turn_left`/`2cross_turn_right`/`3cross*` 复合车道并按 `!isGray` 判推荐态；`NavHud` 重绘圆角直角分叉与各向车道/转向箭头；`NavVoiceText` 550–1000m 按最近百米四舍五入且按 `cue.key` 去重（500/300/100/50m 节点不变）。
+   - **导航语音双来源、百度原生 4 档与 MiMo-V2.5-TTS 音色**：设置页「导航语音播报」开启后平滑展开「播报内容」（`精简播报` / `百度原生`）、「播报档位」（`详细`/`简洁`/`仅警示`/`静音`，映射 `IBNOuterSettingParams.VoiceMode`）与「播报音色」（`默认`/`冰糖`/`茉莉`/`苏打`/`白桦`）；接入 `IBNOuterTTSPlayerCallback`（含 `getTTSState()` 与 `setTTSPlayStatus`）+ `BaiduTtsTextSanitizer`（剥离小写多音字拼音、转译音效占位词）+ `NativeTtsDispatcher`（有界顺序队列、`preempt` 打断、8s 过期丢弃、4s 去重）+ `TtsPlayer.speakAndWait()`；补 `VoiceConfigTest`（+4）、`NativeTtsDispatcherTest`（+3）。
 
 ## 4. 下一会话待办与真机实测清单（TODO）
 
-> **原则：以下各项目前均为“代码 + 单测通过，待真机验证”，未拿到真机实测结果前不得标记为已验证。**
+> **原则：以下各项除已标明“已真机验证”者外，目前均为“代码 + 单测通过，待真机验证”，未拿到真机实测结果前不得标记为已验证。**
 
-1. **主题与导航夜间防眩目实测（优先级 P0）**：
+1. **导航路试修复与语音模式实测（优先级 P0）**：
+   - 路试确认真实左右转/丁字路口转向图标与语音不再误报“直行”，起步 600–900m 播报就近百米且 500m 内节点准确；
+   - 确认“直行+左转”等 `2cross`/`3cross` 组合车道完整显示，丁字路口左右转直角分叉箭头与各向主箭头视觉自然；
+   - 静止起步观察导航相机/比例尺是否仍有突兀跳变；
+   - 实测设置页「精简播报」↔「百度原生（详细/简洁/仅警示/静音）」与 5 种 MiMo 音色切换：确认播报队列顺序衔接无截断、抢占打断自然、无残留拼音/音效占位词被读出、退出导航立即停播。
+2. **主题与导航夜间防眩目实测（优先级 P0）**：
    - 切换 `深色模式` / `浅色模式` / `跟随系统` 立即生效，杀进程冷启动自动恢复；核对主页、设置、数据服务、零百加速、搜索页、弹窗在深色模式下无白底或低对比度文字。
    - 白天切 `深色模式` 进导航：确认百度底图变为深色底板（不再白底），退出后巡航底图保持深色。
    - 夜间（或改系统时间至 18:00–06:00）在 `浅色模式` 下：软件与巡航地图保持浅色 → 进入导航自动变深色底图 + 深色 `NavHud` + 浅色状态栏图标 → 退出导航恢复浅色。
-2. **设置页与原生转场实测（优先级 P0）**：
+3. **设置页与原生转场实测（优先级 P0）**：
    - 地图 ↔ 设置 ↔ 数据服务 / 零百加速 / 诊断页转场流畅不掉帧、速度手感一致；返回设置页保持滚动位置；点击「关于 → GitHub」正常跳转 `https://github.com/zouhhx/Velora`。
-3. **全量 Bug 修复真机复测（优先级 P1）**：
+4. **全量 Bug 修复真机复测（优先级 P1）**：
    - 退出导航后底图 POI 与单指拖动是否恢复（复核 `MAP-01`）；
    - 导航中单指拖动不再瞬间跳中且松手后自动回正、退出总览恢复正常、无备选气泡；
    - 导航闲置 >3 分钟确认不再因 `BNGlide4` 闪退；
    - 零百加速正常进入不闪退；室外实车路测按需顺路收集 `VA-C01`/`VA-G01`/`VA-L01` 道路日志与长时二次导航（`O02`）观察。
-4. **发版收口（真机全部通过后再做）**：
+5. **发版收口（真机全部通过后再做）**：
    - 如真机验收通过，再决定是否升版本号（注意跳过 `2.10.0`）并构建脱敏公开包。
 
 ## 5. 关键技术边界与禁止事项
@@ -69,5 +78,6 @@
 
 - 主题策略与主题：`ui/theme/ThemePolicy.kt`、`ui/theme/Theme.kt`、`ui/theme/Color.kt`
 - 设置与原生子页：`ui/screen/SettingsActivity.kt`、`ui/screen/SettingsScreen.kt`、`data/settings/SettingsRepository.kt`、`data/settings/SecretStore.kt`
-- 导航与地图场景：`data/nav/BaiduNavSource.kt`、`data/nav/MapSceneController.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`
+- 导航与地图场景：`data/nav/BaiduNavSource.kt`、`data/nav/MapSceneController.kt`、`data/nav/LaneDrawableMapper.kt`、`ui/nav/NavHud.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`
+- 语音播报链路：`data/tts/VoiceConfig.kt`、`data/tts/NativeTtsDispatcher.kt`、`data/tts/NavVoiceText.kt`、`data/tts/NavSpeaker.kt`、`data/tts/TtsPlayer.kt`
 - 诊断日志：`diag/nav-trace.log`、`diag/camera-trace.jsonl`、`diag/horizon-diag.log`（设置 → 诊断 → 导航诊断与日志）

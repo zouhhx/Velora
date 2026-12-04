@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / 37）。
+> 基线：`main` 最新代码提交 **`5c8d497`**（2026-12-04，基于发行 tag `v2.9.5` / 37）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -49,7 +49,7 @@ AppGraph (direct-only)
 | `data/map/baidu/` | 百度地图初始化/协议/缓存/时间门控 | `BaiduMapSdk`、`BaiduCruiseApi`、`HorizonProtocol`、`HorizonLocStamp`、`MapImageCache`、`CoordUtil` |
 | `data/settings/` | DataStore 与加密凭据存储 | `SettingsRepository`、`SecretStore`、`AppSigningInfo`、`SecretRedaction`、`GatewaySettingsMigration`（仅迁移） |
 | `data/search/` | 搜索模型/历史/距离 | `SearchPlace`、`SearchHistoryStore` |
-| `data/tts/` | MiMo 语音 | `TtsPlayer` |
+| `data/tts/` | MiMo 语音与播报调度 | `TtsPlayer`、`NavSpeaker`、`NavVoiceText`、`VoiceConfig`、`NativeTtsDispatcher` |
 | `data/audio/` | 超速提示音 | `BeepPlayer` |
 | `domain/model/` | 数据模型 | `RoadData`、`GpsSample`、`TrafficLightInfo`、`IntervalSnapshot`、`NavUiState`、`Lane`、`CameraInfo` |
 | `domain/engine/` | 纯逻辑 | `OverspeedDetector`、`SpeedFilter`、`IntervalEngine`、`IntervalTracker`、`TrafficLightResolver`、`LimitTransitionDetector`、`DistanceFormat` |
@@ -145,14 +145,14 @@ providerFlow.flatMapLatest { observeRoadData() }
    - 检查 activity/naviInited/routeReady；
    - `ADD_MAP=false`、`IS_REALNAVI=true`、`IS_SUPPORT_FULL_SCREEN=false`；
    - `MapSceneController.enterNaviScene()` + `applyNaviDayNight(dark = navDark, autoMode = naviAutoMode)`；
-   - `setStartByFullView(false)`；
+   - `setStartByFullView(false)`；`onCreate` 之前预先设置 `setAutoScale(true, 0)` 与 `setInterruptOverviewAutoZoom(true)`（减少启动期视角跳变）；
    - `applyNaviDisplaySettings(true)`（关闭 `setMultiRouteEnable(false)`、清理 6 个原生气泡层、保留地图原生红绿灯开关；`onlyMain` 已因 JNI 缺失移除）；
    - `manager.onCreate(activity, config)` → guideView；
    - `NavTrace.arm()` 多次抢回 crash handler；
    - guideView 可见、放在 `NaviGuideHost`（地图下方）；
-   - 等待布局后 `onStart/onResume`；成功后 `pinNaviView()`（开启 `setInterruptOverviewAutoZoom(true)` 并保持 `setAutoScale(true, 0)` 维持原生车道级缩放）。
-3. 回调：`IBNaviListener`/`TrafficLightListener` 全部包 `guardedActive()`，异常只记 `[CALLBACK]`，避免 SDK 线程杀进程。
-4. HUD：`NavHud` 读 `NavUiState`，展示转向卡/车道/速度/ETA/总览/退出；在 `CruiseScreen` 中外包 `SpeedLimitMeterTheme(darkTheme = resolvedTheme.navDark)` 以支持导航夜间防眩目。
+   - 等待布局后 `onStart/onResume`；引导回调中 `parseNavManeuver` 解析全部 96 种 `turn_*.png`，`LaneDrawableMapper` 解码 `2cross`/`3cross` 与 `!isGray` 推荐态。
+3. 回调：`IBNaviListener`/`TrafficLightListener` 全部包 `guardedActive()`，异常只记 `[CALLBACK]`，避免 SDK 线程杀进程；`IBNTTSManager.IBNOuterTTSPlayerCallback` 接管百度原生播报文本（含 `getTTSState()` 与 `TTSPlayerControl.setTTSPlayStatus`），通过 `NativeTtsDispatcher` 顺序调度至 `TtsPlayer.speakAndWait()`。
+4. HUD：`NavHud` 读 `NavUiState`，展示圆角矢量转向卡/车道/速度/ETA/总览/退出（左下角速度卡与 ETA 纵向间距隔离）；在 `CruiseScreen` 中外包 `SpeedLimitMeterTheme(darkTheme = resolvedTheme.navDark)` 以支持导航夜间防眩目。
 5. 退出：`stop()` 主线程化、重入保护；`pre-destroy` 清场景 → `onPause/onStop/onDestroy(false)` → 移除 guideView → `applyNaviDisplaySettings(false)` → `post-destroy` 清场景（传 `dark = appDark`、浏览态参数 `0`、`removeNaviMapListener`、`restoreMapMode`）+ `sceneRevision++`（驱动 `MapScreen` 执行 `restoreTextureMapController(view, dark)` + `applyMapTheme`）→ 600ms verify。
 6. 日夜：`ThemePolicy.resolve` 统一裁决 `appDark`/`navDark`/`naviAutoMode`/`mapDark`；`MapSceneController.applyNaviDayNight` 调用官方 `getProfessionalNaviSettingManager().setDayNightMode(AUTO=1 / DAY=2 / NIGHT=3, 0)` + `BNMapController.setNightMode` + `setDayNightMode`；`onDayNightChanged` 在 `naviAutoMode=true` 时把 SDK 昼夜回传到 `sdkNightMode` 驱动 `TextureMapView` 与 `NavHud`，强制深色模式下重申锁定夜间。
 
@@ -178,10 +178,11 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 `SettingsRepository` & `SettingsActivity`：
 
-- DataStore `slm_settings`：threshold/sound/tts/keepScreenOn/`appearance_mode`（自动迁移旧 `map_day_night`）/debugLog；内存缓存 `latest` 保证独立 Activity 首帧无闪烁；
+- DataStore `slm_settings`：threshold/sound/tts/`nav_voice_source`/`baidu_voice_mode`/`mimo_voice`/keepScreenOn/`appearance_mode`（自动迁移旧 `map_day_night`）/debugLog；内存缓存 `latest` 保证独立 Activity 首帧无闪烁；
 - `SecretStore`（EncryptedSharedPreferences，支持 Keystore 损坏自愈，并由 `backup_rules.xml`/`data_extraction_rules.xml` 排除云备份）：服务端 AK/SK、MiMo Key、Android 应用端 AK；旧 `gateway_auth.preferences_pb` 只在启动时一次性迁移后删除；
 - `SettingsActivity` 与 `DataServicesActivity` 独立承载设置页与数据服务页，直接订阅 `AppGraph.settingsRepository` 与 `ServiceStatusStore`，共享原生硬件转场与返回栈滚动状态；`AppSigningInfo.sha1` 内存缓存并经 `Dispatchers.IO` 异步加载；
-- `TtsPlayer` 直连 `https://api.xiaomimimo.com/v1/chat/completions`，Key 由 `SecretStore` 提供（回退 `BuildConfig.MIMO_API_KEY`）；空 Key 不请求；无网关。
+- `TtsPlayer` 直连 `https://api.xiaomimimo.com/v1/chat/completions`（动态读取 `mimo_voice`：`mimo_default`/`冰糖`/`茉莉`/`苏打`/`白桦`），Key 由 `SecretStore` 提供（回退 `BuildConfig.MIMO_API_KEY`）；支持 `speak()` 与队列等待式 `speakAndWait()`；空 Key 不请求；无网关。
+- 导航语音双链路：`BaiduNavSource` 在「精简播报」模式下由 `NavVoiceText`（按 `cue.key` 去重）驱动 `TtsPlayer.speak()` 并将 SDK 设为 `QUITE=2`；在「百度原生」模式下启用 `setVoiceMode(NOVICE/VETERAN/JustPlayWarning/QUITE, 0)`，由 `IBNOuterTTSPlayerCallback` → `BaiduTtsTextSanitizer` → `NativeTtsDispatcher` → `TtsPlayer.speakAndWait()` 播报。
 
 ### 3.8 诊断
 

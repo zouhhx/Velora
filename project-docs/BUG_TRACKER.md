@@ -1,10 +1,10 @@
 # BUG_TRACKER.md — 已知问题、限制与验证状态
 
-> 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 基线：`main` 最新代码提交 **`5c8d497`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd`）。
 > 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
-## 0.1 当前权威状态（2026-12-04，HEAD `9db33d5`）
+## 0.1 当前权威状态（2026-12-04，代码提交 `5c8d497`）
 
-> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§35 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
+> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§36 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
 
 | 项 | 当前状态 |
 |---|---|
@@ -14,6 +14,12 @@
 | MAP-05 退出后立即再导航 | ✅ **2.9.4 短时冒烟已验**；长时连续导航仍为 `O02` 未定项 |
 | NAV-10 导航闲置 2–3 分钟闪退（`BNGlide4`） | 🟡 **真机定位根因，代码已修、待真机复验（`09d23d3`）**：缺 `com.bumptech.glide:glide:4.16.0` 导致 `RGFullViewBtn` 抛 `NoClassDefFoundError` → `System.exit(10)`；已补依赖与 `NaviSdkDependencyTest` |
 | NAV-11 导航中单指拖动车标瞬移跳中 | 🟡 **真机定位根因，代码已修、待真机复验（`09d23d3`）**：旧 `selfPan` 调公开 `BaiduMap.setMapStatus` 抹掉原生 `yOffset`；已改 `BNRouteGuider.setBrowseStatus` + `MapController.mapStatus` 保留 `yOffset` |
+| NAV-12 导航页左下角车速卡与 ETA 胶囊压边重叠 | ✅ **已真机验证解决（`5c8d497` / `Velora-nav-ui-fix-debug.apk`）**：重构 `NavHud` 底部叠放间距与约束，补充 `NavHudFormatTest` |
+| NAV-13 进导航后视角/比例尺顿挫跳变 | 🟡 **代码已改、待真机复验（`5c8d497`）**：移除启动期冗余相机写入与重复主题刷新，将 `setAutoScale(true, 0)` 与 `setInterruptOverviewAutoZoom(true)` 前置到 `onCreate` 前配置 |
+| NAV-14 真实左右转图标与语音同时误判“直行” | 🟡 **字节码定位根因，代码 + 单测通过、待真机路试（`5c8d497`）**：`carnavi:9.0.2` 运行时 `turnIconName` 为 `turn_*.png`，旧解析器未剥离 `turn_`/`.png` 导致兜底 `STRAIGHT`；已补齐全部 96 种映射 |
+| NAV-15 起步 >500m 播报距离失真（600m 误报 1000m） | 🟡 **代码 + 单测通过、待真机路试（`5c8d497`）**：`NavVoiceText` 550–1000m 改就近百米四舍五入并按 `cue.key` 去重，501–549m 并入 500 桶；500m 内节点不变 |
+| NAV-16 “直行+左转”等组合车道丢方向 & 箭头造型生硬 | 🟡 **字节码定位根因，代码 + 单测通过、待真机路试（`5c8d497`）**：`LaneDrawableMapper` 补 `2cross`/`3cross` 解码与 `!isGray` 推荐态；`NavHud` 重绘圆角直角分叉与各向矢量箭头 |
+| TTS-01 导航语音双来源、百度原生 4 档与 MiMo 音色 | 🟡 **代码 + 单测通过、待真机实测（`5c8d497`）**：接入 `IBNOuterTTSPlayerCallback`、`BaiduTtsTextSanitizer`、`NativeTtsDispatcher`、`TtsPlayer.speakAndWait` 与 5 种 MiMo-V2.5-TTS 音色；见 POST §36.3 |
 | THEME-01 导航深色模式无效（始终白底） | 🟡 **字节码定位根因，代码已修、待真机复验（`9db33d5`）**：旧代码未切换自建 `TextureMapView` 的 `BMThemeMode.MapThemeModeDark (21)`/`switchDayOrDarkTheme`，未调官方 `getProfessionalNaviSettingManager().setDayNightMode`，且 `setMapType(MAP_TYPE_NORMAL)` 会重置主题为 `1`；已全链路修复并新增 `ThemePolicy` + 6 JVM 单测 |
 | THEME-02 零百页/弹窗/开始导航按钮深色异常 | 🟡 **代码已改、待真机复验（`9db33d5`）**：移除 `AccelActivity` 硬编码 `darkTheme = false`，补齐 `Theme.kt` M3 深色容器色，修正 `NavSearchScreen`「开始导航」按钮文字为 `Color.White` |
 | UI-01 设置页触摸失效 / 穿透 / 零百打开闪退 / 返回滚回顶部 | 🟡 **代码已改、待真机复验（`287d06b`/`0b18a2c`/`c6b614b`）**：修复 `AccelViewModel` `init` 前属性声明顺序 NPE；改用 `.pointerInput(Unit) {}` 并最终升级为独立 `SettingsActivity`/`DataServicesActivity`，原生返回栈保持滚动位置 |
@@ -218,7 +224,7 @@
 
 ### ENG-01 版本控制/基线
 
-- 当前分支 `main`（HEAD **`9db33d5`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；工作区干净；本机另有 `backup/full-audit-20261203`。
+- 当前分支 `main`（最新代码提交 **`5c8d497`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
 - 状态：✅ 2.9.2 起已纳入规范 Git 提交（历史未提交风险已消除）。
 
 ### ENG-02 APK 含密钥

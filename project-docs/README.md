@@ -1,7 +1,7 @@
 # Velora 项目文档
 
-> 本目录是 **Velora 项目的长期知识库（当前开发 HEAD `9db33d5`，基于发行基线 v2.9.5 / 37）**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-12-04**（在 `v2.9.5` 后完成全量四模块 Bug 审计分批修复、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造；详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §32–§35）。
+> 本目录是 **Velora 项目的长期知识库（当前最新代码提交 `5c8d497`，基于发行基线 v2.9.5 / 37）**，面向后续开发者、模型和 Harness。
+> 最后核对时间：**2026-12-04**（在 `v2.9.5` 后完成全量四模块 Bug 审计分批修复、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试修复与语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 音色扩展；详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §32–§36）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -30,19 +30,19 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 
 | 项 | 值 |
 |---|---|
-| 当前版本号 | **2.9.5 / versionCode 37**（发行基线 tag `v2.9.5` 为 `d589dcd`；当前 `main` 在其上推进 21 个提交，尚未打新版本 tag；2.10.0 跳过） |
+| 当前版本号 | **2.9.5 / versionCode 37**（发行基线 tag `v2.9.5` 为 `d589dcd`；当前 `main` 在其上推进至最新代码提交 `5c8d497`，尚未打新版本 tag；2.10.0 跳过） |
 | 平台配置 | `compileSdk 36`、`targetSdk 34`；`pageSizeCompat="enabled"` 兼容百度 4 KB 导航库；非调试包已验证不弹框，调试包仍有开发者提示 |
-| 当前分支 / HEAD | `main` / **`9db33d5`**（2026-12-04） |
+| 当前分支 / 最新代码提交 | `main` / **`5c8d497`**（2026-12-04） |
 | 基线 tag | **`v2.9.5`**（`d589dcd`，当前开源发行基线）；历史基线 `v2.9.2`、`v2.9.3`、`v2.9.4` 保留 |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前开发批次 | **post-v2.9.5：全量四模块 Bug 审计分批修复（`09d23d3`..`0b18a2c`）+ 设置页简洁化与独立 Activity 化（`1e35c78`..`c6b614b`）+ 全局外观模式与导航夜间防眩目（`9db33d5`）** |
-| 工作区状态 | `main` 干净；本机留有备份分支 `backup/full-audit-20261203`；`exp/nav-activity` 已结项归档；旧文档在 `docs/legacy/2026-11-19/` |
-| 最新测试 APK | **`D:/1/Velora-theme-night-nav-debug.apk`**（`9db33d5`，SHA-256 `A1B0B4BBC720D2874C86006D02BD89503D5DA0701A6FFD40BCC9EFF3B9BCEDC2`，含本地凭据不外发） |
+| 当前开发批次 | **post-v2.9.5：全量四模块 Bug 审计分批修复（`09d23d3`..`0b18a2c`）+ 设置页简洁化与独立 Activity 化（`1e35c78`..`c6b614b`）+ 全局外观模式与导航夜间防眩目（`9db33d5`）+ 导航路试修复与语音双来源 / MiMo 多音色（`5c8d497`）** |
+| 工作区状态 | `main` 代码已提交；本机留有备份分支 `backup/full-audit-20261203`；`exp/nav-activity` 已结项归档；旧文档在 `docs/legacy/2026-11-19/` |
+| 最新测试 APK | **`D:/1/Velora-nav-tts-modes-debug.apk`**（`5c8d497`，SHA-256 `0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B`，含本地凭据不外发） |
 | 历史发行 / 封版 APK | `D:/1/Velora-v2.9.5-public.apk`（v2.9.5 公开发行包，仅地图 AK）；`dist/Velora-preview-debug.apk`（**2.9.4/36 历史封版**，未覆盖） |
-| 当前单测 | **210 / 0 失败 / 2 live skipped**（含新增 6 条 `ThemePolicyTest`）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` **0 errors** |
-| 地图验收记录 | `archive/MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-04 确认 JNI 缺失；MAP-01 与单指拖动在 `09d23d3` 有新代码修复，**待真机复验** |
+| 当前单测 | **222 / 220 passed / 0 失败 / 2 live skipped**（含新增 `NavHudFormatTest`/`VoiceConfigTest`/`NativeTtsDispatcherTest` 等）；instrumentation 4/4 为 2.9.4 历史记录；`lintDebug` 0 新增错误 |
+| 地图验收记录 | `archive/MAP_RESTORE_ACCEPTANCE.md`：MAP-02/05 已验证；MAP-04 确认 JNI 缺失；MAP-01 与单指拖动在 `09d23d3` 有新代码修复，**待真机复验**；导航 HUD 左下角重叠在 `5c8d497` **已真机验证解决** |
 
-> 读文档时先记住：**当前开源发行 tag 是 `v2.9.5`（`d589dcd`），`main` 最新开发提交是 `9db33d5`（待真机验收）。** 任何“已验证”必须以真机记录为准。
+> 读文档时先记住：**当前开源发行 tag 是 `v2.9.5`（`d589dcd`），`main` 最新代码提交是 `5c8d497`（待真机全面路试验收）。** 任何“已验证”必须以真机记录为准。
 
 ### 2.1 2026-11-19 真机结论（2.9.2 历史）
 
@@ -153,8 +153,8 @@ mimo.api.key=...      # 小米 MiMo TTS
 ```
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
-- 当前构建：`BUILD SUCCESSFUL`，**210 tests / 0 failures / 2 live skipped**（2026-12-04，`main` HEAD `9db33d5`）。
-- `dist/` 保留 **2.9.4(36) 封版**；最新测试包位于 `D:/1/Velora-theme-night-nav-debug.apk`，v2.9.5 公开发行包位于 `D:/1/Velora-v2.9.5-public.apk`，均不覆盖 `dist/`。
+- 当前构建：`BUILD SUCCESSFUL`，**222 tests / 220 passed / 0 failures / 2 live skipped**（2026-12-04，`main` 最新代码提交 `5c8d497`）。
+- `dist/` 保留 **2.9.4(36) 封版**；最新测试包位于 `D:/1/Velora-nav-tts-modes-debug.apk`，v2.9.5 公开发行包位于 `D:/1/Velora-v2.9.5-public.apk`，均不覆盖 `dist/`。
   开发验证构建时请使用 `gradlew.bat assembleDebug`，避免 `build.ps1` 覆盖封版 APK。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
 - 包名固定 `com.zouhu.speedlimit`；不要改 `applicationId` 或签名，否则百度 AK 失效。
@@ -204,7 +204,7 @@ mimo.api.key=...      # 小米 MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **210 tests / 0 failures / 2 live skipped**（2.9.5 为 193，2.9.4 封版时为 166）。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **222 tests / 220 passed / 0 failures / 2 live skipped**（2.9.5 为 193，2.9.4 封版时为 166）。
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。

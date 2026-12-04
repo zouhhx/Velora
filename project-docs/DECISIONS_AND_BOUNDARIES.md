@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd` 演进 21 个提交）。
+> 基线：`main` 最新代码提交 **`5c8d497`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `archive/DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -77,7 +77,7 @@
 ### 2.6 车道
 
 - 巡航车道依赖百度车信 `lane_arrow`；当前账号没有该能力，百度明确为商业收费；用户已决定不再讨论/不采购，**不是代码可绕过**。
-- 导航车道用 `LaneDrawableMapper`（drawable 方向），不是结构化车道；推荐以 `_bright` 为准，`_gray` 不推荐。
+- 导航车道用 `LaneDrawableMapper`（drawable 方向），不是结构化车道；按 `carnavi:9.0.2` 字节码查表（`5c8d497`）：须先解码 `2cross_turn_left`/`2cross_turn_right`/`3cross*` 缩写，方向型车道按 `!isGray` 判推荐高亮，特殊车道（HOV/可变/潮汐/公交）按 `_bright` 判推荐高亮。
 - 不要把“导航 drawable 车道可用”当成“巡航车道已解决”。
 
 ### 2.7 限速对象三分（用户已确认，B2/B3 已按此实现）
@@ -117,11 +117,12 @@
 - **保留** `GatewaySettingsMigration`（清理旧 `ak` 字段、迁移旧 mode）与 `AppSettings` 中的兼容字段；迁移属于升级兼容，不是活动数据路径。
 - 无 AK 时的占位改为 `NoOpProvider`，不再保留“网关可恢复”的假路径。
 
-### 2.12 导航播报节点（Q-27，2026-11-20 确认）
+### 2.12 导航播报节点与双来源语音策略（Q-27，2026-12-04 扩展 `5c8d497`）
 
-- 转向播报使用**固定距离节点**：1000 / 500 / 300 / 100 / 50 米；同一路口、同一节点只播一次。
-- 节点变化、道路名或转向类型变化时才产生新播报；到达、偏航仍立即播报。
-- 不再按原始距离每次变化重复播报；大于 1000m 时暂不播转向距离。
+- 导航播报支持在设置页「导航语音播报」开启后配置两种**播报内容来源**（默认保持精简播报）及 **MiMo-V2.5-TTS 音色**（`mimo_default`/`冰糖`/`茉莉`/`苏打`/`白桦`）：
+  1. **精简播报（`NavVoiceText`，默认）**：维持 1000 / 500 / 300 / 100 / 50m 节点体系；其中 550–1000m 共享单次 `1000` 去重桶但按最近百米四舍五入播报（600/700/800/900/1000m），501–549m 并入 `500` 桶，500m 内仍为 500/300/100/50m 精确节点；按 `cue.key` 去重，到达与偏航立即播报。
+  2. **百度原生播报（`IBNOuterTTSPlayerCallback`）**：展开百度 SDK 原生 4 档位（`详细/NOVICE=1`、`简洁/VETERAN=0`、`仅警示/JustPlayWarning=3`、`静音/QUITE=2`），经 `BaiduTtsTextSanitizer` 清洗小写多音字注音与内部音效占位词，由 `NativeTtsDispatcher`（有界顺序队列、`preempt` 打断、8s 过期、4s 去重）驱动 `TtsPlayer.speakAndWait()` 合成播报。
+- 精简模式或语音开关关闭时，将百度 SDK 置为 `QUITE (2)` 并忽略原生回调；百度原生模式时隔离 `NavVoiceText`，避免双轨互掐。
 - 播报仍由 `BaiduNavSource` 在后台驱动（§2.8），不受 Activity 生命周期影响。
 
 ### 2.13 缺精度定位不得判 GOOD（Q-28，2026-11-20 确认）
@@ -348,3 +349,9 @@
 ### 12.6 设置页极简风格与开源仓库入口（`1e35c78`、`6b5f56d`）
 
 - 用户明确设置页须保持简洁风格：不堆砌说明性小字副标题与卡片底部注释，保持单行统一节奏；底部「关于」提供可点击的 GitHub 开源项目链接 `https://github.com/zouhhx/Velora`。
+
+### 12.7 `carnavi:9.0.2` 转向图标名、组合车道与原生 TTS 回调边界（`5c8d497`，字节码证实）
+
+- **转向图标名边界**：`BNaviInfo.turnIconName` 运行时下发 96 种裸文件名 `turn_<name>.png`，并非资源 ID 形式 `nsdk_drawable_rg_ic_turn_*`；解析器必须同时剥离扩展名与 `turn_` 等前缀并按主动作优先于分支后缀匹配，否则真实左右转会兜底为 `STRAIGHT`。
+- **组合车道边界**：`model.m` 中 `2cross_turn_left`/`2cross_turn_right`/`3cross*` 省略未高亮方向词，且全部 125 条方向型车道均以 `!isGray` 表示高亮推荐（非仅 `_bright`）。
+- **原生 TTS 回调边界**：`IBNTTSManager.initTTS(IBNOuterTTSPlayerCallback)` 无需百度语音 AppID 即可接管原生播报文本，但 `TTSPlayerControl.commonPlayTTS` 的 4 参路径会绕过 SDK 内置多音字正则并可能下发内部音效词（`叮`/`嘀嘀嘀`/`嗒嗒嗒`/`当当`/`嘀咕`/`吁吁吁`）；因此必须保留 `BaiduTtsTextSanitizer` 清洗与 `getTTSState()` / `TTSPlayerControl.setTTSPlayStatus` 状态回传。

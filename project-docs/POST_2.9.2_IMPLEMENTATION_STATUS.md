@@ -8,7 +8,7 @@
 >
 > 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
 >
-> 最近更新：**2026-12-04（`main` HEAD `9db33d5`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造，见 §32–§35）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-12-04（`main` 最新代码提交 `5c8d497`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 音色扩展，见 §32–§36）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -45,7 +45,8 @@
 | B9 | `3f18d96`..`7c0fa00`（post-2.9.5，2026-11-29 ~ 12-01） | 根目录 `README.md` 完善与表格收敛、身份信息脱敏、清理原始审计聊天记录并记录历史清理 | 文档改动 | — |
 | B10 | `09d23d3`..`0b18a2c`（6 个单主题提交，2026-12-04） | 全量四模块 Bug 审计并分批合并：导航退出复位/备选气泡/Glide 4/单指拖动 `yOffset`/总览/转向车道播报、HTTP `lane_info`/区间限速与中点/配额分类、导航线程安全与 TTS/搜索隔离、核心并发/SecretStore/FGS/MainActivity、零百与 UI 动画/重叠/触摸防护 | JVM `204/0/2`；lint 0 errors；`assembleDebug` 成功 | Glide 4 崩溃与拖动跳变已由真机定位；全量修复待真机复测 |
 | B11 | `1e35c78`..`c6b614b`（4 个提交，2026-12-04） | 设置页简洁重排 + GitHub 链接；将设置页与数据服务页升级为独立原生 `SettingsActivity`/`DataServicesActivity`，消除 OpenGL 底图离屏合成导致的转场卡顿掉帧；缓存 `SettingsRepository.latest` 与异步缓存 `AppSigningInfo.sha1` | JVM `204/0/2`；lint 0 errors；`assembleDebug` 成功 | 待真机复测（已传 Google Drive `Velora-settings-ui-debug.apk`） |
-| B12 | `9db33d5`（`main` 当前 HEAD，2026-12-04） | 百度 Map-Navi 9.0.2 日夜机制字节码排查；设置页改为全局「外观模式」（跟随系统/浅色/深色）+ 导航夜间防眩目联动；修复 `TextureMapView` 底图主题控制链、零百页与核心 UI 深色适配 | JVM `210/0/2`（含新增 6 条 `ThemePolicyTest`）；lint 0 errors；`assembleDebug` 成功 | 待真机复测 |
+| B12 | `9db33d5`（2026-12-04） | 百度 Map-Navi 9.0.2 日夜机制字节码排查；设置页改为全局「外观模式」（跟随系统/浅色/深色）+ 导航夜间防眩目联动；修复 `TextureMapView` 底图主题控制链、零百页与核心 UI 深色适配 | JVM `210/0/2`（含新增 6 条 `ThemePolicyTest`）；lint 0 errors；`assembleDebug` 成功 | 待真机复测 |
+| B13 | `5c8d497`（`main` 当前最新代码提交，2026-12-04） | 导航路试修复（左下角车速卡/ETA 重叠、起步相机/主题跳变、96 种 `turn_*.png` 转向解析、`2cross`/`3cross` 与 `!isGray` 车道解析、矢量箭头重绘、>500m 播报就近百米取整）+ 导航语音双来源（精简 vs 百度原生 `IBNOuterTTSPlayerCallback` 4 档）+ MiMo-V2.5-TTS 5 音色 + 清洗/队列调度 | JVM `222/0/2`（220 passed，新增 `NavHudFormatTest`/`VoiceConfigTest`/`NativeTtsDispatcherTest` 等）；lint 0 新增错误；`assembleDebug` 成功 | 左下角 HUD 重叠已真机验证解决；路试修复与语音多模式待实测 |
 
 
 > **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [rchive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
@@ -160,3 +161,44 @@
   3. **浅色/浅色系统夜间防眩目**：将手机时间设为 18:00–06:00（或夜间实测），在 `浅色模式` 下软件与巡航地图保持浅色；进入导航自动切深色底图 + 深色 `NavHud` + 浅色状态栏图标；退出导航立即恢复浅色。
   4. **独立 Activity 转场流畅度**：地图 ↔ 设置 ↔ 数据服务 / 零百加速 / 诊断页均与原生转场一致且不掉帧，返回设置页保持滚动位置。
   5. **全量修复回归**：退出导航后底图 POI 与单指拖动恢复、导航中单指拖动不瞬移跳中、无备选气泡、导航闲置 >3 分钟不闪退、HTTP 巡航车道与区间平均圆盘、设置页 GitHub 链接跳转。
+
+---
+
+## 36. 导航路试问题修复与导航语音双来源 / MiMo 多音色扩展（2026-12-04，commit `5c8d497`）
+
+### 36.1 导航 HUD 重叠与起步视角跳变修复（阶段包 `Velora-nav-ui-fix-debug.apk` / `95DF2470...`）
+
+- **左下角车速卡与 ETA 胶囊压边重叠（✅ 已真机验证解决）**：重构 `NavHud.kt` 底部布局为垂直间距约束，确保车速卡与下方 ETA 胶囊不重叠；补充长路名截断与深浅色对比度细节；新增 `NavHudFormatTest`（3 条单测）。
+- **起步视角/比例尺跳变收敛**：排查并移除 `MapScreen.kt`、`MapSceneController.kt`、`BaiduNavSource.kt` 中导航启动阶段冗余的延时相机写入、滞后 `setAutoScale` 设置以及主题未变更时的重复刷新，将 `setAutoScale(true, 0)` 与 `setInterruptOverviewAutoZoom(true)` 提前至 `onCreate` 之前配置，减少启动视角顿挫。
+
+### 36.2 实际路试缺陷排查与修复（阶段包 `Velora-nav-roadfix-debug.apk` / `242BA23C...`）
+
+1. **真实左右转误报为“直行”**：
+   - 反汇编 `carnavi:9.0.2`（`com.baidu.navisdk.api.commonresource.data.{a,b,c}`）证实，SDK 运行时 `BNaviInfo.turnIconName` 下发的 96 种值全部为裸文件名 `turn_<name>.png`（如 `turn_left.png`、`turn_right.png`、`turn_na_ring.png`），而旧 `parseNavManeuver` 仅剥离 `nsdk_drawable_rg_ic_turn_` 前缀，导致所有转向兜底为 `STRAIGHT`。
+   - 修复：`BaiduNavSource.parseNavManeuver` 剥离 `.png`/`.webp`/`_dark` 与 `turn_`/`nsdk_drawable_rg_hud_turn_`/`nsdk_ic_turn_` 等全部前缀，补全全部 96 种图标映射，并记录转向名变化日志。
+2. **起步 >500m 播报距离失真（600 多米误报 1000 米）**：
+   - `NavVoiceText.kt` 新增 `resolveVoiceDistance`：550–1000m 保留单次去重桶 `1000`（进入区间只播一次），播报距离按最近百米四舍五入（600/700/800/900/1000m）；501–549m 并入 `500` 桶避免 500m 处重复播报；500m 以内维持 `500/300/100/50m` 固定节点不变。
+   - `BaiduNavSource` 播报流由 `distinctUntilChanged()` 改为 `distinctUntilChangedBy { it?.key }`，避免 550–1000m 内取整值变化（如 700m → 600m）重复触发或打断播报。
+3. **“直行+左转”等组合车道丢方向与推荐态纠偏**：
+   - 反汇编 `com.baidu.navisdk.ui.routeguide.model.m` 核实：`2cross_turn_left`（左+直）、`2cross_turn_right`（直+右）与 `3cross*`（左+直+右）在文件名中省略了未高亮方向；且全部 125 条方向型车道中 `_gray`（34/34）均无高亮位，非 `_gray`（71 条普通 + 20 条 `_bright`）均含高亮位。
+   - 修复：`LaneDrawableMapper.kt` 显式解码 `2cross`/`3cross` 缩写、兼容 `nsdk_np_ic_lane_`/`ba_ic_lane_` 前缀与 `right_and_back` 掉头，方向型车道按 `!isGray` 判定推荐高亮，特殊车道（HOV/可变/潮汐/公交）仍按 `_bright` 判定。
+4. **主转向与车道矢量图标重绘**：
+   - `NavHud.kt` 重绘极简风格矢量箭头：丁字路口「左转+右转」改为共享主干 + 左右 90° 圆角直角分叉（替代原 45° 斜向 V 字）；统一优化单向/组合箭头的圆角转折曲线与视觉重心。
+
+### 36.3 导航语音双来源、百度原生 4 档播报与 MiMo-V2.5-TTS 音色扩展（最新包 `Velora-nav-tts-modes-debug.apk` / `0DEEFEF4...`）
+
+- **SDK 字节码调研与官方音色核对**：
+  - 证实 `carnavi:9.0.2` 具备完整原生多档播报能力：`IBNOuterSettingParams.VoiceMode`（`NOVICE=1` 详细、`VETERAN=0` 简洁、`JustPlayWarning=3` 仅警示、`QUITE=2` 静音），相关 JNI 符号均存在于 `libapp_BaiduNaviApplib.so`；`BaiduNaviManagerFactory.getTTSManager().initTTS(IBNOuterTTSPlayerCallback)` 无需百度语音 AppID 即可接管下发文本；同时发现 `TTSPlayerControl.commonPlayTTS` 经 4 参路径绕过 SDK 内置多音字正则并可能下发内部音效占位词（`叮`/`嘀嘀嘀`/`嗒嗒嗒`/`当当`/`嘀咕`/`吁吁吁`），需 App 侧显式清洗。
+  - 核对小米官方文档（`speech-synthesis-v2.5`），确认 `mimo-v2.5-tts` 可用中文/默认预设音色：`mimo_default`（默认，国内集群默认对应冰糖）、`冰糖`、`茉莉`、`苏打`、`白桦`。
+- **代码实现**：
+  - `data/tts/VoiceConfig.kt`：配置常量、归一化、`effectiveBaiduSdkVoiceMode`（关闭语音或精简模式下自动将 SDK 设为 `QUITE=2`）与 `BaiduTtsTextSanitizer`（剥离小写多音字注音而保留 `(G50)` 等大写道路编号，分离内部音效占位词）。
+  - `data/tts/NativeTtsDispatcher.kt`：有界顺序队列（上限 2、溢出丢最旧）、`preempt` 抢占打断、8s 过期丢弃、4s 去重、800ms 提示音防抖（复用 `BeepPlayer`）及 `isPlaying` / `onPlayStateChanged` 回传。
+  - `data/tts/NavSpeaker.kt` & `data/tts/TtsPlayer.kt`：新增 `voiceProvider: () -> String` 动态传递 `audio.voice`，新增线程安全的 `speakAndWait()` 等待 `MediaPlayer` 播放完毕/异常/被打断。
+  - `data/nav/BaiduNavSource.kt`：注册 `IBNOuterTTSPlayerCallback`（实现 `getTTSState()` 并回传 `TTSPlayerControl.setTTSPlayStatus`），与 `NavVoiceText` 精简播报彻底隔离互不打断。
+  - `data/settings/SettingsRepository.kt`、`ui/CruiseViewModel.kt`、`ui/screen/SettingsActivity.kt`、`ui/screen/SettingsScreen.kt`、`ui/screen/CruiseScreen.kt`：持久化并在「导航语音播报」开启后平滑展开「播报内容」「播报档位（仅百度原生）」「播报音色」。
+
+### 36.4 验证与产物
+
+- **自动化**：JVM **222 / 220 passed / 0 failures / 2 live skipped**（新增 `NavHudFormatTest` 3、`VoiceConfigTest` 4、`NativeTtsDispatcherTest` 3，扩充 `NavMappersTest`、`NavVoiceTextTest`）；`lintDebug` 0 新增错误/警告；`assembleDebug` 通过。
+- **最新测试包**：`D:/1/Velora-nav-tts-modes-debug.apk`（SHA-256：`0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B`；`dist/Velora-preview-debug.apk` 未覆盖）。
+- **状态**：左下角 HUD 重叠已真机验证解决；路试转向/车道/距离播报修复与百度原生 4 档 / MiMo 5 音色为**代码 + 单测 + 构建通过，待真机实测**。
