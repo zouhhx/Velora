@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -340,6 +341,9 @@ private fun ActionBar(state: AccelUiState, viewModel: AccelViewModel) {
                 color = if (state.action == AccelAction.END) colors.red else colors.mint,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Text(
@@ -357,6 +361,6 @@ private fun ActionBar(state: AccelUiState, viewModel: AccelViewModel) {
 private fun actionLabel(action: AccelAction): String = when (action) {
     AccelAction.START -> "开始准备"
     AccelAction.CANCEL_STANDBY -> "取消准备"
-    AccelAction.END -> "结束"
+    AccelAction.END -> "取消测试"
     AccelAction.RETRY -> "再测一次"
 }

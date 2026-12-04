@@ -93,6 +93,14 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
     var wasMapExpanded by remember { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    val startGate = remember { NavStartGate() }
+    var pendingStart by remember { mutableStateOf(0) }
+
+    fun cancelPendingStart() {
+        startGate.cancel()
+        pendingStart = 0
+    }
     // Bumped by the 归中 button and when the map page collapses, so the shared map view
     // returns to the car instead of leaving the home corner map where the user browsed.
     var recenterKey by remember { mutableStateOf(0) }
@@ -157,10 +165,36 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         )
     }
 
+    fun collapseMap() {
+        cancelPendingStart()
+        if (showSearch) {
+            navSource.clearPreviewRoute()
+            showSearch = false
+        }
+        mapExpanded = false
+    }
+
+    NavStartWindowEffect(
+        pendingStart = pendingStart,
+        live = mapExpanded,
+        showSearch = showSearch,
+        consume = startGate::consume,
+        onCancel = { cancelPendingStart() },
+        onStart = {
+            pendingStart = 0
+            // Let the preview screen's TextureMapView finish onPause/onDestroy before
+            // creating and starting the guide view. G0 only tested one map + guideView.
+            NavTrace.log("NAV", "search closed; starting guide after preview map disposal")
+            if (!navSource.startGuide()) {
+                showSearch = true
+            }
+        },
+    )
+
     BackHandler(enabled = mapExpanded || navActive) {
         when {
             navActive -> navSource.stop()
-            else -> mapExpanded = false
+            else -> collapseMap()
         }
     }
     LaunchedEffect(navActive) {
@@ -195,6 +229,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
     }
     DisposableEffect(Unit) {
         onDispose {
+            cancelPendingStart()
             navSource.stop()
             viewModel.setNavActive(false)
         }
@@ -275,11 +310,27 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             MapChromeHost(
                 viewModel = viewModel,
                 live = mapExpanded,
-                onClose = { mapExpanded = false },
+                showSearch = showSearch,
+                onClose = { collapseMap() },
                 onOpenSettings = {
                     runCatching {
                         context.startActivity(Intent(context, SettingsActivity::class.java))
                     }
+                },
+                onOpenSearch = {
+                    cancelPendingStart()
+                    showSearch = true
+                },
+                onStartNav = {
+                    // A new destination gets a new token; any older delayed start is
+                    // invalid even if its 320 ms delay has not expired yet.
+                    pendingStart = startGate.request()
+                    showSearch = false
+                },
+                onCloseSearch = {
+                    cancelPendingStart()
+                    navSource.clearPreviewRoute()
+                    showSearch = false
                 },
                 onRecenter = {
                     recenterResetZoom = true
@@ -511,8 +562,12 @@ private fun MapLayerHost(
 private fun MapChromeHost(
     viewModel: CruiseViewModel,
     live: Boolean,
+    showSearch: Boolean,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onStartNav: () -> Unit,
+    onCloseSearch: () -> Unit,
     onRecenter: () -> Unit,
     navSource: BaiduNavSource,
     nav: NavUiState,
@@ -521,31 +576,6 @@ private fun MapChromeHost(
     cruise: CruiseUiState,
 ) {
     val context = LocalContext.current
-    var showSearch by remember { mutableStateOf(false) }
-    val startGate = remember { NavStartGate() }
-    var pendingStart by remember { mutableStateOf(0) }
-
-    fun cancelPendingStart() {
-        startGate.cancel()
-        pendingStart = 0
-    }
-
-    NavStartWindowEffect(
-        pendingStart = pendingStart,
-        live = live,
-        showSearch = showSearch,
-        consume = startGate::consume,
-        onCancel = { cancelPendingStart() },
-        onStart = {
-            pendingStart = 0
-            // Let the preview screen's TextureMapView finish onPause/onDestroy before
-            // creating and starting the guide view. G0 only tested one map + guideView.
-            NavTrace.log("NAV", "search closed; starting guide after preview map disposal")
-            if (!navSource.startGuide()) {
-                showSearch = true
-            }
-        },
-    )
     val lifecycleOwner = LocalLifecycleOwner.current
     val initialStatus = remember(viewModel) {
         val s = viewModel.state.value
@@ -594,10 +624,7 @@ private fun MapChromeHost(
                 showSpeed = cruise.showSpeed,
                 onClose = onClose,
                 onOpenSettings = onOpenSettings,
-                onOpenSearch = {
-                    cancelPendingStart()
-                    showSearch = true
-                },
+                onOpenSearch = onOpenSearch,
                 onRecenter = onRecenter,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -606,17 +633,8 @@ private fun MapChromeHost(
             NavSearchScreen(
                 source = navSource,
                 cruise = cruise,
-                onStartNav = {
-                    // A new destination gets a new token; any older delayed start is
-                    // invalid even if its 320 ms delay has not expired yet.
-                    pendingStart = startGate.request()
-                    showSearch = false
-                },
-                onBack = {
-                    cancelPendingStart()
-                    navSource.clearPreviewRoute()
-                    showSearch = false
-                },
+                onStartNav = onStartNav,
+                onBack = onCloseSearch,
             )
         }
     }

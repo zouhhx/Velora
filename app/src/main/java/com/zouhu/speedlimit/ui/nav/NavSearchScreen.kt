@@ -11,11 +11,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,6 +93,8 @@ fun NavSearchScreen(
 ) {
     val colors = LocalSlmColors.current
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchPlace>>(emptyList()) }
@@ -313,6 +322,8 @@ fun NavSearchScreen(
     }
 
     fun pick(place: SearchPlace) {
+        keyboardController?.hide()
+        focusManager.clearFocus()
         if (!cruise.hasPosition) {
             status = "等待定位后再规划路线"
             return
@@ -326,8 +337,25 @@ fun NavSearchScreen(
             NavPoint(place.lat, place.lng),
             place.uid,
         ) { ok ->
-            if (!ok) status = "算路失败"
+            status = if (ok) "" else "算路失败，请重试"
         }
+    }
+
+    fun submitSearch() {
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        val q = query.trim()
+        if (q.isBlank()) return
+        selected = null
+        val seq = searchSeq + 1
+        searchSeq = seq
+        searchHandler.removeCallbacksAndMessages(null)
+        val center = if (cruise.hasPosition) {
+            val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
+            LatLng(bdLat, bdLng)
+        } else null
+        status = "搜索中…"
+        runSearch(q, center, city, seq)
     }
 
     // Baidu POI search requires a city; derive it once per search session once a fix arrives.
@@ -370,6 +398,7 @@ fun NavSearchScreen(
         searchSeq = seq
         searchHandler.removeCallbacksAndMessages(null)
         delay(300)
+        if (disposed.get() || seq != searchSeq) return@LaunchedEffect
         val q = query
         val center = if (cruise.hasPosition) {
             val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
@@ -381,7 +410,29 @@ fun NavSearchScreen(
         runSearch(q, center, city, seq)
     }
 
-    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().padding(14.dp)) {
+    val navFailureHint = remember(navStatus) {
+        when {
+            navStatus.startsWith("导航启动失败") -> "导航启动失败，请重试"
+            navStatus.startsWith("切换路线失败") -> "切换路线失败，请重试"
+            navStatus.startsWith("导航初始化失败") || navStatus.startsWith("导航初始化异常") ->
+                "导航服务初始化失败，请稍后重试"
+            navStatus.startsWith("导航授权失败") -> "导航授权失败，请检查密钥配置"
+            navStatus == "导航组件不可用" || navStatus == "导航 SDK 未就绪" ->
+                "导航服务暂不可用，请稍后重试"
+            else -> ""
+        }
+    }
+    val displayStatus = status.ifBlank { navFailureHint }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(colors.bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(14.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("返回", color = colors.muted, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onBack))
             OutlinedTextField(
@@ -389,13 +440,14 @@ fun NavSearchScreen(
                 onValueChange = { query = it; selected = null },
                 placeholder = { Text("搜索目的地（全国）", fontSize = 13.sp) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                 modifier = Modifier.weight(1f),
             )
         }
-        if (status.isNotBlank()) {
-            Text(status, color = colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+        if (displayStatus.isNotBlank()) {
+            Text(displayStatus, color = colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
-        Text(navStatus, color = colors.dim, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
         if (selected == null) {
             if (query.isBlank() && recent.isNotEmpty()) {
                 LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
@@ -460,7 +512,11 @@ fun NavSearchScreen(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text("${tab.lengthM / 1000}公里 · ${tab.timeSec / 60}分钟", color = colors.text, fontSize = 12.sp)
+                        Text(
+                            "${formatNavEtaDistance(tab.lengthM)} · ${formatNavEtaDuration(tab.timeSec)}",
+                            color = colors.text,
+                            fontSize = 12.sp,
+                        )
                         Text("${tab.lights} 个红绿灯", color = colors.muted, fontSize = 10.sp)
                     }
                 }

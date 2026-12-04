@@ -1,7 +1,9 @@
 package com.zouhu.speedlimit.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
+@Immutable
 data class SlmColors(
     val bg: Color,
     val surface: Color,
@@ -21,7 +23,19 @@ data class SlmColors(
     val mapRoad: Color,
     val mapRoad2: Color,
     val mapPark: Color,
-)
+    val hairline: Color,
+    val hairlineStrong: Color,
+    val mintDim: Color,
+    val redDim: Color,
+    val amberDim: Color,
+    val greenDim: Color,
+) {
+    /** Semantic alias for the primary brand accent (currently iOS system blue, kept alongside `mint` for compatibility). */
+    val accent: Color get() = mint
+
+    /** Subtle tinted fill for accent badges, active pills, and recommended lane highlights. */
+    val accentDim: Color get() = mintDim
+}
 
 val DarkSlmColors = SlmColors(
     bg = Color(0xFF000000),
@@ -31,7 +45,7 @@ val DarkSlmColors = SlmColors(
     gaugeTrack = Color(0xFF1F1F21),
     text = Color(0xFFFFFFFF),
     muted = Color(0xFF98989D),
-    dim = Color(0xFF636366),
+    dim = Color(0xFF7C7C80),
     mint = Color(0xFF0A84FF),
     amber = Color(0xFFFF9F0A),
     red = Color(0xFFFF453A),
@@ -42,6 +56,12 @@ val DarkSlmColors = SlmColors(
     mapRoad = Color(0xFF2C2C2E),
     mapRoad2 = Color(0xFF232325),
     mapPark = Color(0xFF1C2A1E),
+    hairline = Color.White.copy(alpha = 0.10f),
+    hairlineStrong = Color.White.copy(alpha = 0.18f),
+    mintDim = Color(0xFF0A84FF).copy(alpha = 0.16f),
+    redDim = Color(0xFFFF453A).copy(alpha = 0.18f),
+    amberDim = Color(0xFFFF9F0A).copy(alpha = 0.18f),
+    greenDim = Color(0xFF30D158).copy(alpha = 0.18f),
 )
 
 val LightSlmColors = SlmColors(
@@ -52,7 +72,7 @@ val LightSlmColors = SlmColors(
     gaugeTrack = Color(0xFFD1D1D8),
     text = Color(0xFF000000),
     muted = Color(0xFF6E6E73),
-    dim = Color(0xFFAEAEB2),
+    dim = Color(0xFF84848A),
     mint = Color(0xFF007AFF),
     amber = Color(0xFFFF9500),
     red = Color(0xFFFF3B30),
@@ -63,4 +83,10 @@ val LightSlmColors = SlmColors(
     mapRoad = Color(0xFFC7C7CC),
     mapRoad2 = Color(0xFFD8D8DC),
     mapPark = Color(0xFFDCE8DC),
+    hairline = Color.Black.copy(alpha = 0.06f),
+    hairlineStrong = Color.Black.copy(alpha = 0.12f),
+    mintDim = Color(0xFF007AFF).copy(alpha = 0.10f),
+    redDim = Color(0xFFFF3B30).copy(alpha = 0.12f),
+    amberDim = Color(0xFFFF9500).copy(alpha = 0.12f),
+    greenDim = Color(0xFF34C759).copy(alpha = 0.12f),
 )

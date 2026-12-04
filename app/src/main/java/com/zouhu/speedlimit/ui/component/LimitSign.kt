@@ -32,30 +32,36 @@ import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 @Composable
 fun LimitSign(limit: Int?, modifier: Modifier = Modifier, size: Dp = 72.dp) {
     val colors = LocalSlmColors.current
-    var lastLimit by remember { mutableStateOf(limit ?: 0) }
-    if (limit != null) lastLimit = limit
+    val valid = limit != null && limit > 0
+    var lastLimit by remember { mutableStateOf(limit?.takeIf { it > 0 } ?: 0) }
+    if (valid) lastLimit = limit!!
     AnimatedVisibility(
-        visible = limit != null,
+        visible = valid,
         modifier = modifier,
         enter = fadeIn(tween(450)) + scaleIn(tween(500), initialScale = 0.5f),
         exit = fadeOut(tween(450)) + scaleOut(tween(500), targetScale = 0.5f),
     ) {
-        LimitSignFace(lastLimit, size, size * 0.111f, colors.sign)
+        if (lastLimit > 0) {
+            LimitSignFace(lastLimit, size, size * 0.111f, colors.sign)
+        }
     }
 }
 
 @Composable
 fun MiniLimitSign(limit: Int?, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     val colors = LocalSlmColors.current
-    var lastLimit by remember { mutableStateOf(limit ?: 0) }
-    if (limit != null) lastLimit = limit
+    val valid = limit != null && limit > 0
+    var lastLimit by remember { mutableStateOf(limit?.takeIf { it > 0 } ?: 0) }
+    if (valid) lastLimit = limit!!
     AnimatedVisibility(
-        visible = limit != null,
+        visible = valid,
         modifier = modifier,
         enter = fadeIn(tween(300)) + expandHorizontally(tween(450), expandFrom = Alignment.Start),
         exit = fadeOut(tween(300)) + shrinkHorizontally(tween(450), shrinkTowards = Alignment.Start),
     ) {
-        LimitSignFace(lastLimit, size, size * 0.128f, colors.sign)
+        if (lastLimit > 0) {
+            LimitSignFace(lastLimit, size, size * 0.128f, colors.sign)
+        }
     }
 }
 

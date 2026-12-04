@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.Point
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -110,7 +111,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.log2
@@ -179,17 +184,51 @@ fun MapLayer(
         if (!canLoadStatic || !loadStatic || image != null) return@LaunchedEffect
         // Legacy fallback only: prefetch while expanding, display after it settles.
         val loaded = withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(centerLat, centerLng)
                 val url = "https://api.map.baidu.com/staticimage/v2?ak=$ak" +
                     "&center=$bdLng,$bdLat&zoom=16&width=1024&height=1024" +
                     "&markers=$bdLng,$bdLat&markerStyles=l,A"
-                val connection = URL(url).openConnection().apply {
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 8_000
                     readTimeout = 8_000
                 }
-                connection.getInputStream().use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()
+                try {
+                    val code = connection.responseCode
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        Log.w("MapScreen", "Static map HTTP failure code=$code")
+                        NavTrace.log("MAP_STATIC", "http_error code=$code")
+                        null
+                    } else {
+                        val contentType = connection.contentType.orEmpty()
+                        val decoded = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                        if (decoded == null) {
+                            // Baidu returns HTTP 200 JSON/text when AK is invalid or quota is exceeded.
+                            Log.w("MapScreen", "Static map decode failed (possible AK/quota error) contentType=$contentType")
+                            NavTrace.log("MAP_STATIC", "ak_or_decode_error contentType=$contentType")
+                        }
+                        decoded
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (e: UnknownHostException) {
+                Log.w("MapScreen", "Static map unreachable (no network): ${e.message}")
+                NavTrace.log("MAP_STATIC", "no_network")
+                null
+            } catch (e: SocketTimeoutException) {
+                Log.w("MapScreen", "Static map timed out: ${e.message}")
+                NavTrace.log("MAP_STATIC", "timeout")
+                null
+            } catch (e: IOException) {
+                Log.w("MapScreen", "Static map network I/O error: ${e.javaClass.simpleName}: ${e.message}")
+                NavTrace.log("MAP_STATIC", "io_error=${e.javaClass.simpleName}")
+                null
+            } catch (e: Exception) {
+                Log.w("MapScreen", "Static map unexpected error: ${e.javaClass.simpleName}: ${e.message}")
+                NavTrace.log("MAP_STATIC", "error=${e.javaClass.simpleName}")
+                null
+            }
         }
         if (loaded != null) {
             MapImageCache.put(cacheKey, loaded)
@@ -225,7 +264,7 @@ fun MapLayer(
                 detail = loadStatic,
                 detailZoom = detailMapZoom(homeScale),
                 mapAlpha = if (mapVisible) revealAlpha else 0.001f,
-                edgeReady = snapshot != null,
+                edgeReady = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || snapshot != null,
                 onSnapshot = { bitmap -> if (mapVisible || hasPosition) snapshot = bitmap },
                 onRevealed = { mapVisible = true },
                 route = route,
@@ -244,7 +283,7 @@ fun MapLayer(
             // TextureView itself cannot be captured by Compose's blur layer. The
             // edge fade shares the map's reveal alpha so neutral -> real is one fade.
             val edgeImage = snapshotImage
-            if (!showStatic && mapVisible && edgeImage != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !showStatic && mapVisible && edgeImage != null) {
                 MapEdgeBlur(progress, revealAlpha) {
                     SnapshotVisual(edgeImage, Modifier.fillMaxSize())
                 }
@@ -257,7 +296,7 @@ fun MapLayer(
             ) { bitmap ->
                 MapVisual(bitmap, Modifier.fillMaxSize())
             }
-            if (!showStatic) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !showStatic) {
                 MapEdgeBlur(progress) {
                     MapVisual(fallbackImage, Modifier.fillMaxSize())
                 }
@@ -272,6 +311,9 @@ private fun MapEdgeBlur(
     revealFactor: Float = 1f,
     content: @Composable () -> Unit,
 ) {
+    // Modifier.blur requires Android 12 (API 31, RenderEffect); on API 26–30 it silently
+    // degrades into unblurred 4x-upscaled overlays. Fall back to the outer DstOut fade only.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     // Blurred clone of the SAME map, masked so blur hugs the left + bottom-left
     // edges and fades out toward the focal right side. Two stacked masks reproduce
     // the HTML union (to-top-right ∪ to-right). Rendered at 1/4 resolution then
@@ -1234,7 +1276,8 @@ fun MapChrome(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
-    val floatGap by animateDpAsState(if (limit != null) 14.dp else 0.dp, tween(450))
+    val hasValidLimit = limit != null && limit > 0
+    val floatGap by animateDpAsState(if (hasValidLimit) 14.dp else 0.dp, tween(450))
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -1273,7 +1316,7 @@ fun MapChrome(
         // Bottom-left readout. It doubles as "close the map", so it must never render an
         // empty shell: with no live speed and no known limit the whole card is omitted
         // and the top-left collapse button remains the way back.
-        if (showSpeed || limit != null) {
+        if (showSpeed || hasValidLimit) {
             Row(
                 Modifier
                     .align(Alignment.BottomStart)
@@ -1403,8 +1446,6 @@ private fun MapLegend(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         LegendRow(colors.mint, "当前路线", ring = false)
-        LegendRow(colors.red, "电子眼测速", ring = false)
-        LegendRow(Color.White, "限速牌", ring = true)
     }
 }
 

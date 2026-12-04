@@ -597,11 +597,12 @@ fun NavHud(
                 .navigationBarsPadding()
                 .padding(14.dp),
         ) {
-            val camType = nav.camera?.type ?: com.zouhu.speedlimit.domain.model.CameraType.SPEED
+            val camType = nav.camera?.type ?: com.zouhu.speedlimit.domain.model.CameraType.OTHER
             val camLabel = when (camType) {
+                com.zouhu.speedlimit.domain.model.CameraType.SPEED -> "测速"
                 com.zouhu.speedlimit.domain.model.CameraType.MOBILE -> "移动测速"
                 com.zouhu.speedlimit.domain.model.CameraType.INTERVAL -> "区间测速"
-                else -> "测速"
+                com.zouhu.speedlimit.domain.model.CameraType.OTHER -> "电子眼"
             }
             Column(
                 modifier = Modifier.fillMaxWidth(),

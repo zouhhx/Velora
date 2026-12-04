@@ -59,7 +59,8 @@ fun CameraCapsule(
     val signSize = if (compact) 32.dp else 40.dp
     val iconSize = if (compact) 18.dp else 22.dp
     val fontSize = if (compact) 11.5.sp else 13.5.sp
-    val leadingGap by animateDpAsState(if (limit != null) gap else 0.dp, tween(450, easing = SlmEase))
+    val hasValidLimit = limit != null && limit > 0
+    val leadingGap by animateDpAsState(if (hasValidLimit) gap else 0.dp, tween(450, easing = SlmEase))
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,

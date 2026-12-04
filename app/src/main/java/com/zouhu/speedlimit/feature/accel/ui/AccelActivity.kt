@@ -16,12 +16,14 @@ import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.feature.accel.AccelViewModel
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Standalone performance-test host, reached only from Settings.
@@ -36,8 +38,24 @@ class AccelActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val settingsRepo = AppGraph.settingsRepository(this)
+        if (settingsRepo.latest.keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        lifecycleScope.launch {
+            settingsRepo.settings
+                .map { it.keepScreenOn }
+                .distinctUntilChanged()
+                .collect { keepOn ->
+                    if (keepOn) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+        }
         setContent {
             val appearanceFlow = remember(settingsRepo) {
                 settingsRepo.settings.map { it.appearanceMode }.distinctUntilChanged()

@@ -1,0 +1,198 @@
+package com.zouhu.speedlimit.ui.theme
+
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+
+/**
+ * Single source of truth for Velora's physics-driven motion system.
+ *
+ * Prefer springs for spatial/scale transitions so interruptions preserve velocity.
+ * Reserve tweens strictly for opacity and color crossfades.
+ */
+object SlmMotion {
+    /** 1 Hz GPS cruise speed gauge sweep: smooth, zero overshoot. */
+    val GaugeSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.90f,
+        stiffness = 110f,
+    )
+
+    /** 20 Hz 0–100 acceleration gauge sweep: brisk tracking without jitter. */
+    val AccelGaugeSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.90f,
+        stiffness = 220f,
+    )
+
+    /** Map expansion/collapse, route preview & full-layer spatial transitions. */
+    val InteractiveSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.88f,
+        stiffness = 420f,
+    )
+
+    /** Capsules, limit sign, segmented slider & responsive layout adjustments. */
+    val SnappySpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.82f,
+        stiffness = 620f,
+    )
+
+    /** Physical press-down & release micro-feedback. */
+    val PressSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.70f,
+        stiffness = 900f,
+    )
+
+    val FadeInSpec: TweenSpec<Float> = tween(
+        durationMillis = 200,
+        easing = FastOutSlowInEasing,
+    )
+
+    val FadeOutSpec: TweenSpec<Float> = tween(
+        durationMillis = 140,
+        easing = FastOutSlowInEasing,
+    )
+
+    val ThemeColorSpec: TweenSpec<Color> = tween(
+        durationMillis = 240,
+        easing = FastOutSlowInEasing,
+    )
+
+    /** Smooth sine-like curve for subtle warning breathing (replaces harsh LinearEasing). */
+    val SineBreathEasing: Easing = CubicBezierEasing(0.45f, 0f, 0.55f, 1f)
+
+    fun <T> interactiveSpring(visibilityThreshold: T? = null): SpringSpec<T> = spring(
+        dampingRatio = 0.88f,
+        stiffness = 420f,
+        visibilityThreshold = visibilityThreshold,
+    )
+
+    fun <T> snappySpring(visibilityThreshold: T? = null): SpringSpec<T> = spring(
+        dampingRatio = 0.82f,
+        stiffness = 620f,
+        visibilityThreshold = visibilityThreshold,
+    )
+
+    fun <T> motionOrSnap(
+        reducedMotion: Boolean,
+        spec: FiniteAnimationSpec<T>,
+    ): FiniteAnimationSpec<T> = if (reducedMotion) snap() else spec
+}
+
+private fun readReducedMotion(context: Context): Boolean = runCatching {
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    ) == 0f
+}.getOrDefault(false)
+
+/**
+ * Observes Android's system-wide "Remove animations" accessibility setting
+ * (`ANIMATOR_DURATION_SCALE == 0`).
+ */
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    var reduced by remember(context) { mutableStateOf(readReducedMotion(context)) }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = readReducedMotion(context)
+            }
+        }
+        val registered = runCatching {
+            if (uri != null) {
+                resolver.registerContentObserver(uri, false, observer)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) {
+                runCatching { resolver.unregisterContentObserver(observer) }
+            }
+        }
+    }
+    return reduced
+}
+
+/**
+ * Apple-style physical press feedback: replaces default Material gray Ripple with
+ * spring-driven scale/alpha compression on the draw layer (zero recomposition per frame)
+ * plus a crisp tactile tick.
+ */
+@Composable
+fun Modifier.slmPressable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.965f,
+    pressedAlpha: Float = 0.86f,
+    haptic: Boolean = true,
+    role: Role? = Role.Button,
+    onClickLabel: String? = null,
+    onClick: () -> Unit,
+): Modifier {
+    val reducedMotion = rememberReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val animSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.PressSpring)
+    val scaleState = animateFloatAsState(
+        targetValue = if (pressed && enabled && !reducedMotion) pressedScale else 1f,
+        animationSpec = animSpec,
+        label = "slmPressScale",
+    )
+    val alphaState = animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedAlpha else 1f,
+        animationSpec = animSpec,
+        label = "slmPressAlpha",
+    )
+    val view = LocalView.current
+    return this
+        .graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+            alpha = alphaState.value
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
+        ) {
+            if (haptic) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            onClick()
+        }
+}
