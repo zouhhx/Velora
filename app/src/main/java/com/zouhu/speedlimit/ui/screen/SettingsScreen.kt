@@ -96,6 +96,7 @@ fun SettingsScreen(
     val colors = LocalSlmColors.current
     val context = LocalContext.current
     var showDataServices by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
 
     BackHandler(enabled = showDataServices) { showDataServices = false }
 
@@ -155,7 +156,7 @@ fun SettingsScreen(
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(scrollState).padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             SectionLabel("提醒")

@@ -17,8 +17,8 @@ object BaiduMappers {
         if (resp.status != 0) return RoadData(timestampMs = now, isValid = false)
         val route = resp.result?.routes?.firstOrNull() ?: return RoadData(timestampMs = now, isValid = false)
         val (gLat, gLng) = CoordUtil.wgs84ToGcj02(gps.latitude, gps.longitude)
-        val cameras = route.camera_list.map { c ->
-            val (lng, lat) = parsePos(c.position)
+        val cameras = route.camera_list.mapNotNull { c ->
+            val (lng, lat) = parsePosOrNull(c.position) ?: return@mapNotNull null
             CameraInfo(
                 type = CameraType.fromBaiduCode(c.type),
                 speedLimit = c.speed_limit,
@@ -43,10 +43,7 @@ object BaiduMappers {
             .minByOrNull { it.distanceM }
             ?.speedLimit
             ?.takeIf { it > 0 }
-        // 百度车道按右→左下发，反转成左→右显示。
-        val lanes = route.lane_info.firstOrNull()?.lanes?.reversed()?.map { l ->
-            Lane(directions = l.direction.map { LaneDirection.fromBaiduCode(it) }.toSet())
-        } ?: emptyList()
+        val lanes = selectCruiseLanes(route, gLat, gLng)
         return RoadData(
             roadId = route.route_id,
             dataVersion = route.data_version,
@@ -65,10 +62,83 @@ object BaiduMappers {
         )
     }
 
-    private fun parsePos(s: String): Pair<Double, Double> {
+    private fun selectCruiseLanes(route: BaiduRoute, gLat: Double, gLng: Double): List<Lane> {
+        val candidates = ArrayList<Pair<Double, List<Lane>>>()
+        fun consider(info: BaiduLaneInfo, extraPos: String?, fallbackDistM: Double) {
+            if (info.lanes.isEmpty()) return
+            val mappedLanes = mapBaiduLanes(info.lanes)
+            if (mappedLanes.isEmpty()) return
+            val distM = laneInfoDistanceM(info, extraPos, gLat, gLng) ?: fallbackDistM
+            if (distM <= LANE_DISPLAY_RANGE_M) {
+                candidates.add(distM to mappedLanes)
+            }
+        }
+        route.lane_info.forEach { info -> consider(info, null, 0.0) }
+        route.steps.forEach { step ->
+            step.guidance?.visual_instructions.orEmpty().forEach { vi ->
+                val fallback = if (vi.distance_to_origin > 0) {
+                    vi.distance_to_origin.toDouble()
+                } else {
+                    Double.POSITIVE_INFINITY
+                }
+                vi.lane_info.forEach { info -> consider(info, vi.position, fallback) }
+            }
+        }
+        return candidates.minByOrNull { it.first }?.second ?: emptyList()
+    }
+
+    private fun mapBaiduLanes(rawLanes: List<BaiduLane>): List<Lane> {
+        // 百度车道按右→左下发，反转成左→右显示。
+        return rawLanes.reversed().mapNotNull { lane ->
+            val fromHighlight = lane.direction_highlight
+                .map { LaneDirection.fromBaiduCode(it.direction) }
+                .filter { it != LaneDirection.EMPTY }
+            val mapped = (if (fromHighlight.isNotEmpty()) {
+                fromHighlight
+            } else {
+                lane.direction
+                    .map { LaneDirection.fromBaiduCode(it) }
+                    .filter { it != LaneDirection.EMPTY }
+            })
+                .distinct()
+                .sortedBy { laneOrder(it) }
+            if (mapped.isEmpty()) null else Lane(directions = mapped.toCollection(LinkedHashSet()))
+        }
+    }
+
+    private fun laneInfoDistanceM(
+        info: BaiduLaneInfo,
+        extraPos: String?,
+        gLat: Double,
+        gLng: Double,
+    ): Double? {
+        val showPos = parsePosOrNull(info.position)
+        val hidePos = parsePosOrNull(info.hide_position)
+        val guidePos = extraPos?.let { parsePosOrNull(it) }
+        val dShow = showPos?.let { (lng, lat) -> haversine(gLat, gLng, lat, lng) }
+        val dHide = hidePos?.let { (lng, lat) -> haversine(gLat, gLng, lat, lng) }
+        val dGuide = guidePos?.let { (lng, lat) -> haversine(gLat, gLng, lat, lng) }
+        return listOfNotNull(dShow, dHide, dGuide).minOrNull()
+    }
+
+    private fun laneOrder(d: LaneDirection): Int = when (d) {
+        LaneDirection.UTURN -> 0
+        LaneDirection.LEFT -> 1
+        LaneDirection.SLIGHT_LEFT -> 2
+        LaneDirection.STRAIGHT -> 3
+        LaneDirection.SLIGHT_RIGHT -> 4
+        LaneDirection.RIGHT -> 5
+        else -> 6
+    }
+
+    private fun parsePosOrNull(s: String): Pair<Double, Double>? {
+        if (s.isBlank()) return null
         val p = s.split(",")
-        if (p.size != 2) return 0.0 to 0.0
-        return (p[0].trim().toDoubleOrNull() ?: 0.0) to (p[1].trim().toDoubleOrNull() ?: 0.0)
+        if (p.size != 2) return null
+        val lng = p[0].trim().toDoubleOrNull() ?: return null
+        val lat = p[1].trim().toDoubleOrNull() ?: return null
+        if (lat == 0.0 && lng == 0.0) return null
+        return lng to lat
     }
 
     fun haversine(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
@@ -83,3 +153,4 @@ object BaiduMappers {
 
 private const val INTERVAL_START_TYPE = 5
 private const val INTERVAL_END_TYPE = 9
+private const val LANE_DISPLAY_RANGE_M = 500.0

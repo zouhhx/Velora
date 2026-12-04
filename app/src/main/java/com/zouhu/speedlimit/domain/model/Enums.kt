@@ -29,10 +29,13 @@ enum class LaneDirection {
         get() = this == BUS || this == VARIABLE || this == HOV || this == TIDAL
 
     companion object {
-        // 仅映射官方已确认的码值；右转/掉头/稍左稍右等待 Phase 4 真实响应核实。
+        // 百度巡航 API direction / direction_highlight 官方与实测码表：
+        // 0=空, 1=直行, 2=右转, 3=掉头, 4=左转, 5=公交, 6=可变, 7=HOV, 8=潮汐。
         fun fromBaiduCode(code: Int): LaneDirection = when (code) {
             0 -> EMPTY
             1 -> STRAIGHT
+            2 -> RIGHT
+            3 -> UTURN
             4 -> LEFT
             5 -> BUS
             6 -> VARIABLE

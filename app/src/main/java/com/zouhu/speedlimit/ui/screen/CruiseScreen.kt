@@ -49,7 +49,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
@@ -601,7 +600,7 @@ private fun MapChromeHost(
 
 @Composable
 private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Modifier = Modifier) {
-    val inside = state.cameraType == CameraType.INTERVAL && state.interval.phase == IntervalPhase.INSIDE
+    val inside = state.interval.phase == IntervalPhase.INSIDE
     val gaugeSize = if (landscape) 180.dp else 296.dp
     val avgSize = if (landscape) 104.dp else 128.dp
     val signSize = gaugeSize * if (landscape) 0.311f else 0.243f
@@ -642,7 +641,7 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                         exit = avgExit,
                     ) {
                         IntervalAvgCircle(
-                            state.interval.avgKmh.roundToInt(), state.intervalAvg, state.limit,
+                            state.interval.avgKmh.roundToInt(), state.intervalAvg, state.intervalLimit,
                             diameter = avgSize,
                         )
                     }
@@ -662,7 +661,7 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 ) {
                     IntervalAvgCircle(
-                        state.interval.avgKmh.roundToInt(), state.intervalAvg, state.limit,
+                        state.interval.avgKmh.roundToInt(), state.intervalAvg, state.intervalLimit,
                         diameter = avgSize,
                     )
                 }

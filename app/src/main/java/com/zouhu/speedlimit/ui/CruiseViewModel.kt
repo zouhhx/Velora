@@ -49,6 +49,8 @@ data class CruiseUiState(
     val cameraLimit: Int? = null,
     val trafficLight: TrafficLightInfo? = null,
     val interval: IntervalSnapshot = IntervalSnapshot(),
+    /** Enforcement limit of the active interval section (distinct from current road limit). */
+    val intervalLimit: Int? = null,
     val intervalAvg: OverSpeedState = OverSpeedState.NORMAL,
     /** False when too much of the section had no speed sample (VA-I03/Q-24). */
     val intervalAvgVisible: Boolean = false,
@@ -148,24 +150,49 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         // closer than the interval endpoint and used to hide the average circle.
         val inside = intervalPhase == IntervalPhase.INSIDE
         val approaching = intervalPhase == IntervalPhase.APPROACH
+        // The interval average uses the interval section's own enforcement limit,
+        // not the current road limit and not a nearby point camera's limit.
+        val intervalLimit = if (intervalPhase != IntervalPhase.NONE) road.intervalSpeedLimit else null
         // Only surface a camera when it is actually close. Inside an interval section
         // the section UI stays visible even if the next camera is farther away.
         val cameraNear = status.cruiseData && road.cameraAhead &&
             road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
         val cameraAhead = (cameraNear || inside) && roadUsable
-        val cameraLimit = if (cameraAhead) road.cameraSpeedLimit else null
         val over = OverspeedDetector.classify(speed, limit, cameraAhead, intervalPhase, th)
+        // Derive camera type, limit, label and distance from one atomic alert source so a
+        // nearby point camera's limit/icon never mixes into an interval capsule and a far
+        // interval APPROACH (> 800 m) never hijacks a closer point-camera alert.
+        val displayCameraType: CameraType
+        val cameraLimit: Int?
         val label: String
         val distText: String
         when {
-            inside -> { label = "区间测速结束"; distText = DistanceFormat.format(road.interval.remainingM) }
-            !cameraAhead -> { label = ""; distText = "" }
-            approaching -> { label = "进入区间测速"; distText = DistanceFormat.format(road.interval.distanceToStartM) }
-            else -> { label = "测速拍照"; distText = DistanceFormat.format(road.distanceToCameraM) }
+            inside && roadUsable -> {
+                displayCameraType = CameraType.INTERVAL
+                cameraLimit = intervalLimit
+                label = "区间测速结束"
+                distText = DistanceFormat.format(road.interval.remainingM)
+            }
+            !cameraAhead -> {
+                displayCameraType = CameraType.OTHER
+                cameraLimit = null
+                label = ""
+                distText = ""
+            }
+            approaching && road.cameraType == CameraType.INTERVAL &&
+                road.interval.distanceToStartM <= CAMERA_ALERT_RANGE_M -> {
+                displayCameraType = CameraType.INTERVAL
+                cameraLimit = intervalLimit
+                label = "进入区间测速"
+                distText = DistanceFormat.format(road.interval.distanceToStartM)
+            }
+            else -> {
+                displayCameraType = road.cameraType
+                cameraLimit = road.cameraSpeedLimit
+                label = "测速拍照"
+                distText = DistanceFormat.format(road.distanceToCameraM)
+            }
         }
-        // The interval average uses the interval section's own enforcement limit,
-        // not the current road limit and not a nearby point camera's limit.
-        val intervalLimit = if (intervalPhase != IntervalPhase.NONE) road.intervalSpeedLimit else null
         val avg = IntervalEngine.averageState(road.interval.avgKmh, intervalLimit, th)
         val avgVisible = inside && IntervalEngine.hasReliableAverage(road.interval)
         return CruiseUiState(
@@ -174,12 +201,13 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             lanes = if (roadUsable) road.lanes else emptyList(),
             overSpeed = over,
             cameraAhead = cameraAhead,
-            cameraType = road.cameraType,
+            cameraType = displayCameraType,
             cameraDistText = distText,
             cameraLabel = label,
             cameraLimit = cameraLimit,
             trafficLight = if (roadUsable) road.trafficLight else null,
             interval = if (status.cruiseData) road.interval else IntervalSnapshot(),
+            intervalLimit = intervalLimit,
             intervalAvg = avg,
             intervalAvgVisible = avgVisible,
             thresholdPct = th,
