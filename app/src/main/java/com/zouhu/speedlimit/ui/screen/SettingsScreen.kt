@@ -8,7 +8,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -76,7 +75,6 @@ import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 
 private const val GITHUB_URL = "https://github.com/zouhhx/Velora"
 private const val GITHUB_LABEL = "github.com/zouhhx/Velora"
-private val SettingsEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 data class SettingsUi(
     val thresholdPct: Int = 10,
@@ -119,7 +117,7 @@ fun SettingsScreen(
     val scrollState = rememberScrollState()
     val bgParallax by animateFloatAsState(
         targetValue = if (showDataServices) -0.14f else 0f,
-        animationSpec = tween(if (showDataServices) 320 else 300, easing = SettingsEase),
+        animationSpec = tween(PageSlideDurationMs, easing = PageSlideEase),
         label = "settings_bg_parallax",
     )
 
@@ -301,8 +299,8 @@ fun SettingsScreen(
         AnimatedVisibility(
             visible = showDataServices,
             modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(320, easing = SettingsEase)),
-            exit = fadeOut(tween(300, easing = SettingsEase)),
+            enter = fadeIn(tween(PageSlideDurationMs, easing = PageSlideEase)),
+            exit = fadeOut(tween(PageSlideDurationMs, easing = PageSlideEase)),
         ) {
             Box(
                 Modifier
@@ -314,8 +312,8 @@ fun SettingsScreen(
         AnimatedVisibility(
             visible = showDataServices,
             modifier = Modifier.fillMaxSize(),
-            enter = slideInHorizontally(tween(320, easing = SettingsEase)) { it },
-            exit = slideOutHorizontally(tween(300, easing = SettingsEase)) { it },
+            enter = slideInHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
+            exit = slideOutHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
         ) {
             DataServicesPage(
                 state = state,

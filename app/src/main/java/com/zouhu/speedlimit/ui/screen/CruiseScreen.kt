@@ -83,6 +83,9 @@ import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
 private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+// Matches Android Activity open/close slide pacing (e.g. AccelActivity & diag pages).
+internal const val PageSlideDurationMs = 450
+internal val PageSlideEase = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @Composable
 fun CruiseScreen(viewModel: CruiseViewModel) {
@@ -240,8 +243,8 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         AnimatedVisibility(
             visible = showSettings,
             modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(320, easing = SlmEase)),
-            exit = fadeOut(tween(300, easing = SlmEase)),
+            enter = fadeIn(tween(PageSlideDurationMs, easing = PageSlideEase)),
+            exit = fadeOut(tween(PageSlideDurationMs, easing = PageSlideEase)),
         ) {
             Box(
                 Modifier
@@ -253,8 +256,8 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         AnimatedVisibility(
             visible = showSettings,
             modifier = Modifier.fillMaxSize(),
-            enter = slideInHorizontally(tween(320, easing = SlmEase)) { it },
-            exit = slideOutHorizontally(tween(300, easing = SlmEase)) { it },
+            enter = slideInHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
+            exit = slideOutHorizontally(tween(PageSlideDurationMs, easing = PageSlideEase)) { it },
         ) {
             SettingsHost(viewModel = viewModel, onClose = { showSettings = false })
         }
