@@ -32,7 +32,7 @@
   - **不记录请求 URL/AK**（AK 只在 URL query 中，trace 只接收 origin/direction/speed/point_list）；
   - 写入全部 `runCatching`，磁盘满/序列化异常不会影响巡航请求；
   - 单文件超过 8 MB 轮转为 `camera-trace.jsonl.1`（只保留一份旧文件）。
-- 导出：设置 → 诊断（debug）→ 导航诊断 → **分享 camera trace**；或 `adb pull /sdcard/Android/data/com.zouhu.speedlimit/files/diag/camera-trace.jsonl`。
+- 导出：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」→ 导航诊断与日志 → **分享 camera trace**；或 `adb pull /sdcard/Android/data/com.zouhu.speedlimit/files/diag/camera-trace.jsonl`。
 
 ## 3. 行格式（JSONL，一行一个 JSON 对象）
 
@@ -99,14 +99,14 @@
 ## 4. 采集流程（一次路测）
 
 1. 安装**当前 debug 构建**（`app/build/outputs/apk/debug/app-debug.apk`，v2.9.4/36）；`dist/Velora-preview-debug.apk` 是封版包，debug 采集仍用 app-debug。
-2. 打开 App，确认巡航启动、限速/相机有数据；确认 `diag/camera-trace.jsonl` 已生成（可在诊断页看到 tail）。
+2. 打开 App，确认巡航启动、限速/相机有数据；确认 `diag/camera-trace.jsonl` 已生成（可在诊断页看到 tail；诊断页入口：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」）。
 3. 按以下场景驾驶，保持 App 在前台巡航：
    - **S1 直线单相机**：接近一台测速相机，驶过它，继续直行 ≥ 20s；
    - **S2 弯道**：经过一个带测速点的弯道（最好能看出相机在弯前/弯后）；
    - **S3 平行/对向路**：主辅路或对向车道有相机，车辆不驶入该路；
    - **S4 连续相机**：两台测速相机相距 200–800m，依次驶过。
 4. 每个场景至少覆盖 **一次 `detection` 和一次 `refresh`**（移动中约 30s 一次；场景持续 ≥ 60s 即可）。
-5. 结束后：设置 → 诊断（debug）→ 导航诊断 → **分享 camera trace**；把 `camera-trace.jsonl` 原文件发回（不要截图、不要只发 tail）。
+5. 结束后：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」→ 导航诊断与日志 → **分享 camera trace**；把 `camera-trace.jsonl` 原文件发回（不要截图、不要只发 tail）。
 
 ## 5. 分析口径
 

@@ -20,11 +20,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -135,36 +133,63 @@ private fun readReducedMotion(context: Context): Boolean = runCatching {
 }.getOrDefault(false)
 
 /**
+ * Process-wide cache for the system "Remove animations" setting.
+ *
+ * `rememberReducedMotion()` used to do one synchronous `Settings.Global.getFloat` (a
+ * ContentResolver binder round trip) plus one `registerContentObserver` **per call site**.
+ * `remember` caches per call site, not globally, so the Settings page alone reached ~27
+ * call sites through `slmPressable` and the shared components — roughly 54 binder calls on
+ * the main thread during the first composition, which showed up as a perceptible stall
+ * between tapping the gear and the page transition starting.
+ *
+ * One read and one observer per process turns every call site into a snapshot read.
+ */
+private object SlmReducedMotionCache {
+    private val lock = Any()
+    private val state = mutableStateOf(false)
+
+    @Volatile
+    private var started = false
+
+    val value: Boolean get() = state.value
+
+    fun ensureStarted(context: Context) {
+        if (started) return
+        synchronized(lock) {
+            if (started) return
+            started = true
+            state.value = readReducedMotion(context)
+            val resolver = context.contentResolver
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            if (uri == null) return
+            runCatching {
+                resolver.registerContentObserver(
+                    uri,
+                    false,
+                    object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) {
+                            state.value = readReducedMotion(context)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
  * Observes Android's system-wide "Remove animations" accessibility setting
  * (`ANIMATOR_DURATION_SCALE == 0`).
+ *
+ * Backed by [SlmReducedMotionCache], so the first call site in the process pays for the
+ * ContentResolver read and the observer while every later one is a plain state read.
  */
 @Composable
 fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current
-    var reduced by remember(context) { mutableStateOf(readReducedMotion(context)) }
-    DisposableEffect(context) {
-        val resolver = context.contentResolver
-        val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                reduced = readReducedMotion(context)
-            }
-        }
-        val registered = runCatching {
-            if (uri != null) {
-                resolver.registerContentObserver(uri, false, observer)
-                true
-            } else {
-                false
-            }
-        }.getOrDefault(false)
-        onDispose {
-            if (registered) {
-                runCatching { resolver.unregisterContentObserver(observer) }
-            }
-        }
-    }
-    return reduced
+    // Idempotent, and a single volatile read once started.
+    SlmReducedMotionCache.ensureStarted(context.applicationContext)
+    return SlmReducedMotionCache.value
 }
 
 /**

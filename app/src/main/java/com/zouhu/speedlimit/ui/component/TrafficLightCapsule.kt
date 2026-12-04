@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -267,7 +269,16 @@ private fun FlowGlyph(
     color: Color,
     size: Dp,
 ) {
-    Canvas(Modifier.size(size)) {
+    // The direction was conveyed only by an 11-14dp vector arrow; screen readers and
+    // colour-blind users had no other channel. Pure semantics, no visual change.
+    val label = when (flow) {
+        TrafficLightFlow.STRAIGHT -> "直行"
+        TrafficLightFlow.LEFT -> "左转"
+        TrafficLightFlow.RIGHT -> "右转"
+        TrafficLightFlow.UTURN -> "掉头"
+        TrafficLightFlow.OTHER -> "其他方向"
+    }
+    Canvas(Modifier.size(size).semantics { contentDescription = label }) {
         val w = this.size.width
         val h = this.size.height
         val c = w / 2f

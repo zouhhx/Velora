@@ -21,6 +21,7 @@ import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.feature.accel.AccelViewModel
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -34,6 +35,9 @@ import kotlinx.coroutines.launch
  */
 class AccelActivity : AppCompatActivity() {
     private val viewModel: AccelViewModel by viewModels()
+
+    /** Read-only mirror so the screen can distinguish "no permission" from "no satellite". */
+    private val locationGranted = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,7 +76,12 @@ class AccelActivity : AppCompatActivity() {
                 }
             }
             SpeedLimitMeterTheme(darkTheme = appDark) {
-                AccelScreen(viewModel = viewModel, onBack = { finish() })
+                val granted by locationGranted.collectAsStateWithLifecycle()
+                AccelScreen(
+                    viewModel = viewModel,
+                    onBack = { finish() },
+                    locationGranted = granted,
+                )
             }
         }
     }
@@ -83,7 +92,9 @@ class AccelActivity : AppCompatActivity() {
             PackageManager.PERMISSION_GRANTED
         val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-        if (hasFine || hasCoarse) {
+        val granted = hasFine || hasCoarse
+        locationGranted.value = granted
+        if (granted) {
             AppGraph.locationRepository(this).apply {
                 start()
                 refreshPermissions()

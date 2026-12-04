@@ -93,7 +93,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 
 ### 2.8 设置与语音
 
-- 设置页保持简洁单行分组风格，分为「提醒」「显示」「工具与服务」「诊断（仅 Debug）」「关于」，并通过独立 `SettingsActivity` / `DataServicesActivity` 提供与零百/诊断一致的原生转场动效与滚动位置保持。
+- 设置页保持简洁单行分组风格，分为「提醒」「显示」「工具与服务」「关于」，并通过独立 `SettingsActivity` / `DataServicesActivity` 提供与零百一致的**平台默认原生转场**与滚动位置保持（2026-12-04 移除自绘转场：enter/exit 两侧都带 `<alpha>` 会让两页同时半透明、透出背后窗口，退出时出现叠影；已回退到平台默认，与未改动的诊断页机制一致）。
 - 核心设置项：超速阈值、超速提示音、导航语音播报、保持屏幕常亮、全局「外观模式」（跟随系统 / 浅色模式 / 深色模式，切换后立即生效并冷启动自动恢复）。
 - 工具与服务：收敛「零百加速」与「数据服务与密钥」（带服务健康状态圆点）；二级页分为「密钥配置」（服务端 AK、Android 应用端 AK、当前安全码 SHA-1/包名一键复制、MiMo / TTS Key）与「服务状态」（超视距/红绿灯/HTTP 巡航）。服务端 SK 从 UI 隐藏但底层兼容字段保留。
 - 底部「关于」显示 `Velora` 版本号与可点击的 GitHub 开源项目链接（`https://github.com/zouhhx/Velora`）。
@@ -106,12 +106,12 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 - 精简播报节点：550–1000m 按最近百米四舍五入单次播报（600/700/800/900/1000m），501–549m 并入 500m，500m 内按 500/300/100/50m 固定节点各播一次；道路/转向变化才重播；到达、偏航立即播报（Q-27，`5c8d497` 细化）。
 - 设置 → 数据服务与密钥 提供“恢复内置”，清除本机保存值并回退构建内置值；地图 AK 修改后需重启 App 生效。
 - 服务端 AK 为空时不发起 Horizon/HTTP/lamp 请求；鉴权失败或高级服务到期时进入长退避并在设置页温和提示，不影响基础车速表、地图和导航。
-- Debug 构建有：超视距路测诊断、导航诊断与日志。
+- Debug 构建有：超视距路测诊断、导航诊断与日志。**入口为隐藏式**：设置 →「关于」→ 连点版本号 **7 次**（超时 3 秒重置，最后 2 次给出"再点 N 次"提示）→「开发者选项」区块出现在「关于」之后。release 构建不含这两个 Activity（`app/src/debug` 源集 + debug manifest 声明），入口也不渲染。
 
 ### 2.9 诊断
 
-- `NavTrace` 写 `nav-trace.log`（导航生命周期、心跳、场景、相机、FIT、SEARCH、NAVI、CALLBACK）。
-- Debug 页面：设置 → 诊断（debug）→「超视距路测诊断」/「导航诊断 / 导出日志」。
+- `NavTrace` 写 `nav-trace.log`（导航生命周期、心跳、场景、相机、FIT、SEARCH、NAVI、CALLBACK）。**文件写入仅限 debug**（2026-12-04 加 `BuildConfig.DEBUG` 门控，与 `CameraTrace` 一致）：release 保留 `Log.i("VeloraNavTrace", …)` 输出与 `CrashHandler`（后者是记录百度 SDK 吞掉的 Java 栈的唯一手段），但不再写磁盘——此前 release 会无轮转、无上限地增长且无任何导出途径。
+- Debug 页面：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」→「超视距路测诊断」/「导航诊断与日志」。两个 Activity 本身保持原始 Views 风格，刻意不做设计系统适配（它们是永不进 release 的开发者仪器）。
 - `NavDiagActivity` 收集 `nav-trace.log`、`crash.log`、`horizon-diag.log`、`ApplicationExitInfo`，可系统分享。
 
 ### 2.10 性能测试（零百加速）

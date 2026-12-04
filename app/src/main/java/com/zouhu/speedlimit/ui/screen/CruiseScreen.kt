@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
@@ -90,14 +92,19 @@ import com.zouhu.speedlimit.ui.nav.NavSearchScreen
 import com.zouhu.speedlimit.ui.nav.NavStartGate
 import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
+import android.net.Uri
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.SlmMotion
 import com.zouhu.speedlimit.ui.theme.SlmShapes
+import com.zouhu.speedlimit.ui.theme.SlmSpace
 import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
 import com.zouhu.speedlimit.ui.theme.slmFloatingCard
+import com.zouhu.speedlimit.ui.theme.slmPressable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -105,7 +112,7 @@ import java.util.Calendar
 import kotlin.math.roundToInt
 
 @Composable
-fun CruiseScreen(viewModel: CruiseViewModel) {
+fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     val context = LocalContext.current
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
@@ -362,6 +369,86 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 navDark = resolvedTheme.navDark,
                 cruise = cruise,
             )
+        }
+
+        // Overlay only: with permission granted this never renders, so the verified
+        // cruise/map layout is untouched. Denial previously left a silently blank screen.
+        LocationPermissionCard(
+            visible = !locationGranted && !mapExpanded,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.md),
+        )
+    }
+}
+
+/**
+ * Restrained guidance shown only while location permission is denied, with a direct route
+ * to the system settings page. Previously a denial produced no feedback at all.
+ */
+@Composable
+private fun LocationPermissionCard(visible: Boolean, modifier: Modifier = Modifier) {
+    val colors = LocalSlmColors.current
+    val context = LocalContext.current
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(SlmMotion.FadeInSpec) + slideInVertically(SlmMotion.snappySpring()) { it },
+        exit = fadeOut(SlmMotion.FadeOutSpec),
+    ) {
+        Row(
+            modifier = Modifier
+                .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
+                .padding(horizontal = SlmSpace.md, vertical = SlmSpace.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SlmSpace.sm),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "需要位置权限",
+                    color = colors.text,
+                    style = SlmTypography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "授权后才能显示车速、限速与电子眼",
+                    color = colors.muted,
+                    style = SlmTypography.labelSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .heightIn(min = SlmSpace.touchMin)
+                    .clip(SlmShapes.pill)
+                    .background(colors.accentDim)
+                    .slmPressable(
+                        pressedScale = 0.94f,
+                        onClickLabel = "打开系统设置",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                    )
+                    .padding(horizontal = SlmSpace.md),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "去设置",
+                    color = colors.accent,
+                    style = SlmTypography.labelLarge,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

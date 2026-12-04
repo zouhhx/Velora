@@ -36,6 +36,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +113,34 @@ private sealed interface SearchBanner {
     data class Info(val message: String) : SearchBanner
 }
 
+/**
+ * `SearchPlace` is not `Parcelable`, so it is persisted field-by-field. Without this the
+ * picked destination — and with it the whole route-preview page — vanished on recreation.
+ */
+private val SearchPlaceSaver: Saver<SearchPlace?, Any> = listSaver(
+    save = { place ->
+        place?.let {
+            listOf(it.name, it.uid, it.lat, it.lng, it.address, it.city, it.area, it.distanceM)
+        } ?: emptyList()
+    },
+    restore = { saved ->
+        if (saved.size < 8) {
+            null
+        } else {
+            SearchPlace(
+                name = saved[0] as String,
+                uid = saved[1] as String,
+                lat = saved[2] as Double,
+                lng = saved[3] as Double,
+                address = saved[4] as String,
+                city = saved[5] as String,
+                area = saved[6] as String,
+                distanceM = saved[7] as Int,
+            )
+        }
+    },
+)
+
 /** One page is 20 POIs; nearby search is sorted by distance so page 0 is the near set. */
 private const val POI_PAGE_SIZE = 20
 private const val NEARBY_RADIUS_M = 5_000
@@ -130,12 +161,16 @@ fun NavSearchScreen(
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    var query by remember { mutableStateOf("") }
+    // Saveable so a font-scale / locale change (now declared in configChanges, so the
+    // Activity is no longer recreated) does not discard what the user typed or picked.
+    var query by rememberSaveable { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchPlace>>(emptyList()) }
     var searchPhase by remember { mutableStateOf(SearchPhase.IDLE) }
     var planPhase by remember { mutableStateOf(PlanPhase.IDLE) }
-    var selected by remember { mutableStateOf<SearchPlace?>(null) }
+    var selected by rememberSaveable(stateSaver = SearchPlaceSaver) {
+        mutableStateOf<SearchPlace?>(null)
+    }
     var searchSeq by remember { mutableStateOf(0) }
     val disposed = remember { AtomicBoolean(false) }
     // System back belongs to the search layer while it is open; otherwise it collapses

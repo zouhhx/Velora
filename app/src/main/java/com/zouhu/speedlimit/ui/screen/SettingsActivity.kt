@@ -159,8 +159,14 @@ private fun AppCompatActivity.observeKeepScreenOn(repo: SettingsRepository) {
 
 @Suppress("DEPRECATION")
 private fun AppCompatActivity.requestHighRefreshRate() {
-    val maxHz = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate } ?: return
-    if (maxHz > 60f) {
-        window.attributes = window.attributes.apply { preferredRefreshRate = maxHz }
+    // Deferred past the first frame: `defaultDisplay` + `supportedModes` + the attributes
+    // write are three synchronous binder calls, and running them before the first
+    // composition pushed them in front of the page transition.
+    window.decorView.post {
+        val maxHz = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate }
+            ?: return@post
+        if (maxHz > 60f) {
+            window.attributes = window.attributes.apply { preferredRefreshRate = maxHz }
+        }
     }
 }

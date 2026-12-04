@@ -85,6 +85,10 @@ internal object NavTrace {
             "${clock.format(Date())} [$tag] $redacted"
         }
         Log.i("VeloraNavTrace", line)
+        // Release keeps the logcat line and the uncaught handler, but not the file: it grew
+        // without rotation or a size cap and release had no way to export it. Matches
+        // CameraTrace, which is debug-gated the same way.
+        if (!BuildConfig.DEBUG) return
         val target = file ?: return
         runCatching {
             writeExecutor.execute {
@@ -101,6 +105,9 @@ internal object NavTrace {
         )
         val crashLine = "$stamp [CRASH] $crashSummary"
         Log.i("VeloraNavTrace", crashLine)
+        // Handler stays armed in release (it is what records the stack the Baidu SDK
+        // swallows); only the on-disk artefacts are debug-only.
+        if (!BuildConfig.DEBUG) return
         runCatching { file?.appendText(crashLine + "\n") }
         val d = dir ?: return
         val block = buildString {

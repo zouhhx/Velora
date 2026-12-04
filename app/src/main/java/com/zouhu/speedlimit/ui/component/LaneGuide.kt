@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -412,7 +413,13 @@ private fun UnifiedLaneCell(
     val iconSize = (cellHeight * 0.59f).coerceAtLeast(24.dp)
 
     Box(
-        modifier = cellModifier,
+        modifier = cellModifier
+            // Recommended-lane state was conveyed by colour alone; this is its only
+            // non-colour channel. Pure semantics, no visual change.
+            .semantics {
+                contentDescription = if (item.recommended) "推荐车道" else "车道"
+                selected = item.recommended
+            },
         contentAlignment = Alignment.Center,
     ) {
         if (arrowDirs.isNotEmpty()) {

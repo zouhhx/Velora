@@ -201,7 +201,11 @@ private fun EtaStrip(
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
-    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    // Keyed on the resolved Locale: once `locale` is declared in configChanges the
+    // Activity is no longer recreated on a language change, so an unkeyed formatter
+    // would keep the previous locale's pattern for the whole composition.
+    val arrivalLocale = Locale.getDefault()
+    val fmt = remember(arrivalLocale) { SimpleDateFormat("HH:mm", arrivalLocale) }
     val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
     val overviewBg by animateColorAsState(
         targetValue = if (fullView) colors.accentDim else colors.surface2,

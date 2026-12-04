@@ -186,9 +186,10 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 ### 3.8 诊断
 
-- `NavTrace`：`nav-trace.log`；`[APP]` 版本/设备；`[GUIDE]`、`[HEARTBEAT]`、`[SCENE]`、`[CAM]`、`[FIT]`、`[SEARCH]`、`[NAVI]`、`[CALLBACK]`；`arm()` 在 SDK 覆盖 handler 后抢回。
+- `NavTrace`：`nav-trace.log`；`[APP]` 版本/设备；`[GUIDE]`、`[HEARTBEAT]`、`[SCENE]`、`[CAM]`、`[FIT]`、`[SEARCH]`、`[NAVI]`、`[CALLBACK]`；`arm()` 在 SDK 覆盖 handler 后抢回。**文件写入仅 debug**（2026-12-04）：`log()` 与 `writeCrash()` 在 `Log.i` 之后 `if (!BuildConfig.DEBUG) return`，release 保留 logcat 与 `CrashHandler`、不写磁盘。
 - `NavDiagActivity`（debug）：导出 `nav-trace.log`/`crash.log`/`horizon-diag.log` + `ApplicationExitInfo`。
 - `HorizonDiagActivity`（debug）：超视距/lamp 诊断。
+- 两者入口为隐藏式：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」。release 构建不含这两个 Activity。
 - `JsonlDebugLogger`：可选的 JSONL 调试日志（设置 `debugLog`）。
 
 ### 3.9 零百性能测试（独立功能）

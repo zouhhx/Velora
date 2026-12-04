@@ -29,6 +29,8 @@ data class SlmColors(
     val redDim: Color,
     val amberDim: Color,
     val greenDim: Color,
+    /** Numeral ink printed on the white speed-limit sign face (theme-invariant). */
+    val signInk: Color,
 ) {
     /** Semantic alias for the primary brand accent (currently iOS system blue, kept alongside `mint` for compatibility). */
     val accent: Color get() = mint
@@ -62,6 +64,7 @@ val DarkSlmColors = SlmColors(
     redDim = Color(0xFFFF453A).copy(alpha = 0.18f),
     amberDim = Color(0xFFFF9F0A).copy(alpha = 0.18f),
     greenDim = Color(0xFF30D158).copy(alpha = 0.18f),
+    signInk = Color(0xFF1A1C20),
 )
 
 val LightSlmColors = SlmColors(
@@ -89,4 +92,5 @@ val LightSlmColors = SlmColors(
     redDim = Color(0xFFFF3B30).copy(alpha = 0.12f),
     amberDim = Color(0xFFFF9500).copy(alpha = 0.12f),
     greenDim = Color(0xFF34C759).copy(alpha = 0.12f),
+    signInk = Color(0xFF1A1C20),
 )

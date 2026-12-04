@@ -340,6 +340,13 @@
 - 设置页与「数据服务与密钥」不再以 Compose `AnimatedVisibility` 浮层叠在 `CruiseScreen` 之上（此前会在首帧冷组合时叠加底层 `TextureMapView` 的 `Offscreen` + `DstOut` 逐帧合成导致转场掉帧，且与原生 Activity 弹簧曲线不一致）。
 - 现已拆分为 `SettingsActivity` 与 `DataServicesActivity`（`Theme.SpeedLimitMeter.Page`），与 `AccelActivity` 及两个诊断页共享完全一致的系统硬件合成转场，返回栈自动保留滚动位置。
 - `SettingsRepository.latest` 内存缓存消除新 Activity 首帧开关闪烁；`AppSigningInfo.sha1` 内存缓存并在 `Dispatchers.IO` 异步加载，避免首帧主线程 `PackageManager` IPC 阻塞。
+- **2026-12-04 更正**：阶段 4 曾尝试用 `res/anim/slm_page_*.xml` + `overrideActivityTransition` 自绘推入/弹出转场，真机复测发现**退化**——enter（0→1）与 exit（1→0）两侧都带 `<alpha>`，转场期间两页同时半透明、背后窗口透出，退出时出现明显叠影；叠加 exit 仅位移到 `-24%` 留有缝隙。**已整体删除**（`SlmPageTransition.kt` + 4 个 anim XML + 全部调用点），恢复平台默认转场。**教训**：本项目的 Activity 转场不要自绘——平台默认（两页均不透明、整体滑动）已足够好，且与未改动的诊断页天然一致；自绘收益为零、风险为负。
+
+### 12.4b 诊断入口隐藏化与 `NavTrace` 文件写入门控（2026-12-04）
+
+- **诊断入口从主列表移除**。原 `if (BuildConfig.DEBUG) { SettingsSection("诊断") { … } }` 位于设置页主列表，看起来像正式功能，会把非产品工具暴露给任何跑 debug APK 的人。现改为：设置 →「关于」→ **连点版本号 7 次**（`DEV_TAP_THRESHOLD = 7`，`DEV_TAP_WINDOW_MS = 3000` 超时重置，最后 2 次给"再点 N 次"提示）→「开发者选项」区块出现在「关于」之后。
+- **两个诊断 Activity 刻意不做设计系统适配**。`HorizonDiagActivity`（主动网络探针：自开 `BaiduHorizonClient` WebSocket + 自注册 `GPS_PROVIDER` 1Hz 监听 + 每 2s 轮询 `LampDynamicClient`）与 `NavDiagActivity`（被动日志读取/导出）都在 `app/src/debug` 源集、仅由 debug manifest 声明，**release 包不含**。把永不发布的代码做成 Apple 级 UI 属于无效工时，且会让原始英文报错（如 `Horizon auth failed: … no permission`）看起来像正式功能。风格差异本身就是"这不是产品的一部分"的合理信号。
+- **`NavTrace` 文件写入加 `BuildConfig.DEBUG` 门控**。`log()` 与 `writeCrash()` 在 `Log.i` 之后 `if (!BuildConfig.DEBUG) return`。**保留** logcat 输出与 `CrashHandler`（后者是记录百度 SDK 吞掉的 Java 栈的唯一手段，release 必须保留），仅关闭磁盘写入。此前 release 会无轮转、无上限地写 `nav-trace.log`（导航中日志很密），且 release 无任何导出途径。现与 `CameraTrace.kt:48` 早已有的门控一致。
 
 ### 12.5 Compose 触摸防护与 Kotlin 初始化顺序边界（`0b18a2c`）
 

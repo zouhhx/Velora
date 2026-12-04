@@ -44,10 +44,26 @@ data class AccelResultUi(
     val isNewBest: Boolean,
 )
 
+/**
+ * Structured status so the UI never branches on display copy.
+ *
+ * `statusTitle` / `statusDetail` come from `ZeroHundredSession` as human-readable strings;
+ * comparing them (`== "完成"`) would silently break the moment that copy changes.
+ */
+enum class AccelStatusKind {
+    WAITING_GPS,
+    READY,
+    STANDBY,
+    RUNNING,
+    FINISHED_VALID,
+    FINISHED_INVALID,
+}
+
 data class AccelUiState(
     val modeLabel: String = "0–100 km/h",
     val statusTitle: String = "等待 GPS",
     val statusDetail: String = "首次定位约 5–30 秒",
+    val statusKind: AccelStatusKind = AccelStatusKind.WAITING_GPS,
     val timerText: String = "0.00",
     val speedKmh: Int = 0,
     val progress: Float = 0f,
@@ -58,6 +74,11 @@ data class AccelUiState(
     val assistToggleEnabled: Boolean = true,
     val action: AccelAction = AccelAction.START,
     val result: AccelResultUi? = null,
+    /** Populated only for an invalid run; previously computed but never surfaced. */
+    val resultReason: String? = null,
+    /** Signal-quality label for the last run; previously computed but never surfaced. */
+    val resultQuality: String? = null,
+    val isNewBest: Boolean = false,
 )
 
 /**
@@ -294,10 +315,20 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
             current.isFinishedLike -> AccelAction.RETRY
             else -> AccelAction.CANCEL_STANDBY
         }
+        val builtResult = lastRecord?.let { buildResult(it) }
+        val statusKind = when {
+            current == null -> if (hasFix) AccelStatusKind.READY else AccelStatusKind.WAITING_GPS
+            current.isRunningLike -> AccelStatusKind.RUNNING
+            current.isFinishedLike ->
+                if (lastRecord?.valid == true) AccelStatusKind.FINISHED_VALID
+                else AccelStatusKind.FINISHED_INVALID
+            else -> AccelStatusKind.STANDBY
+        }
         _state.value = AccelUiState(
             modeLabel = mode.label,
             statusTitle = title,
             statusDetail = detail,
+            statusKind = statusKind,
             timerText = timer,
             speedKmh = displayKmh.roundToInt().coerceAtLeast(0),
             progress = progress,
@@ -309,7 +340,10 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
             assistAvailable = assistAvailable,
             assistToggleEnabled = AccelAssistPolicy.canToggle(current?.isRunningLike == true),
             action = action,
-            result = lastRecord?.let { buildResult(it) },
+            result = builtResult,
+            resultReason = builtResult?.reason,
+            resultQuality = builtResult?.qualityText,
+            isNewBest = builtResult?.isNewBest == true,
         )
     }
 

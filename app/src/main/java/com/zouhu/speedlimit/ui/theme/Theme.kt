@@ -66,6 +66,7 @@ fun SpeedLimitMeterTheme(
         redDim = redDim,
         amberDim = amberDim,
         greenDim = greenDim,
+        signInk = target.signInk,
     )
 
     val scheme = if (darkTheme) {

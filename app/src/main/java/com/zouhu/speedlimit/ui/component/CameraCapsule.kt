@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -111,7 +113,13 @@ fun CameraCapsule(
 
 @Composable
 fun CamIcon(type: CameraType, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
+    // Pure semantics: the glyph previously had no non-visual channel.
+    val label = when (type) {
+        CameraType.INTERVAL -> "区间测速"
+        CameraType.MOBILE -> "移动测速"
+        else -> "电子眼"
+    }
+    Canvas(modifier.semantics { contentDescription = label }) {
         val sx = size.width / 24f
         val sy = size.height / 24f
         fun pt(x: Number, y: Number) = Offset(x.toFloat() * sx, y.toFloat() * sy)

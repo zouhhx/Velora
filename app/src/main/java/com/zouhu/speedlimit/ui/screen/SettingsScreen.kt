@@ -5,17 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -32,35 +29,41 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.data.service.ServiceStatus
@@ -68,13 +71,49 @@ import com.zouhu.speedlimit.data.service.label
 import com.zouhu.speedlimit.data.settings.AppSigningInfo
 import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.feature.accel.ui.AccelActivity
+import com.zouhu.speedlimit.ui.component.SlmDialog
+import com.zouhu.speedlimit.ui.component.SlmSegmented
+import com.zouhu.speedlimit.ui.component.SlmSwitch
+import com.zouhu.speedlimit.ui.component.SlmToastHost
+import com.zouhu.speedlimit.ui.component.SlmToastState
+import com.zouhu.speedlimit.ui.component.SlmTopBar
+import com.zouhu.speedlimit.ui.component.rememberSlmToastState
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmRadius
+import com.zouhu.speedlimit.ui.theme.SlmShapes
+import com.zouhu.speedlimit.ui.theme.SlmSpace
+import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
+import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
+import com.zouhu.speedlimit.ui.theme.slmPressable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val GITHUB_URL = "https://github.com/zouhhx/Velora"
 private const val GITHUB_LABEL = "github.com/zouhhx/Velora"
+
+/** Taps on the version label needed to reveal the debug-only developer options. */
+private const val DEV_TAP_THRESHOLD = 7
+/** A pause longer than this restarts the tap gesture. */
+private const val DEV_TAP_WINDOW_MS = 3_000L
+
+private val THRESHOLD_OPTIONS = listOf(0, 5, 10, 15, 20)
+private val APPEARANCE_MODES = listOf(
+    ThemePolicy.MODE_SYSTEM,
+    ThemePolicy.MODE_LIGHT,
+    ThemePolicy.MODE_DARK,
+)
+private val APPEARANCE_LABELS = listOf("跟随系统", "浅色模式", "深色模式")
+private val VOICE_SOURCES = listOf(VoiceConfig.SOURCE_COMPACT, VoiceConfig.SOURCE_BAIDU_NATIVE)
+private val VOICE_SOURCE_LABELS = listOf("精简播报", "百度原生")
+private val BAIDU_MODES = listOf(
+    VoiceConfig.BAIDU_MODE_DETAILED,
+    VoiceConfig.BAIDU_MODE_CONCISE,
+    VoiceConfig.BAIDU_MODE_WARNING,
+    VoiceConfig.BAIDU_MODE_MUTE,
+)
+private val BAIDU_MODE_LABELS = listOf("详细", "简洁", "仅警示", "静音")
 
 data class SettingsUi(
     val thresholdPct: Int = 10,
@@ -113,216 +152,240 @@ fun SettingsScreen(
     val colors = LocalSlmColors.current
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val toast = rememberSlmToastState()
+    // Developer options stay hidden until the version label is tapped repeatedly.
+    var devOptionsVisible by rememberSaveable { mutableStateOf(false) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    var lastVersionTapAt by remember { mutableLongStateOf(0L) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
-    ) {
-        SettingsTopBar(title = "设置", onBack = onClose)
+    fun onVersionTap() {
+        if (!BuildConfig.DEBUG) return
+        val now = System.currentTimeMillis()
+        // A pause longer than the window restarts the gesture.
+        versionTapCount = if (now - lastVersionTapAt > DEV_TAP_WINDOW_MS) 1 else versionTapCount + 1
+        lastVersionTapAt = now
+        when {
+            versionTapCount >= DEV_TAP_THRESHOLD -> {
+                versionTapCount = 0
+                devOptionsVisible = true
+                toast.show("开发者选项已开启")
+            }
+            versionTapCount >= DEV_TAP_THRESHOLD - 2 ->
+                toast.show("再点 ${DEV_TAP_THRESHOLD - versionTapCount} 次开启开发者选项")
+        }
+    }
 
+    Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .fillMaxSize()
+                .background(colors.bg)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
-            SettingsSection(title = "提醒") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        "超速阈值",
-                        color = colors.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+            SlmTopBar(title = "设置", onBack = onClose)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.xs),
+                verticalArrangement = Arrangement.spacedBy(SlmSpace.sectionGap),
+            ) {
+                SettingsSection(title = "提醒") {
+                    SegmentRow(
+                        title = "超速阈值",
+                        options = THRESHOLD_OPTIONS.map { "+$it%" },
+                        selectedIndex = THRESHOLD_OPTIONS.indexOf(state.thresholdPct),
+                        onSelect = { onThreshold(THRESHOLD_OPTIONS[it]) },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0, 5, 10, 15, 20).forEach { value ->
-                            Segment(
-                                text = "+$value%",
-                                selected = state.thresholdPct == value,
-                                modifier = Modifier.weight(1f),
-                            ) { onThreshold(value) }
-                        }
-                    }
-                }
-                SettingsDivider()
-                ToggleRow("超速提示音", state.soundEnabled, onSound)
-                SettingsDivider()
-                ToggleRow("导航语音播报", state.ttsEnabled, onTts)
-                AnimatedVisibility(
-                    visible = state.ttsEnabled,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        SettingsDivider()
-                        SegmentRow(
-                            title = "播报内容",
-                            options = listOf(
-                                VoiceConfig.SOURCE_COMPACT to "精简播报",
-                                VoiceConfig.SOURCE_BAIDU_NATIVE to "百度原生",
-                            ),
-                            selected = state.navVoiceSource,
-                            onSelect = onNavVoiceSource,
-                        )
-                        AnimatedVisibility(
-                            visible = state.navVoiceSource == VoiceConfig.SOURCE_BAIDU_NATIVE,
-                            enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-                        ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                SettingsDivider()
-                                SegmentRow(
-                                    title = "播报档位",
-                                    options = listOf(
-                                        VoiceConfig.BAIDU_MODE_DETAILED to "详细",
-                                        VoiceConfig.BAIDU_MODE_CONCISE to "简洁",
-                                        VoiceConfig.BAIDU_MODE_WARNING to "仅警示",
-                                        VoiceConfig.BAIDU_MODE_MUTE to "静音",
-                                    ),
-                                    selected = state.baiduVoiceMode,
-                                    onSelect = onBaiduVoiceMode,
-                                )
-                            }
-                        }
-                        SettingsDivider()
-                        SegmentRow(
-                            title = "播报音色",
-                            options = VoiceConfig.MIMO_VOICE_OPTIONS.map { it.id to it.label },
-                            selected = state.mimoVoice,
-                            onSelect = onMimoVoice,
-                        )
-                    }
-                }
-            }
-
-            SettingsSection(title = "显示") {
-                ToggleRow("保持屏幕常亮", state.keepScreenOn, onKeepScreenOn)
-                SettingsDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        "外观模式",
-                        color = colors.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                    SettingsDivider()
+                    ToggleRow("超速提示音", state.soundEnabled, onSound)
+                    SettingsDivider()
+                    ToggleRow("导航语音播报", state.ttsEnabled, onTts)
+                    VoiceConfigGroup(
+                        state = state,
+                        onNavVoiceSource = onNavVoiceSource,
+                        onBaiduVoiceMode = onBaiduVoiceMode,
+                        onMimoVoice = onMimoVoice,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            ThemePolicy.MODE_SYSTEM to "跟随系统",
-                            ThemePolicy.MODE_LIGHT to "浅色模式",
-                            ThemePolicy.MODE_DARK to "深色模式",
-                        ).forEach { (value, label) ->
-                            Segment(
-                                text = label,
-                                selected = state.appearanceMode == value,
-                                modifier = Modifier.weight(1f),
-                            ) { onAppearanceMode(value) }
-                        }
-                    }
                 }
-            }
 
-            SettingsSection(title = "工具与服务") {
-                NavigationRow(
-                    title = "零百加速",
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(context, AccelActivity::class.java))
-                        }
-                    },
-                )
-                SettingsDivider()
-                NavigationRow(
-                    title = "数据服务与密钥",
-                    statusColor = serviceSummaryColor(state),
-                    onClick = onOpenDataServices,
-                )
-            }
+                SettingsSection(title = "显示") {
+                    ToggleRow("保持屏幕常亮", state.keepScreenOn, onKeepScreenOn)
+                    SettingsDivider()
+                    SegmentRow(
+                        title = "外观模式",
+                        options = APPEARANCE_LABELS,
+                        selectedIndex = APPEARANCE_MODES.indexOf(state.appearanceMode),
+                        onSelect = { onAppearanceMode(APPEARANCE_MODES[it]) },
+                    )
+                }
 
-            if (BuildConfig.DEBUG) {
-                SettingsSection(title = "诊断") {
+                SettingsSection(title = "工具与服务") {
                     NavigationRow(
-                        title = "超视距路测诊断",
+                        title = "零百加速",
                         onClick = {
                             runCatching {
-                                context.startActivity(
-                                    Intent().setClassName(
-                                        context.packageName,
-                                        "com.zouhu.speedlimit.diag.HorizonDiagActivity",
-                                    ),
-                                )
+                                context.startActivity(Intent(context, AccelActivity::class.java))
                             }
                         },
                     )
                     SettingsDivider()
                     NavigationRow(
-                        title = "导航诊断与日志",
+                        title = "数据服务与密钥",
+                        statusColor = serviceSummaryColor(state),
+                        statusDescription = serviceSummaryDescription(state),
+                        onClick = onOpenDataServices,
+                    )
+                }
+
+                SettingsSection(title = "关于") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.rowV),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Velora",
+                            color = colors.text,
+                            style = SlmTypography.bodyMedium,
+                        )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            color = colors.muted,
+                            style = SlmTypography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.slmPressable(
+                                pressedScale = 0.96f,
+                                haptic = false,
+                                role = null,
+                                onClick = { onVersionTap() },
+                            ),
+                        )
+                    }
+                    SettingsDivider()
+                    NavigationRow(
+                        title = "GitHub",
+                        trailingText = GITHUB_LABEL,
+                        trailingColor = colors.accent,
                         onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent().setClassName(
-                                        context.packageName,
-                                        "com.zouhu.speedlimit.diag.NavDiagActivity",
-                                    ),
-                                )
-                            }
+                            val opened = runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
+                            }.isSuccess
+                            if (!opened) toast.show("未找到浏览器")
                         },
                     )
                 }
-            }
 
-            SettingsSection(title = "关于") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Velora",
-                        color = colors.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        "v${BuildConfig.VERSION_NAME}",
-                        color = colors.muted,
-                        fontSize = 13.sp,
+                // Developer tools are hidden behind a version-tap gesture and only exist in
+                // debug builds. They used to sit in the main list as a normal-looking
+                // "诊断" section, which advertised non-product tooling to anyone running a
+                // debug APK. The two activities themselves are deliberately untouched.
+                if (BuildConfig.DEBUG && devOptionsVisible) {
+                    SettingsSection(title = "开发者选项") {
+                        NavigationRow(
+                            title = "超视距路测诊断",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent().setClassName(
+                                            context.packageName,
+                                            "com.zouhu.speedlimit.diag.HorizonDiagActivity",
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                        SettingsDivider()
+                        NavigationRow(
+                            title = "导航诊断与日志",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent().setClassName(
+                                            context.packageName,
+                                            "com.zouhu.speedlimit.diag.NavDiagActivity",
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(SlmSpace.sectionGap))
+            }
+        }
+        SlmToastHost(toast, Modifier.statusBarsPadding())
+    }
+}
+
+/**
+ * Nested voice configuration.
+ *
+ * Size and alpha must change together. A fade-only `AnimatedVisibility` reserves its full
+ * layout slot on the very first frame, so the card jumped to its final height while the
+ * content was still invisible; on collapse the content faded out at full height and only
+ * then did the card snap down. An inner `animateContentSize` made it worse: the card had
+ * already reserved the space while the column inside it was still growing, which showed up
+ * as a blank block. `expandVertically` / `shrinkVertically` animate the slot itself, so the
+ * card grows and the content is revealed in one motion.
+ */
+@Composable
+private fun VoiceConfigGroup(
+    state: SettingsUi,
+    onNavVoiceSource: (String) -> Unit,
+    onBaiduVoiceMode: (String) -> Unit,
+    onMimoVoice: (String) -> Unit,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val sizeSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring<IntSize>())
+    val fadeInSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+    val fadeOutSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+
+    AnimatedVisibility(
+        visible = state.ttsEnabled,
+        enter = fadeIn(fadeInSpec) + expandVertically(sizeSpec),
+        exit = fadeOut(fadeOutSpec) + shrinkVertically(sizeSpec),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            SettingsDivider()
+            SegmentRow(
+                title = "播报内容",
+                options = VOICE_SOURCE_LABELS,
+                selectedIndex = VOICE_SOURCES.indexOf(state.navVoiceSource).coerceAtLeast(0),
+                onSelect = { onNavVoiceSource(VOICE_SOURCES[it]) },
+            )
+            AnimatedVisibility(
+                visible = state.navVoiceSource == VoiceConfig.SOURCE_BAIDU_NATIVE,
+                enter = fadeIn(fadeInSpec) + expandVertically(sizeSpec),
+                exit = fadeOut(fadeOutSpec) + shrinkVertically(sizeSpec),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    SettingsDivider()
+                    SegmentRow(
+                        title = "播报档位",
+                        options = BAIDU_MODE_LABELS,
+                        selectedIndex = BAIDU_MODES.indexOf(state.baiduVoiceMode).coerceAtLeast(0),
+                        onSelect = { onBaiduVoiceMode(BAIDU_MODES[it]) },
                     )
                 }
-                SettingsDivider()
-                NavigationRow(
-                    title = "GitHub",
-                    trailingText = GITHUB_LABEL,
-                    trailingColor = colors.mint,
-                    onClick = {
-                        val opened = runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
-                        }.isSuccess
-                        if (!opened) {
-                            Toast.makeText(context, "未找到浏览器", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                )
             }
-
-            Spacer(Modifier.height(20.dp))
+            SettingsDivider()
+            SegmentRow(
+                title = "播报音色",
+                options = VoiceConfig.MIMO_VOICE_OPTIONS.map { it.label },
+                selectedIndex = VoiceConfig.MIMO_VOICE_OPTIONS
+                    .indexOfFirst { it.id == state.mimoVoice }
+                    .coerceAtLeast(0),
+                onSelect = { onMimoVoice(VoiceConfig.MIMO_VOICE_OPTIONS[it].id) },
+            )
         }
     }
 }
@@ -362,176 +425,183 @@ internal fun DataServicesPage(
 ) {
     val colors = LocalSlmColors.current
     val context = LocalContext.current
-    var editing by remember { mutableStateOf<SecretField?>(null) }
-    var editText by remember { mutableStateOf("") }
-    var resetTarget by remember { mutableStateOf<SecretField?>(null) }
+    // Saveable so a font-scale / locale change no longer discards a pasted key.
+    var editingName by rememberSaveable { mutableStateOf<String?>(null) }
+    var editText by rememberSaveable { mutableStateOf("") }
+    var resetName by rememberSaveable { mutableStateOf<String?>(null) }
+    val toast = rememberSlmToastState()
+    val editing = editingName?.let { name -> SecretField.entries.firstOrNull { it.name == name } }
+    val resetTarget = resetName?.let { name -> SecretField.entries.firstOrNull { it.name == name } }
 
     fun openEditor(field: SecretField) {
-        editing = field
+        editingName = field.name
         editText = ""
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
-    ) {
-        SettingsTopBar(title = "数据服务与密钥", onBack = onBack)
-
+    Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .fillMaxSize()
+                .background(colors.bg)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
-            SettingsSection(title = "密钥配置") {
-                SecretRow(
-                    label = "服务端 AK",
-                    masked = state.serverAkMasked,
-                    configured = state.serverAkConfigured,
-                    onEdit = { openEditor(SecretField.SERVER_AK) },
-                    onReset = { resetTarget = SecretField.SERVER_AK },
-                )
-                SettingsDivider()
-                SecretRow(
-                    label = "Android 应用端 AK",
-                    masked = state.mapAkMasked,
-                    configured = state.mapAkConfigured,
-                    onEdit = { openEditor(SecretField.MAP) },
-                    onReset = { resetTarget = SecretField.MAP },
-                )
-                SettingsDivider()
-                SecurityCodeRow(context)
-                SettingsDivider()
-                SecretRow(
-                    label = "MiMo / TTS Key",
-                    masked = state.mimoMasked,
-                    configured = state.mimoConfigured,
-                    onEdit = { openEditor(SecretField.MIMO) },
-                    onReset = { resetTarget = SecretField.MIMO },
-                )
-            }
+            SlmTopBar(title = "数据服务与密钥", onBack = onBack)
 
-            SettingsSection(title = "服务状态") {
-                ServiceStatusRow("超视距", state.serviceStatus.horizon)
-                SettingsDivider()
-                ServiceStatusRow("红绿灯", state.serviceStatus.lamp)
-                SettingsDivider()
-                ServiceStatusRow("HTTP 巡航", state.serviceStatus.cruise)
-            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.xs),
+                verticalArrangement = Arrangement.spacedBy(SlmSpace.sectionGap),
+            ) {
+                SettingsSection(title = "密钥配置") {
+                    SecretRow(
+                        label = "服务端 AK",
+                        masked = state.serverAkMasked,
+                        configured = state.serverAkConfigured,
+                        onEdit = { openEditor(SecretField.SERVER_AK) },
+                        onReset = { resetName = SecretField.SERVER_AK.name },
+                    )
+                    SettingsDivider()
+                    SecretRow(
+                        label = "Android 应用端 AK",
+                        masked = state.mapAkMasked,
+                        configured = state.mapAkConfigured,
+                        onEdit = { openEditor(SecretField.MAP) },
+                        onReset = { resetName = SecretField.MAP.name },
+                    )
+                    SettingsDivider()
+                    SecurityCodeRow(context, toast)
+                    SettingsDivider()
+                    SecretRow(
+                        label = "MiMo / TTS Key",
+                        masked = state.mimoMasked,
+                        configured = state.mimoConfigured,
+                        onEdit = { openEditor(SecretField.MIMO) },
+                        onReset = { resetName = SecretField.MIMO.name },
+                    )
+                }
 
-            Spacer(Modifier.height(20.dp))
+                SettingsSection(title = "服务状态") {
+                    ServiceStatusRow("超视距", state.serviceStatus.horizon)
+                    SettingsDivider()
+                    ServiceStatusRow("红绿灯", state.serviceStatus.lamp)
+                    SettingsDivider()
+                    ServiceStatusRow("HTTP 巡航", state.serviceStatus.cruise)
+                }
+
+                Spacer(Modifier.height(SlmSpace.sectionGap))
+            }
         }
+        SlmToastHost(toast, Modifier.statusBarsPadding())
     }
 
     editing?.let { field ->
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(field.title) },
+        SlmDialog(
+            title = field.title,
+            onDismiss = { editingName = null },
+            confirmLabel = "保存",
+            confirmEnabled = editText.isNotBlank(),
+            onConfirm = {
+                val value = editText.trim()
+                when (field) {
+                    SecretField.SERVER_AK -> onSaveServerAk(value)
+                    SecretField.MIMO -> onSaveMimoKey(value)
+                    SecretField.MAP -> onSaveMapAk(value)
+                }
+                editingName = null
+                editText = ""
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(field.help, color = colors.muted, fontSize = 12.sp)
-                    OutlinedTextField(
+                Column(verticalArrangement = Arrangement.spacedBy(SlmSpace.sm)) {
+                    Text(
+                        text = field.help,
+                        color = colors.muted,
+                        style = SlmTypography.bodySmall,
+                    )
+                    SlmSecretInput(
                         value = editText,
                         onValueChange = { editText = it },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        placeholder = { Text(field.placeholder) },
-                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = field.placeholder,
                     )
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = editText.isNotBlank(),
-                    onClick = {
-                        val value = editText.trim()
-                        when (field) {
-                            SecretField.SERVER_AK -> onSaveServerAk(value)
-                            SecretField.MIMO -> onSaveMimoKey(value)
-                            SecretField.MAP -> onSaveMapAk(value)
-                        }
-                        editing = null
-                        editText = ""
-                    },
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editing = null }) { Text("取消") }
             },
         )
     }
 
     resetTarget?.let { field ->
-        AlertDialog(
-            onDismissRequest = { resetTarget = null },
-            title = { Text("恢复内置：${field.title}") },
+        SlmDialog(
+            title = "恢复内置：${field.title}",
+            onDismiss = { resetName = null },
+            confirmLabel = "恢复",
+            onConfirm = {
+                when (field) {
+                    SecretField.SERVER_AK -> onResetServerAk()
+                    SecretField.MIMO -> onResetMimoKey()
+                    SecretField.MAP -> onResetMapAk()
+                }
+                resetName = null
+            },
             text = {
                 Text(
-                    if (field == SecretField.MAP) {
+                    text = if (field == SecretField.MAP) {
                         "清除本机地图 AK 并恢复内置值，重启后生效。"
                     } else {
                         "清除本机配置并恢复内置值。"
                     },
+                    color = colors.muted,
+                    style = SlmTypography.bodyMedium,
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    when (field) {
-                        SecretField.SERVER_AK -> onResetServerAk()
-                        SecretField.MIMO -> onResetMimoKey()
-                        SecretField.MAP -> onResetMapAk()
-                    }
-                    resetTarget = null
-                }) { Text("恢复") }
-            },
-            dismissButton = {
-                TextButton(onClick = { resetTarget = null }) { Text("取消") }
             },
         )
     }
 }
 
+/** Self-drawn filled secret input replacing the Material 3 `OutlinedTextField`. */
 @Composable
-private fun SettingsTopBar(title: String, onBack: () -> Unit) {
+private fun SlmSecretInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+) {
     val colors = LocalSlmColors.current
-    Row(
+    var focused by remember { mutableStateOf(false) }
+    val borderColor = if (focused) colors.accent else colors.hairlineStrong
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = SlmSpace.touchMin)
+            .clip(SlmShapes.md)
+            .background(colors.surface2)
+            .border(if (focused) 1.dp else 0.5.dp, borderColor, SlmShapes.md)
+            .padding(horizontal = SlmSpace.sm),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.size(20.dp)) {
-                val path = Path().apply {
-                    moveTo(size.width * 0.62f, size.height * 0.2f)
-                    lineTo(size.width * 0.35f, size.height * 0.5f)
-                    lineTo(size.width * 0.62f, size.height * 0.8f)
-                }
-                drawPath(
-                    path,
-                    colors.text,
-                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                color = colors.muted,
+                style = SlmTypography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            title,
-            color = colors.text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 6.dp),
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            textStyle = SlmTypography.bodyMedium.copy(color = colors.text),
+            cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {}),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused },
         )
     }
 }
@@ -544,18 +614,20 @@ private fun SettingsSection(
     val colors = LocalSlmColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            title,
+            text = title,
             color = colors.muted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 8.dp, bottom = 7.dp),
+            style = SlmTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            // Aligned to the same 16dp axis as the row text below it.
+            modifier = Modifier.padding(start = SlmSpace.screenH, bottom = SlmSpace.xs),
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(SlmShapes.lg)
                 .background(colors.surface)
-                .border(1.dp, colors.text.copy(alpha = 0.07f), RoundedCornerShape(18.dp)),
+                .border(0.5.dp, colors.hairline, SlmShapes.lg),
             content = content,
         )
     }
@@ -565,9 +637,9 @@ private fun SettingsSection(
 private fun SettingsDivider() {
     val colors = LocalSlmColors.current
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier.padding(horizontal = SlmSpace.screenH),
         thickness = 0.5.dp,
-        color = colors.text.copy(alpha = 0.08f),
+        color = colors.hairline,
     )
 }
 
@@ -577,22 +649,24 @@ private fun NavigationRow(
     trailingText: String? = null,
     trailingColor: Color? = null,
     statusColor: Color? = null,
+    statusDescription: String? = null,
     onClick: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .slmPressable(pressedScale = 0.985f, onClickLabel = title, onClick = onClick)
+            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.rowV),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(SlmSpace.xs),
     ) {
         Text(
-            title,
+            text = title,
             color = colors.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            style = SlmTypography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (statusColor != null) {
@@ -600,14 +674,16 @@ private fun NavigationRow(
                 Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(statusColor),
+                    .background(statusColor)
+                    // The dot is colour-only; this is its only non-colour channel.
+                    .semantics { contentDescription = statusDescription ?: "服务状态" },
             )
         }
         if (trailingText != null) {
             Text(
-                trailingText,
+                text = trailingText,
                 color = trailingColor ?: colors.muted,
-                fontSize = 12.5.sp,
+                style = SlmTypography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -618,22 +694,23 @@ private fun NavigationRow(
 
 @Composable
 private fun RowChevron(color: Color) {
-    Canvas(Modifier.size(16.dp)) {
-        val path = Path().apply {
-            moveTo(size.width * 0.36f, size.height * 0.22f)
-            lineTo(size.width * 0.66f, size.height * 0.5f)
-            lineTo(size.width * 0.36f, size.height * 0.78f)
-        }
-        drawPath(
-            path,
-            color,
-            style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
+    Spacer(
+        modifier = Modifier
+            .size(16.dp)
+            .drawWithCache {
+                val path = Path().apply {
+                    moveTo(size.width * 0.36f, size.height * 0.22f)
+                    lineTo(size.width * 0.66f, size.height * 0.50f)
+                    lineTo(size.width * 0.36f, size.height * 0.78f)
+                }
+                val stroke = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                onDrawBehind { drawPath(path, color, style = stroke) }
+            },
+    )
 }
 
 @Composable
-private fun SecurityCodeRow(context: Context) {
+private fun SecurityCodeRow(context: Context, toast: SlmToastState) {
     val colors = LocalSlmColors.current
     val sha1 by produceState(initialValue = "—", key1 = context) {
         value = withContext(Dispatchers.IO) { AppSigningInfo.sha1(context) }
@@ -643,49 +720,62 @@ private fun SecurityCodeRow(context: Context) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.rowV),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(SlmSpace.sm),
     ) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                "当前安全码",
+                text = "当前安全码",
                 color = colors.muted,
-                fontSize = 11.5.sp,
+                style = SlmTypography.labelSmall,
             )
             Text(
-                sha1,
+                text = sha1,
                 color = colors.text,
-                fontSize = 10.5.sp,
-                maxLines = 1,
+                style = SlmTypography.labelSmall,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                packageName,
+                text = packageName,
                 color = colors.dim,
-                fontSize = 10.5.sp,
+                style = SlmTypography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            "复制",
-            color = colors.mint,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(colors.mint.copy(alpha = 0.12f))
-                .clickable {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("Velora signing", copyText))
-                    Toast.makeText(context, "安全码已复制", Toast.LENGTH_SHORT).show()
-                }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+                .heightIn(min = SlmSpace.touchMin)
+                .clip(SlmShapes.pill)
+                .background(colors.accentDim)
+                .slmPressable(
+                    pressedScale = 0.94f,
+                    onClickLabel = "复制安全码",
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        if (clipboard == null) {
+                            toast.show("复制失败：剪贴板不可用")
+                        } else {
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Velora signing", copyText))
+                            toast.show("安全码已复制")
+                        }
+                    },
+                )
+                .padding(horizontal = SlmSpace.sm),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "复制",
+                color = colors.accent,
+                style = SlmTypography.labelLarge,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -710,6 +800,35 @@ private fun serviceSummaryColor(state: SettingsUi): Color {
     }
 }
 
+/** Non-colour channel for the Settings-home status dot. */
+internal fun serviceSummaryDescription(state: SettingsUi): String {
+    if (!state.serverAkConfigured) return "数据服务异常：服务端 AK 未配置"
+    val statuses = listOf(
+        state.serviceStatus.cruise,
+        state.serviceStatus.horizon,
+        state.serviceStatus.lamp,
+    )
+    return when {
+        statuses.all { it == ServiceHealth.ACTIVE } -> "数据服务正常"
+        statuses.any { it == ServiceHealth.EXPIRED } -> "数据服务异常：未开通或已过期"
+        statuses.any { it == ServiceHealth.QUOTA } -> "数据服务异常：配额已用尽"
+        statuses.any { it == ServiceHealth.UNAVAILABLE } -> "数据服务异常：暂不可用"
+        statuses.any { it == ServiceHealth.CONNECTING } -> "数据服务连接中"
+        else -> "数据服务未连接"
+    }
+}
+
+/** Actionable next step for each health state, shown under the status label. */
+internal fun serviceAdvice(health: ServiceHealth): String? = when (health) {
+    ServiceHealth.ACTIVE -> null
+    ServiceHealth.CONNECTING -> null
+    ServiceHealth.IDLE -> "进入巡航后自动连接"
+    ServiceHealth.UNCONFIGURED -> "在上方填写对应 AK 后生效"
+    ServiceHealth.EXPIRED -> "到百度控制台续期高级服务后自动恢复"
+    ServiceHealth.QUOTA -> "约 15 分钟后自动重试，也可换用新的 AK"
+    ServiceHealth.UNAVAILABLE -> "稍后自动重试；若持续请检查网络"
+}
+
 @Composable
 private fun SecretRow(
     label: String,
@@ -722,43 +841,64 @@ private fun SecretRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.rowV),
+        horizontalArrangement = Arrangement.spacedBy(SlmSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(label, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(
-                if (configured) masked else "未配置",
+                text = label,
+                color = colors.text,
+                style = SlmTypography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (configured) masked else "未配置",
                 color = if (configured) colors.muted else colors.amber,
-                fontSize = 11.5.sp,
+                style = SlmTypography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            "修改",
-            color = colors.mint,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onEdit)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
-        if (configured) {
+                .heightIn(min = SlmSpace.touchMin)
+                .clip(SlmShapes.sm)
+                .slmPressable(pressedScale = 0.94f, onClickLabel = "修改$label", onClick = onEdit)
+                .padding(horizontal = SlmSpace.xs),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                "恢复内置",
-                color = colors.dim,
-                fontSize = 11.5.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onReset)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                text = "修改",
+                color = colors.accent,
+                style = SlmTypography.labelLarge,
+                maxLines = 1,
             )
+        }
+        if (configured) {
+            Box(
+                modifier = Modifier
+                    .heightIn(min = SlmSpace.touchMin)
+                    .clip(SlmShapes.sm)
+                    .slmPressable(
+                        pressedScale = 0.94f,
+                        onClickLabel = "恢复内置$label",
+                        onClick = onReset,
+                    )
+                    .padding(horizontal = SlmSpace.xs),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "恢复内置",
+                    color = colors.dim,
+                    style = SlmTypography.labelSmall,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -772,29 +912,51 @@ private fun ServiceStatusRow(label: String, health: ServiceHealth) {
         ServiceHealth.CONNECTING -> colors.blue
         ServiceHealth.UNCONFIGURED, ServiceHealth.IDLE -> colors.dim
     }
-    Row(
+    val advice = serviceAdvice(health)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.rowV),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(label, color = colors.text, fontSize = 13.5.sp)
         Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(color),
-            )
             Text(
-                if (health == ServiceHealth.UNCONFIGURED) "未配置" else health.label(),
-                color = color,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                text = label,
+                color = colors.text,
+                style = SlmTypography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SlmSpace.xs),
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(color),
+                )
+                Text(
+                    text = health.label(),
+                    color = color,
+                    style = SlmTypography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (advice != null) {
+            Text(
+                text = advice,
+                color = colors.muted,
+                style = SlmTypography.labelSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -810,28 +972,28 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .slmPressable(
+                pressedScale = 0.985f,
+                role = null,
+                onClickLabel = label,
+                onClick = { onChange(!checked) },
+            )
+            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.rowV),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            label,
+            text = label,
             color = colors.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            style = SlmTypography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = SlmSpace.sm),
         )
-        Switch(
+        SlmSwitch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = colors.mint,
-                uncheckedThumbColor = colors.muted,
-                uncheckedTrackColor = colors.surface3,
-                uncheckedBorderColor = colors.text.copy(alpha = 0.12f),
-            ),
+            onClickLabel = label,
         )
     }
 }
@@ -839,55 +1001,30 @@ private fun ToggleRow(
 @Composable
 private fun SegmentRow(
     title: String,
-    options: List<Pair<String, String>>,
-    selected: String,
-    onSelect: (String) -> Unit,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
 ) {
     val colors = LocalSlmColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            // 10dp inset completes the concentric chain with the 20dp card.
+            .padding(horizontal = SlmRadius.sm, vertical = SlmSpace.rowV),
+        verticalArrangement = Arrangement.spacedBy(SlmSpace.sm),
     ) {
         Text(
-            title,
+            text = title,
             color = colors.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            options.forEach { (value, label) ->
-                Segment(
-                    text = label,
-                    selected = selected == value,
-                    modifier = Modifier.weight(1f),
-                ) { onSelect(value) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Segment(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val colors = LocalSlmColors.current
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.mint.copy(alpha = 0.16f) else colors.surface2)
-            .border(1.dp, if (selected) colors.mint else colors.text.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 9.dp, horizontal = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            color = if (selected) colors.mint else colors.muted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = SlmTypography.bodyMedium,
             maxLines = 1,
-            softWrap = false,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = SlmSpace.xs),
+        )
+        SlmSegmented(
+            options = options,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
         )
     }
 }

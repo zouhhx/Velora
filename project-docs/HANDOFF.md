@@ -1,9 +1,30 @@
-# HANDOFF.md — Velora 开发交接基线（post-v2.9.5）
+# HANDOFF.md — Velora 开发交接基线（post-v2.9.5，含 UI 重构阶段 0–4）
 
-> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；当前 `main` 最新代码提交已推进至 **`5c8d497`**（2026-12-04，尚未打新版本 tag）。
-> 产物：最新全量测试包 `D:/1/Velora-nav-tts-modes-debug.apk`（SHA-256：`0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B`）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物；`dist/Velora-preview-debug.apk` 仍保留 2.9.4/36 历史封版（不覆盖）。
-> 自动化：JVM **222 / 220 passed / 0 failures / 2 live skipped**；`lintDebug` 0 新增错误；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
+> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 已推进至 **UI 重构阶段 0–4 全部完成**（2026-12-04，尚未打新版本 tag）。
+> 产物：最新预览包 `dist/Velora-preview-debug.apk`（阶段 4 收尾版，含 `local.properties` 凭据，**不外发**）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
+> 自动化：JVM **232 / 232 passed / 0 failures**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
+
+---
+
+## 0. UI 重构阶段 0–4 已完成（2026-12-04，最新）
+
+完整计划、逐项核验与每阶段交接日志见 **`project-docs/UI_REFACTOR_PLAN.md`**（52 KB，权威来源）。
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| 阶段 0 | 安全红线与数据正确性止血（伪造限速牌、限速 0、摄像头类型误标、路线整数除法、`blur` API 31 门控、搜索页 insets、调试文案、`pendingStart` 提升） | ✅ |
+| 阶段 1 | Compose BOM `2024.06.00` → `2025.12.00`（Compose 1.10 / M3 1.4）；Inter 字体 6 字重；`SlmTypography` 8 档；`SlmMotion` 弹簧真源；`slmPressable`；`SlmRadius`/`SlmSpace`/`slmFloatingCard`；`SlmTopBar` | ✅ |
+| 阶段 2 | 双表盘物理弹簧 + 0 重组预警；地图可打断弹簧 + Flow 替换轮询；120fps 渲染管线；`safeDrawing` 内边距；胶囊平滑让位 | ✅ |
+| 阶段 3 | 导航状态机无缝过渡（保留 320ms 百度双地图安全窗口）；搜索/路线/车道合并；`MapChrome` 顶栏统一；红绿灯色觉友好；总览↔跟随双向镜像滑行 | ✅ |
+| 阶段 4 | 设置页/加速页/限速牌 Material 割裂收口；`configChanges` 补 `fontScale\|locale`；权限引导；服务建议动作；无障碍语义；动态文本溢出保护 | ✅ |
+| 阶段 4 收尾 | 设置页进入延迟消除；诊断入口隐藏化；`NavTrace` 文件写入门控 | ✅ |
+
+**阶段 4 关键新增符号**：`ui/component/SlmSwitch.kt`、`SlmSegmented.kt`、`SlmDialog.kt`、`SlmToast.kt`；`ui/theme/Motion.kt` 的 `SlmReducedMotionCache`；`feature/accel/AccelStatusKind`；`ui/theme/Color.kt` 的 `signInk`；`app/src/test/.../ui/screen/ServiceStatusTextTest.kt`（+10 例）。
+
+**阶段 4 真机复测修复（两轮）**：
+1. 自绘页面转场（`res/anim/slm_page_*.xml`）**已整体删除** —— enter/exit 两侧都带 `<alpha>` 导致两页同时半透明、退出叠影；恢复平台默认转场。**教训见 `DECISIONS_AND_BOUNDARIES.md` §12.4**。
+2. 语音配置展开/收起**改为 `expandVertically`/`shrinkVertically` + fade 同步**（原内层 `animateContentSize` 与纯 fade 的 `AnimatedVisibility` 打架，展开先跳高度留白、收起先淡出留空档）。这是对阶段 2 `S2-7`「去掉子项 `expandVertically`」决策的**局部偏离**，理由与范围见 `UI_REFACTOR_PLAN.md` 阶段 4 收尾条目。
 
 ---
 
@@ -15,15 +36,12 @@
 
 | 项 | 值 |
 |---|---|
-| 当前分支 / 最新代码提交 | `main` / **`5c8d497`**（2026-12-04） |
+| 当前分支 / 最新代码提交 | `main` / **UI 重构阶段 0–4**（2026-12-04） |
 | 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；post-v2.9.5 尚未打新 tag |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入） |
-| 最新测试 APK | `D:/1/Velora-nav-tts-modes-debug.apk`（含 `local.properties` 凭据，**不外发**） |
-| 最新 APK SHA-256 | `0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B` |
-| 阶段参考包 | `D:/1/Velora-nav-roadfix-debug.apk`（`242BA23C...`）、`D:/1/Velora-nav-ui-fix-debug.apk`（`95DF2470...`）、`D:/1/Velora-theme-night-nav-debug.apk`（`A1B0B4BB...`）、`D:/1/Velora-v2.9.5-public.apk`（公开包） |
-| `dist/` 历史封版 | `dist/Velora-preview-debug.apk`（2.9.4/36，保持未覆盖） |
-| 自动化验证 | JVM **222 / 220 passed / 0 failures / 2 live skipped**；`lintDebug` 0 新增错误 |
-| instrumentation | 4/4（2.9.4 SM-S9210 历史记录；本阶段未重跑） |
+| 最新测试 APK | `dist/Velora-preview-debug.apk`（阶段 4 收尾版，含 `local.properties` 凭据，**不外发**） |
+| 自动化验证 | JVM **232 / 232 passed / 0 failures**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 |
+| instrumentation | 4/4（2.9.4 SM-S9210 历史记录；UI 重构阶段未重跑） |
 
 ## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§36）
 
@@ -56,7 +74,9 @@
    - 白天切 `深色模式` 进导航：确认百度底图变为深色底板（不再白底），退出后巡航底图保持深色。
    - 夜间（或改系统时间至 18:00–06:00）在 `浅色模式` 下：软件与巡航地图保持浅色 → 进入导航自动变深色底图 + 深色 `NavHud` + 浅色状态栏图标 → 退出导航恢复浅色。
 3. **设置页与原生转场实测（优先级 P0）**：
-   - 地图 ↔ 设置 ↔ 数据服务 / 零百加速 / 诊断页转场流畅不掉帧、速度手感一致；返回设置页保持滚动位置；点击「关于 → GitHub」正常跳转 `https://github.com/zouhhx/Velora`。
+   - 地图 ↔ 设置 ↔ 数据服务 / 零百加速转场流畅不掉帧、速度手感一致（**2026-12-04 已回退到平台默认转场**，此前自绘版本出现半透明叠影）；返回设置页保持滚动位置；点击「关于 → GitHub」正常跳转 `https://github.com/zouhhx/Velora`。
+   - 设置 →「关于」→ **连点版本号 7 次** → 应提示"开发者选项已开启"并出现「开发者选项」区块（含超视距路测诊断 / 导航诊断与日志）；中途停顿 >3 秒应重新计数。两个诊断 Activity 本身未做 UI 适配，风格差异是刻意的。
+   - 从地图页点齿轮进设置页的**启动延迟**已通过 `rememberReducedMotion()` 进程级缓存 + `requestHighRefreshRate()` 延后消除；如仍有残留，属平台成本（Activity 创建 + 暂停百度 `TextureMapView` 的 OpenGL surface），可用 `adb shell am start -W` 测基准。
 4. **全量 Bug 修复真机复测（优先级 P1）**：
    - 退出导航后底图 POI 与单指拖动是否恢复（复核 `MAP-01`）；
    - 导航中单指拖动不再瞬间跳中且松手后自动回正、退出总览恢复正常、无备选气泡；
@@ -80,4 +100,6 @@
 - 设置与原生子页：`ui/screen/SettingsActivity.kt`、`ui/screen/SettingsScreen.kt`、`data/settings/SettingsRepository.kt`、`data/settings/SecretStore.kt`
 - 导航与地图场景：`data/nav/BaiduNavSource.kt`、`data/nav/MapSceneController.kt`、`data/nav/LaneDrawableMapper.kt`、`ui/nav/NavHud.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`
 - 语音播报链路：`data/tts/VoiceConfig.kt`、`data/tts/NativeTtsDispatcher.kt`、`data/tts/NavVoiceText.kt`、`data/tts/NavSpeaker.kt`、`data/tts/TtsPlayer.kt`
-- 诊断日志：`diag/nav-trace.log`、`diag/camera-trace.jsonl`、`diag/horizon-diag.log`（设置 → 诊断 → 导航诊断与日志）
+- 诊断日志：`diag/nav-trace.log`、`diag/camera-trace.jsonl`、`diag/horizon-diag.log`（设置 →「关于」→ 连点版本号 7 次 →「开发者选项」→ 导航诊断与日志）。**`nav-trace.log` / `crash.log` 的文件写入仅 debug**；release 保留 `Log.i("VeloraNavTrace", …)` 与 `CrashHandler`，不写磁盘。
+- UI 设计系统（阶段 1 建立，阶段 2–4 全量接入）：`ui/theme/Motion.kt`（`SlmMotion` 弹簧 + `slmPressable` + `SlmReducedMotionCache`）、`ui/theme/Type.kt`（`SlmTypography` 8 档 + `SlmTypeTokens.heroNumber/tabular`）、`ui/theme/Shape.kt`（`SlmRadius.concentric` + `slmFloatingCard`）、`ui/theme/Space.kt`（`SlmSpace`）、`ui/theme/Color.kt`（`hairline`/`hairlineStrong`/`*Dim`/`signInk`）；自绘组件 `ui/component/SlmSwitch.kt`、`SlmSegmented.kt`、`SlmDialog.kt`、`SlmToast.kt`、`SlmTopBar.kt`。
+- UI 重构总纲与逐阶段交接日志：`project-docs/UI_REFACTOR_PLAN.md`（**改动 UI 前必读**）。

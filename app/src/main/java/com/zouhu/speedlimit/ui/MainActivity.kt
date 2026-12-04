@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -39,9 +40,17 @@ class MainActivity : AppCompatActivity() {
     private var pendingStart = false
     private var serviceStarted = false
 
+    /**
+     * Read-only mirror of the location permission for the UI. It is written from the
+     * existing permission paths only; the service-start state machine
+     * (`pendingStart` / `serviceStarted` / `startCruiseService`) is deliberately untouched.
+     */
+    private val locationGranted = MutableStateFlow(false)
+
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         val granted = res[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             res[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        locationGranted.value = granted
         if (granted) {
             // A coarse→fine upgrade must add the GPS/fused listeners to the running
             // location flow; starting the service alone did not re-register them (F07).
@@ -65,7 +74,9 @@ class MainActivity : AppCompatActivity() {
 
         if (hasLocationPermission()) {
             pendingStart = true
+            locationGranted.value = true
         } else {
+            locationGranted.value = false
             val perms = mutableListOf(
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -102,7 +113,8 @@ class MainActivity : AppCompatActivity() {
             }
             SpeedLimitMeterTheme(darkTheme = appDark) {
                 val viewModel: CruiseViewModel = viewModel()
-                CruiseScreen(viewModel)
+                val granted by locationGranted.collectAsStateWithLifecycle()
+                CruiseScreen(viewModel, locationGranted = granted)
             }
         }
 
@@ -114,9 +126,14 @@ class MainActivity : AppCompatActivity() {
     // location and permission logic are untouched.
     @Suppress("DEPRECATION")
     private fun requestHighRefreshRate() {
-        val maxHz = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate } ?: return
-        if (maxHz > 60f) {
-            window.attributes = window.attributes.apply { preferredRefreshRate = maxHz }
+        // Deferred past the first frame so the three synchronous binder calls do not sit
+        // in front of the first composition.
+        window.decorView.post {
+            val maxHz = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate }
+                ?: return@post
+            if (maxHz > 60f) {
+                window.attributes = window.attributes.apply { preferredRefreshRate = maxHz }
+            }
         }
     }
 
@@ -126,7 +143,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (hasLocationPermission()) {
+        val granted = hasLocationPermission()
+        locationGranted.value = granted
+        if (granted) {
             // Idempotent: adds GPS/fused listeners if the user upgraded Coarse -> Fine in
             // system Settings while away from the Activity (F07).
             AppGraph.locationRepository(this).refreshPermissions()
