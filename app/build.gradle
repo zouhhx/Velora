@@ -130,6 +130,11 @@ dependencies {
     implementation 'io.reactivex:rxjava:1.3.8'
     implementation 'com.baidu.lbsyun:BaiduMapSDK_Search:9.0.0'
     implementation 'com.baidu.lbsyun:BNGlide4:1.0.1'
+    // Required by BNGlide4 (BNGlide4RequestBuilder.buildOptions): RGFullViewBtn triggers
+    // icon loading ~2-3 min into idle guidance. Without Glide 4 on the classpath it throws
+    // NoClassDefFoundError: com.bumptech.glide.request.RequestOptions, which the SDK crash
+    // handler turns into System.exit(10). Confirmed on device 2026-12-03.
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
     implementation 'com.airbnb.android:lottie:3.6.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.cardview:cardview:1.0.0'

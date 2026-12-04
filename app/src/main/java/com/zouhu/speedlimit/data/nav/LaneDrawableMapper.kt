@@ -28,22 +28,51 @@ object LaneDrawableMapper {
 
     fun parse(rawName: String): NavLane? {
         val name = rawName.substringAfterLast('/')
-        if (!name.startsWith("nsdk_ic_lane")) return null
-        val recommended = name.endsWith(BRIGHT)
-        val body = name
+        if (!name.startsWith("nsdk_ic_lane_")) return null
+        // Separator lines and text-only badges (dotted_line, bus_text, tidal_text, etc.)
+        // are not directional lane cells.
+        if (name.contains("dotted_line") || name.endsWith("_text") || name.contains("_text_")) {
+            return null
+        }
+        val clean = name.removeSuffix("_night")
+        val recommended = clean.endsWith(BRIGHT)
+        val body = clean
             .removePrefix("nsdk_ic_lane_")
             .removeSuffix(BRIGHT)
             .removeSuffix(GRAY)
-        val dirs = ArrayList<LaneDirection>(2)
-        if (body.contains("uturn")) dirs.add(LaneDirection.UTURN)
-        if (body.contains("slight_left") || body.contains("left_front")) dirs.add(LaneDirection.SLIGHT_LEFT)
-        if (body.contains("slight_right") || body.contains("right_front")) dirs.add(LaneDirection.SLIGHT_RIGHT)
-        if (body.contains("left") && !body.contains("slight_left") && !body.contains("left_front")) dirs.add(LaneDirection.LEFT)
-        if (body.contains("right") && !body.contains("slight_right") && !body.contains("right_front")) dirs.add(LaneDirection.RIGHT)
-        if (body.contains("straight") || body.contains("2cross") || dirs.isEmpty()) dirs.add(LaneDirection.STRAIGHT)
-        // Fixed display order: through movement first, then the branch. The old insertion
-        // order produced "→↑" for a straight-and-right lane, which reads as two unrelated
-        // directions instead of one lane.
+        val normalized = body
+            .replace("turn_around_left", "uturn")
+            .replace("turn_around_right", "uturn")
+            .replace("around_left_and_", "uturn_and_")
+            .replace("_and_around_left", "_and_uturn")
+            .replace("around_right_and_", "uturn_and_")
+            .replace("_and_around_right", "_and_uturn")
+            .replace("slight_left", "slightleft")
+            .replace("left_front", "slightleft")
+            .replace("slight_right", "slightright")
+            .replace("right_front", "slightright")
+        val tokens = normalized.split('_')
+        val dirs = ArrayList<LaneDirection>(3)
+        for (token in tokens) {
+            when (token) {
+                "uturn", "around", "back" -> dirs.add(LaneDirection.UTURN)
+                "slightleft" -> dirs.add(LaneDirection.SLIGHT_LEFT)
+                "slightright" -> dirs.add(LaneDirection.SLIGHT_RIGHT)
+                "left" -> dirs.add(LaneDirection.LEFT)
+                "right" -> dirs.add(LaneDirection.RIGHT)
+                "straight", "front" -> dirs.add(LaneDirection.STRAIGHT)
+            }
+        }
+        if (dirs.isEmpty()) {
+            when {
+                "hov" in tokens -> dirs.add(LaneDirection.HOV)
+                "variable" in tokens || "changable" in tokens -> dirs.add(LaneDirection.VARIABLE)
+                "tidal" in tokens -> dirs.add(LaneDirection.TIDAL)
+                "bus" in tokens -> dirs.add(LaneDirection.BUS)
+                else -> return null
+            }
+        }
+        // Fixed display order: left/uturn -> straight -> right.
         val ordered = dirs.distinct().sortedBy { orderOf(it) }
         return NavLane(ordered, recommended)
     }

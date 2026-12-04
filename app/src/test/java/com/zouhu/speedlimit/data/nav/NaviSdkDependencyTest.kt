@@ -18,4 +18,17 @@ class NaviSdkDependencyTest {
     fun `navi guide ui dependency rxjava is on the runtime classpath`() {
         assertNotNull(Class.forName("rx.subjects.BehaviorSubject"))
     }
+
+    /**
+     * Regression guard for the 2026-12-03 idle guidance crash (~2-3 min in).
+     *
+     * `BNGlide4` calls `com.bumptech.glide.request.RequestOptions` when `RGFullViewBtn`
+     * runs its icon animation; without Glide 4 on the classpath the SDK crash handler
+     * catches `NoClassDefFoundError` and calls `System.exit(10)`.
+     */
+    @Test
+    fun `navi image loader dependency glide4 is on the runtime classpath`() {
+        assertNotNull(Class.forName("com.bumptech.glide.Glide"))
+        assertNotNull(Class.forName("com.bumptech.glide.request.RequestOptions"))
+    }
 }

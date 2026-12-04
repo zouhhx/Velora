@@ -28,8 +28,17 @@ class NavVoiceTextTest {
     fun `turn uses the fixed distance node`() {
         val nav = NavUiState().copy(turn = NavTurn(480, "仙林大道", NavManeuver.RIGHT))
         val cue = navVoiceCue(nav)
-        assertEquals("前方300米右转进入仙林大道", cue?.text)
-        assertEquals("turn|RIGHT|仙林大道|300", cue?.key)
+        assertEquals("前方500米右转进入仙林大道", cue?.text)
+        assertEquals("turn|RIGHT|仙林大道|500", cue?.key)
+    }
+
+    @Test
+    fun `distance thresholds bucket to upper boundary without shifting early`() {
+        assertEquals("前方1000米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(999, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方500米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(500, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方300米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(299, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方100米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(99, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方50米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(45, "仙林大道", NavManeuver.RIGHT)))?.text)
     }
 
     @Test

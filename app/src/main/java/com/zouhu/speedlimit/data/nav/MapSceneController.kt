@@ -2,11 +2,15 @@ package com.zouhu.speedlimit.data.nav
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Bundle
+import com.baidu.mapapi.map.TextureMapView
 import com.baidu.mapsdkplatform.comapi.commonutils.DayNightModeManager
 import com.baidu.navisdk.adapter.BaiduNaviManagerFactory
-import com.baidu.navisdk.adapter.IBNMapManager
 import com.baidu.navisdk.comapi.mapcontrol.BNMapController
 import com.baidu.navisdk.comapi.mapcontrol.NavMapManager
+import com.baidu.navisdk.comapi.mapcontrol.NavMapModeManager
+import com.baidu.navisdk.comapi.routeguide.BNRouteGuider
+import com.baidu.platform.comapi.map.MapController
 
 /**
  * Controls the *shared* Baidu map engine that both the map-SDK view and the navi engine
@@ -33,6 +37,15 @@ object MapSceneController {
     private const val STYLE_NAV_DAY = 4
     private const val STYLE_NAV_NIGHT = 5
 
+    // NavMapManager.handleMapThemeAndScene / setNaviMapMode:
+    // 0 = normal browse map (mapToNav=false); 1 = pro navi (MapTypeEnum.NORMAL);
+    // 2 = slight navi; 5 = route result.
+    private const val NAVI_MAP_MODE_BROWSE = 0
+
+    // MapController.forceSetMapThemeScene: theme 1 = normal day, scene 0 = normal browse.
+    private const val MAP_THEME_NORMAL = 1
+    private const val MAP_SCENE_NORMAL = 0
+
     // MapParams.Const.LayerMode / LayerType
     private const val LAYER_MODE_BROWSE_MAP = 0
     private const val LAYER_MODE_ROUTE_GUIDE = 3
@@ -46,6 +59,15 @@ object MapSceneController {
     private const val LAYER_TYPE_UGC_POPUP = 31
     private const val LAYER_TYPE_UGC_REROUTE_POPUP = 32
     private const val LAYER_TYPE_ROUTE_UGC = 6016
+
+    private val ROUTE_POPUP_LAYERS = listOf(
+        LAYER_TYPE_POPUP,
+        LAYER_TYPE_ROUTE_SPEC,
+        LAYER_TYPE_AVOIDLINE,
+        LAYER_TYPE_UGC_POPUP,
+        LAYER_TYPE_UGC_REROUTE_POPUP,
+        LAYER_TYPE_ROUTE_UGC,
+    )
 
     fun isValidMode(mode: String): Boolean = mode in setOf(MODE_DAY, MODE_NIGHT, MODE_SYSTEM)
 
@@ -71,7 +93,13 @@ object MapSceneController {
             .onFailure { NavTrace.log("SCENE", "enter: setMap2DLook threw ${it.javaClass.simpleName}") }
         runCatching { c.setCarLogoVisible(true) }
         runCatching { c.showCarResultLayer(true) }
-        NavTrace.log("SCENE", "enter nav scene 2d=false carLogo=true")
+        // Restore visibility and car-lock that restoreCruiseScene() explicitly cleared on the
+        // previous exit, so a second guidance session starts with route & follow intact.
+        runCatching { c.showLayer(LAYER_TYPE_ROUTE, true) }
+        runCatching { c.setEndNodeIconVisible(true) }
+        runCatching { c.setEndNodeNameVisible(true) }
+        setNavBrowseStatus(false)
+        NavTrace.log("SCENE", "enter nav scene 2d=false carLogo=true routeLayer=true browse=false")
     }
 
     /**
@@ -113,26 +141,42 @@ object MapSceneController {
         val logo = runCatching { c.setCarLogoVisible(false) }.getOrDefault(false)
         runCatching { c.showCarResultLayer(false) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) showCarResultLayer threw ${it.javaClass.simpleName}") }
-        // Layer mode first: ROUTE_GUIDE(3) suppresses panning and keeps the guide overlay
-        // stack alive; BROWSE_MAP(0) is the plain map mode.
+        // Layer mode first: ROUTE_GUIDE(3) keeps the guide overlay stack alive;
+        // BROWSE_MAP(0) is the plain map mode.
         runCatching { c.setLayerMode(LAYER_MODE_BROWSE_MAP) }
             .onFailure { NavTrace.log("SCENE", "restore($stage) setLayerMode threw ${it.javaClass.simpleName}") }
-        // The navi map mode is a separate switch from layerMode. Leaving it in
-        // ROUTE/SLIGHT keeps the nav scene (no POI, pan ignored). NORMAL=1.
-        val mapMode = runCatching {
-            BaiduNaviManagerFactory.getMapManager()
-                ?.setNaviMapMode(IBNMapManager.MapTypeEnum.NORMAL)
+        // Detach the navi map listener added by IBNRouteGuideManager.onCreate() and exit
+        // navi map mode explicitly with 0 (normal browse map). Note: MapTypeEnum.NORMAL=1
+        // and handleMapThemeAndScene(1) are PRO-NAVI mode (mapToNav=true), NOT browse map.
+        val listenerRemoved = runCatching {
+            NavMapManager.getInstance().removeNaviMapListener()
             true
         }.onFailure {
-            NavTrace.log("SCENE", "restore($stage) setNaviMapMode threw ${it.javaClass.simpleName}")
+            NavTrace.log("SCENE", "restore($stage) removeNaviMapListener threw ${it.javaClass.simpleName}")
         }.getOrDefault(false)
-        // Page type 1 maps to NaviMapMode.NORMAL in NavMapManager.getNaviMapMode().
-        // This closes the navi black layer and restores the normal theme/scene.
-        val themeScene = runCatching {
-            NavMapManager.getInstance().handleMapThemeAndScene(1)
+        val roadCondOff = runCatching {
+            NavMapManager.getInstance().handleRoadCondition(NAVI_MAP_MODE_BROWSE)
             true
         }.onFailure {
-            NavTrace.log("SCENE", "restore($stage) handleMapThemeAndScene threw ${it.javaClass.simpleName}")
+            NavTrace.log("SCENE", "restore($stage) handleRoadCondition threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        val themeScene = runCatching {
+            NavMapManager.getInstance().handleMapThemeAndScene(NAVI_MAP_MODE_BROWSE, 0)
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) handleMapThemeAndScene(0,0) threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        val mapMode = runCatching {
+            NavMapManager.getInstance().setNaviMapMode(NAVI_MAP_MODE_BROWSE)
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) setNaviMapMode(0) threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        val modeRestored = runCatching {
+            NavMapModeManager.getInstance().restoreMapMode()
+            true
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) restoreMapMode threw ${it.javaClass.simpleName}")
         }.getOrDefault(false)
         // Re-show overlays that the navi engine hid on entry (POI, etc.).
         val overlays = runCatching {
@@ -140,6 +184,11 @@ object MapSceneController {
             true
         }.onFailure {
             NavTrace.log("SCENE", "restore($stage) resetMapOverlays threw ${it.javaClass.simpleName}")
+        }.getOrDefault(false)
+        val browseReleased = runCatching {
+            BNRouteGuider.getInstance().setBrowseStatus(true)
+        }.onFailure {
+            NavTrace.log("SCENE", "restore($stage) setBrowseStatus(true) threw ${it.javaClass.simpleName}")
         }.getOrDefault(false)
         // Reversible belt-and-braces for the route layer itself (bubbles may live in
         // POPUP/ROUTE_SPEC, which is why the layer-mode reset is the primary action).
@@ -156,17 +205,7 @@ object MapSceneController {
         }.getOrDefault(false)
         // Comparison cards ("走文宗路/大路多 时间相近") are native POPUP/ROUTE_SPEC/UGC
         // layers, not the main route polyline. Clear each known route-popup layer.
-        val popupLayers = listOf(
-            LAYER_TYPE_POPUP,
-            LAYER_TYPE_ROUTE_SPEC,
-            LAYER_TYPE_AVOIDLINE,
-            LAYER_TYPE_UGC_POPUP,
-            LAYER_TYPE_UGC_REROUTE_POPUP,
-            LAYER_TYPE_ROUTE_UGC,
-        )
-        val popupCleared = popupLayers.map { type ->
-            runCatching { c.clearLayer(type) }.getOrDefault(false)
-        }
+        val popupCleared = clearRoutePopupLayers()
         // The destination pin is its own node layer — that is the marker that survived on
         // screen after an exit even when the route line was gone.
         runCatching { c.setEndNodeIconVisible(false) }
@@ -184,11 +223,65 @@ object MapSceneController {
         NavTrace.log(
             "SCENE",
             "restore($stage) layerMode=$modeBefore->$modeAfter carLogoOff=$logo " +
-                "map2d=true mapDay=$day mapModeNormal=$mapMode themeScene=$themeScene overlays=$overlays " +
+                "map2d=true mapDay=$day listenerOff=$listenerRemoved roadCondOff=$roadCondOff " +
+                "mapMode0=$mapMode themeScene0=$themeScene modeRestored=$modeRestored " +
+                "overlays=$overlays browse=$browseReleased " +
                 "routeClear=$routeClear popup=$popupCleared " +
                 "trafficOff=$trafficOff poi=$poiScene poiLayers=$poiLayers mapSdkMode=${mapSdkMode()}",
         )
     }
+
+    /**
+     * Reset the TextureMapView's own MapController theme/scene/control mode back to
+     * normal browse after a navigation session ends.
+     */
+    fun restoreTextureMapController(view: TextureMapView) {
+        runCatching {
+            val ctrl = view.map.mapTextureView?.controller
+            if (ctrl == null) {
+                NavTrace.log("SCENE", "textureCtrl restore skipped: controller null")
+                return
+            }
+            val before = "navi=${ctrl.isNaviMode} theme=${ctrl.mapTheme} scene=${ctrl.mapScene}"
+            val themeOk = ctrl.forceSetMapThemeScene(MAP_THEME_NORMAL, MAP_SCENE_NORMAL, Bundle())
+            val modeRet = ctrl.setMapControlMode(MapController.MapControlMode.DEFAULT)
+            val after = "navi=${ctrl.isNaviMode} theme=${ctrl.mapTheme} scene=${ctrl.mapScene}"
+            NavTrace.log(
+                "SCENE",
+                "textureCtrl restore before=($before) themeOk=$themeOk modeRet=$modeRet after=($after)",
+            )
+        }.onFailure {
+            NavTrace.log("SCENE", "textureCtrl restore threw ${it.javaClass.simpleName}: ${it.message}")
+        }
+    }
+
+    /** Clear native alternative-route comparison cards and UGC popup layers. */
+    fun clearRoutePopupLayers(): List<Boolean> {
+        val c = controller() ?: return emptyList()
+        return ROUTE_POPUP_LAYERS.map { type ->
+            runCatching { c.clearLayer(type) }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * Toggle the native route-guide browse flag.
+     *
+     * While `false` (default in guidance), the C++ engine re-locks the camera onto the car
+     * every frame; setting `true` unlocks single-finger panning, and restoring `false`
+     * hands car-lock back to the engine.
+     */
+    fun setNavBrowseStatus(browse: Boolean): Boolean {
+        val ok = runCatching { BNRouteGuider.getInstance().setBrowseStatus(browse) }
+            .onFailure { NavTrace.log("GESTURE", "setBrowseStatus($browse) threw ${it.javaClass.simpleName}") }
+            .getOrDefault(false)
+        val now = isNavBrowseStatus()
+        NavTrace.log("GESTURE", "setBrowseStatus($browse) ok=$ok now=$now")
+        return ok
+    }
+
+    fun isNavBrowseStatus(): Boolean? = runCatching {
+        BNRouteGuider.getInstance().isBrowseStatus()
+    }.getOrNull()
 
     /**
      * Navi guidance zoom. The SDK's own guidance default is level 18
@@ -227,19 +320,23 @@ object MapSceneController {
     }
 
     fun pinNaviView() {
-        val c = controller() ?: return
+        controller() ?: return
         val setting = runCatching { BaiduNaviManagerFactory.getProfessionalNaviSettingManager() }
             .getOrNull()
         val autoBefore = if (setting != null) {
             runCatching { "${setting.isAutoScale(0)}/${setting.isAutoScale(1)}" }.getOrElse { "n/a" }
         } else "n/a"
         setOverviewAutoZoomInterrupted(true)
-        val autoOff = if (setting != null) {
-            runCatching { setting.setAutoScale(false, 0) }
-                .onFailure { NavTrace.log("SCENE", "setAutoScale threw ${it.javaClass.simpleName}") }
+        // Keep auto-scale ENABLED during driving so Baidu maintains its lane-level zoom
+        // (~19-20) and bottom-center car offset. Turning setAutoScale(false, 0) off used
+        // to persist in SDK prefs and prevent the engine from zooming back into lane detail.
+        // User pan/pinch pauses car-lock via BNRouteGuider.setBrowseStatus(true) instead.
+        val autoOn = if (setting != null) {
+            runCatching { setting.setAutoScale(true, 0) }
+                .onFailure { NavTrace.log("SCENE", "setAutoScale(true) threw ${it.javaClass.simpleName}") }
                 .isSuccess
         } else false
-        NavTrace.log("SCENE", "pin autoBefore=$autoBefore autoScaleOff=$autoOff")
+        NavTrace.log("SCENE", "pin autoBefore=$autoBefore autoScaleOn=$autoOn")
     }
 
     /** Current guide layer mode: 0 = plain browse map, 3 = route guidance. */

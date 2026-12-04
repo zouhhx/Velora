@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.data.nav
 
 import com.zouhu.speedlimit.domain.model.LaneDirection
+import com.zouhu.speedlimit.domain.model.NavManeuver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,7 +66,33 @@ class LaneDrawableMapperTest {
     @Test
     fun ignoresNonLaneResources() {
         assertNull(LaneDrawableMapper.parse("nsdk_ic_turn_right"))
+        assertNull(LaneDrawableMapper.parse("nsdk_ic_lane_dotted_line"))
+        assertNull(LaneDrawableMapper.parse("nsdk_ic_lane_bus_text"))
         assertNull(LaneDrawableMapper.parse("abc"))
+    }
+
+    @Test
+    fun parsesRealCarnavi902DrawablesAccurately() {
+        assertEquals(
+            listOf(LaneDirection.UTURN),
+            LaneDrawableMapper.parse("nsdk_ic_lane_turn_around_left_bright")?.directions,
+        )
+        assertEquals(
+            listOf(LaneDirection.UTURN, LaneDirection.STRAIGHT),
+            LaneDrawableMapper.parse("nsdk_ic_lane_around_and_straight")?.directions,
+        )
+        assertEquals(
+            listOf(LaneDirection.LEFT),
+            LaneDrawableMapper.parse("nsdk_ic_lane_2cross_turn_left")?.directions,
+        )
+        assertEquals(
+            listOf(LaneDirection.LEFT, LaneDirection.SLIGHT_LEFT),
+            LaneDrawableMapper.parse("nsdk_ic_lane_left_and_left_front")?.directions,
+        )
+        assertEquals(
+            listOf(LaneDirection.UTURN),
+            LaneDrawableMapper.parse("nsdk_ic_lane_bus_back")?.directions,
+        )
     }
 
     @Test
@@ -88,5 +115,23 @@ class NavSentinelsTest {
         assertNull(NavSentinels.speed(-1))
         assertEquals(0, NavSentinels.speed(0))
         assertEquals(62, NavSentinels.speed(62))
+    }
+}
+
+class NavManeuverParserTest {
+    @Test
+    fun parsesRealCarnavi902TurnResourceNames() {
+        assertEquals(NavManeuver.UTURN, parseNavManeuver("nsdk_drawable_rg_ic_turn_back"))
+        assertEquals(NavManeuver.UTURN, parseNavManeuver("nsdk_drawable_rg_ic_turn_back_right_dark"))
+        assertEquals(NavManeuver.UTURN, parseNavManeuver("nsdk_drawable_rg_ic_turn_left_back"))
+        assertEquals(NavManeuver.ROUNDABOUT, parseNavManeuver("nsdk_drawable_rg_ic_turn_ring_out"))
+        assertEquals(NavManeuver.ARRIVE, parseNavManeuver("nsdk_drawable_rg_ic_turn_dest_s"))
+        assertEquals(NavManeuver.STRAIGHT, parseNavManeuver("nsdk_drawable_rg_ic_turn_front_2branch_left"))
+        assertEquals(NavManeuver.STRAIGHT, parseNavManeuver("nsdk_drawable_rg_ic_turn_front_2branch_right_dark"))
+        assertEquals(NavManeuver.SLIGHT_LEFT, parseNavManeuver("nsdk_drawable_rg_ic_turn_left_front"))
+        assertEquals(NavManeuver.SLIGHT_LEFT, parseNavManeuver("nsdk_drawable_rg_ic_turn_lf_2branch_right"))
+        assertEquals(NavManeuver.SLIGHT_RIGHT, parseNavManeuver("nsdk_drawable_rg_ic_turn_right_front"))
+        assertEquals(NavManeuver.LEFT, parseNavManeuver("nsdk_drawable_rg_ic_turn_left_2branch_right"))
+        assertEquals(NavManeuver.RIGHT, parseNavManeuver("nsdk_drawable_rg_ic_turn_right"))
     }
 }

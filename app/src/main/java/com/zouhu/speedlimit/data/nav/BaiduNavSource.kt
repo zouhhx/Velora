@@ -107,19 +107,27 @@ class BaiduNavSource : NavSource {
         val manager = guideManager
         NavTrace.log("GUIDE", "fullView=$on manager=${manager != null}")
         if (manager == null) return
-        runCatching { manager.fullView(on) }
-            .onFailure { NavTrace.log("GUIDE", "fullView threw ${it.javaClass.simpleName}") }
-        update { it.copy(fullView = on) }
         if (on) {
-            // The user asked for the overview: let the engine fit the whole route.
+            // Allow overview BEFORE calling manager.fullView(true) and unlock car-lock so
+            // C++ guidance does not fight the whole-route bounds fit in MapScreen.
             MapSceneController.setOverviewAutoZoomInterrupted(false)
+            MapSceneController.setNavBrowseStatus(true)
+            runCatching { manager.fullView(true) }
+                .onFailure { NavTrace.log("GUIDE", "fullView(true) threw ${it.javaClass.simpleName}") }
+            update { it.copy(fullView = true) }
         } else {
-            // Leaving the overview must land on the driving zoom, not the SDK's wide
-            // default — and must stay there. The task belongs to this guide session;
-            // a stop/start inside 250 ms must not let it pin a newer guide (VA-N04).
+            // Hand camera ownership directly back to the native driving view (3D tilted,
+            // lane-level zoom, bottom-center car offset).
+            MapSceneController.setNavBrowseStatus(false)
+            runCatching { manager.fullView(false) }
+                .onFailure { NavTrace.log("GUIDE", "fullView(false) threw ${it.javaClass.simpleName}") }
+            update { it.copy(fullView = false) }
             val session = guideSession
             mainHandler.postDelayed({
-                if (session == guideSession && guideActive) MapSceneController.pinNaviView()
+                if (session == guideSession && guideActive && !_state.value.fullView) {
+                    MapSceneController.setNavBrowseStatus(false)
+                    MapSceneController.pinNaviView()
+                }
             }, 250L)
         }
     }
@@ -177,7 +185,13 @@ class BaiduNavSource : NavSource {
     @Volatile
     private var lastLimit = Int.MIN_VALUE
     private var heartbeat: Runnable? = null
+    private var restoreVerifyTask: Runnable? = null
     private var stopping = false
+
+    private fun cancelRestoreVerify() {
+        restoreVerifyTask?.let { mainHandler.removeCallbacks(it) }
+        restoreVerifyTask = null
+    }
 
     /**
      * Attach the speech sink once per screen. [enabled] is evaluated per instruction so a
@@ -283,22 +297,29 @@ class BaiduNavSource : NavSource {
             override fun initStart() = Unit
 
             override fun initSuccess() {
-                // The SDK installs its crash handler during init; take the slot back
-                // before any later SDK callback can throw.
-                NavTrace.arm("navi-init-success")
-                naviInited = true
-                runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
-                Log.i(TAG, "navi initSuccess")
-                NavTrace.log("INIT", "success")
-                _status.value = "导航就绪"
-                pendingPlan?.invoke()
-                pendingPlan = null
-                pendingPlanResult = null
+                // Marshal onto the main thread so naviInited/pendingPlan are never mutated
+                // concurrently with plan() and Compose callbacks always run on main.
+                mainHandler.post {
+                    // The SDK installs its crash handler during init; take the slot back
+                    // before any later SDK callback can throw.
+                    NavTrace.arm("navi-init-success")
+                    naviInited = true
+                    runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
+                    Log.i(TAG, "navi initSuccess")
+                    NavTrace.log("INIT", "success")
+                    _status.value = "导航就绪"
+                    val queued = pendingPlan
+                    pendingPlan = null
+                    pendingPlanResult = null
+                    queued?.invoke()
+                }
             }
 
             override fun initFailed(errorCode: Int) {
-                resetFailedInit("initFailed code=$errorCode")
-                _status.value = "导航初始化失败 code=$errorCode"
+                mainHandler.post {
+                    resetFailedInit("initFailed code=$errorCode")
+                    _status.value = "导航初始化失败 code=$errorCode"
+                }
             }
         }
         runCatching {
@@ -332,6 +353,8 @@ class BaiduNavSource : NavSource {
 
     fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
         NavTrace.log("ROUTE", "plan request naviInited=$naviInited uid=${!endUid.isNullOrBlank()}")
+        // Cancel any pending post-stop scene verify so it cannot clear our newly planned route.
+        cancelRestoreVerify()
         // A new destination supersedes the old request: drop its handler and its queued
         // callback instead of letting a late SUCCESS overwrite the new route.
         cancelPlan("new-request")
@@ -392,6 +415,9 @@ class BaiduNavSource : NavSource {
             if (!planOwner.isCurrent(generation)) {
                 NavTrace.log("ROUTE", "skip stale queued plan")
             } else {
+                // Keep multi-route planning enabled so search preview can show all route tabs
+                // even if a previous guidance session turned multi-route display off.
+                runCatching { BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(true) }
                 val ok = runCatching {
                     BaiduNaviManagerFactory.getRoutePlanManager()
                         .routePlan(
@@ -408,14 +434,25 @@ class BaiduNavSource : NavSource {
                 }
             }
         }
-        // routePlan only works after navi initSuccess; queue until then.
+        // routePlan only works after navi initSuccess; queue until then and retry init if
+        // a previous attempt failed.
         if (naviInited) {
             doPlan()
         } else {
+            val host = activity
+            if (host == null) {
+                planHandler = null
+                _status.value = "导航宿主未就绪"
+                onResult(false)
+                return
+            }
             // A newer request already cleared the previous queued plan in cancelPlan();
             // dropping its callback is correct (superseded is not a failure).
             pendingPlan = doPlan
             pendingPlanResult = onResult
+            if (!initStarted) {
+                ensureInit(host)
+            }
         }
     }
 
@@ -551,12 +588,20 @@ class BaiduNavSource : NavSource {
      */
     private fun failGuideStart(reason: String): Boolean {
         stopHeartbeat()
-        applyNaviDisplaySettings(false)
-        MapSceneController.restoreCruiseScene("start-failed")
+        cancelRestoreVerify()
+        val manager = guideManager
         guideManager = null
         guideActive = false
         guideStarted = false
         guideResumed = false
+        guideSession++
+        if (manager != null) {
+            runCatching { manager.removeNaviListener(naviListener) }
+                .onFailure { NavTrace.log("GUIDE", "failGuideStart removeNaviListener threw ${it.javaClass.simpleName}") }
+        }
+        applyNaviDisplaySettings(false)
+        MapSceneController.restoreCruiseScene("start-failed")
+        _sceneRevision.value += 1
         _guideView.value = null
         _active.value = false
         NavTrace.log("GUIDE", "start failed rollback reason=$reason")
@@ -564,6 +609,7 @@ class BaiduNavSource : NavSource {
     }
 
     fun startGuide(): Boolean {
+        cancelRestoreVerify()
         val a = activity
         NavTrace.log(
             "GUIDE",
@@ -777,24 +823,29 @@ class BaiduNavSource : NavSource {
                 // onStart is when the SDK re-applies its own auto day/night decision;
                 // assert the user's choice again after it.
                 activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
-                // onlyMainRoute is not implemented by carnavi 9.0.2; re-assert only the
-                // traffic-light overlay after the guide is actually running.
+                // Re-assert display settings (multiRoute=false + clear popup layers) after
+                // the guide is actually running.
                 applyNaviDisplaySettings(true)
-                // Belt and braces: some builds still enter overview on the first frame.
+                // Belt and braces: some builds still enter overview on the first frame or
+                // keep browseStatus=true from a previous exit.
+                MapSceneController.setNavBrowseStatus(false)
                 runCatching { manager.fullView(false) }
                 update { it.copy(fullView = false) }
                 // Stop the engine from auto-zooming back out (that part worked: a manual
                 // zoom now sticks). Do NOT call setLevel here — the navi level scale is
                 // not the map zoom scale, and asserting it is what pulled the map away
                 // from the good driving zoom right after start.
+                val startSession = guideSession
                 mainHandler.postDelayed({
-                    if (!guideActive) return@postDelayed
+                    if (startSession != guideSession || !guideActive) return@postDelayed
                     MapSceneController.pinNaviView()
+                    MapSceneController.clearRoutePopupLayers()
                 }, 300L)
                 NavTrace.log("GUIDE", "onStart done, fullView=false")
                 if (_selectedRouteIndex.value > 0) {
                     runCatching { manager.selectRoute(_selectedRouteIndex.value) }
                         .onFailure { Log.w(TAG, "guide selectRoute failed: ${it.message}") }
+                    applyNaviDisplaySettings(true)
                 }
             }.onFailure {
                 Log.e(TAG, "guide start lifecycle failed", it)
@@ -817,17 +868,27 @@ class BaiduNavSource : NavSource {
      * Both are restored on exit so the next session starts from the SDK defaults.
      */
     private fun applyNaviDisplaySettings(enable: Boolean) {
-        // carnavi:9.0.2 does not implement
-        // JNIGuidanceInterface.setIsOnlyDisplayMainRoute(long, boolean); calling it throws
-        // UnsatisfiedLinkError on every start/stop. Do not retry it or add delays.
+        // carnavi:9.0.2 lacks JNIGuidanceInterface.setIsOnlyDisplayMainRoute, but the
+        // official IBNCommonSetting.setMultiRouteEnable(false) routes through
+        // RGMultiRouteModel -> BNRouteGuider.updateInstantConfigParams(isCloseInstant=true)
+        // -> native setFuncConfigParams (present in libapp_BaiduNaviApplib.so).
+        // Turn multi-route OFF while guiding so only the active route renders, and restore
+        // it to ON when leaving guidance so route planning keeps returning multiple tabs.
+        val multiRouteEnable = !enable
+        val multiRoute = runCatching {
+            BaiduNaviManagerFactory.getCommonSettingManager().setMultiRouteEnable(multiRouteEnable)
+        }.onFailure {
+            NavTrace.log("GUIDE", "setMultiRouteEnable($multiRouteEnable) threw ${it.javaClass.simpleName}")
+        }
+        val popupCleared = if (enable) MapSceneController.clearRoutePopupLayers() else emptyList()
         val light = runCatching {
             BaiduNaviManagerFactory.getProfessionalNaviSettingManager()
                 .setMapTrafficLightEnable(enable)
         }
         NavTrace.log(
             "GUIDE",
-            "displaySettings onlyMainRoute=unsupported-by-carnavi-9.0.2 " +
-                "trafficLight=$enable ok=${light.isSuccess}",
+            "displaySettings multiRoute=$multiRouteEnable ok=${multiRoute.isSuccess} " +
+                "popupCleared=$popupCleared trafficLight=$enable ok=${light.isSuccess}",
         )
     }
 
@@ -851,11 +912,12 @@ class BaiduNavSource : NavSource {
             stopHeartbeat()
             val manager = guideManager
             val view = _guideView.value
-            // Mark the session inactive before any SDK lifecycle call, but keep the
-            // manager handle until the final destroy has actually been attempted.
+            // Mark the session inactive and bump guideSession before any SDK lifecycle
+            // call so in-flight SDK callbacks cannot repopulate state after stop().
             guideActive = false
             guideStarted = false
             guideResumed = false
+            guideSession++
             _guideView.value = null
             if (manager != null) {
                 // P1 timing, part 1: drop the navi layers while the engine is still alive.
@@ -891,13 +953,16 @@ class BaiduNavSource : NavSource {
             MapSceneController.restoreCruiseScene("post-destroy")
             _sceneRevision.value += 1
             val session = guideSession
-            mainHandler.postDelayed({
-                // A new guide within 600 ms owns the scene now; the old verify must not
-                // restore cruise over it (VA-N04).
-                if (session == guideSession && !guideActive) {
+            cancelRestoreVerify()
+            val verifyTask = Runnable {
+                // A new guide or route plan within 600 ms owns the scene now; the old verify
+                // must not clear a newly planned route or restore cruise over it (VA-N04).
+                if (session == guideSession && !guideActive && !routeReady && planHandler == null) {
                     MapSceneController.restoreCruiseScene("verify")
                 }
-            }, 600L)
+            }
+            restoreVerifyTask = verifyTask
+            mainHandler.postDelayed(verifyTask, 600L)
             _active.value = false
             routeReady = false
             pendingPlan = null
@@ -944,28 +1009,34 @@ class BaiduNavSource : NavSource {
         }
     }
 
+    private fun updateForSession(session: Int, f: (NavUiState) -> NavUiState) {
+        _state.update { cur ->
+            if ((!guideActive && guideManager == null) || session != guideSession) cur else f(cur)
+        }
+    }
+
     /**
      * A stopped guide can still deliver callbacks. Without this gate a late lane/light
      * event repopulates the state that stop() just cleared, which looks like "导航结束
      * 后 HUD 又亮了一下" and can bleed into the next session (VA-N06).
      */
-    private fun guardedActive(what: String, block: () -> Unit) {
-        // During startGuide the manager exists slightly before guideActive flips true;
-        // those first callbacks are legitimate. After stop the manager is null and the
-        // session is over, so late callbacks must not repopulate the cleared state.
+    private fun guardedActive(what: String, block: (Int) -> Unit) {
+        // Capture the session before any blocking NavTrace.log() so a callback that passed
+        // entry right before stop() cannot overwrite cleared state after stop() finishes.
+        val session = guideSession
         if (!guideActive && guideManager == null) {
             NavTrace.log("CALLBACK", "drop $what session=ended")
             return
         }
-        guarded(what, block)
+        guarded(what) { block(session) }
     }
 
     private val naviListener = object : IBNaviListener() {
-        override fun onGuideInfoUpdate(info: BNaviInfo?, panel: GuidePanelMessage?) = guardedActive("onGuideInfoUpdate") {
+        override fun onGuideInfoUpdate(info: BNaviInfo?, panel: GuidePanelMessage?) = guardedActive("onGuideInfoUpdate") { session ->
             if (info == null) return@guardedActive
-            val nextManeuver = maneuver(info.turnIconName)
+            val nextManeuver = parseNavManeuver(info.turnIconName)
             val nextRoad = info.roadName ?: currentRoad
-            update {
+            updateForSession(session) {
                 // Lane guidance is only valid for the junction it was sent for. When the
                 // manoeuvre changes (we cleared a junction and the card moved on to the
                 // next one) the previous lane row must go, otherwise old lanes sit under
@@ -980,16 +1051,16 @@ class BaiduNavSource : NavSource {
             }
         }
 
-        override fun onRoadNameUpdate(name: String?) = guardedActive("onRoadNameUpdate") {
+        override fun onRoadNameUpdate(name: String?) = guardedActive("onRoadNameUpdate") { _ ->
             currentRoad = name ?: ""
         }
 
-        override fun onRemainInfoUpdate(remainDistance: Int, remainTime: Int) = guardedActive("onRemainInfoUpdate") {
-            update { it.copy(eta = NavEta(remainTime, remainDistance, System.currentTimeMillis() + remainTime * 1000L)) }
+        override fun onRemainInfoUpdate(remainDistance: Int, remainTime: Int) = guardedActive("onRemainInfoUpdate") { session ->
+            updateForSession(session) { it.copy(eta = NavEta(remainTime, remainDistance, System.currentTimeMillis() + remainTime * 1000L)) }
         }
 
         override fun onLaneInfoUpdate(action: IBNaviListener.Action?, items: MutableList<BNavLineItem>?) =
-            guardedActive("onLaneInfoUpdate") {
+            guardedActive("onLaneInfoUpdate") { session ->
                 val names = items.orEmpty().map { it.resName }
                 // Raw resource names are the only way to tell "SDK recommends these
                 // lanes" from "our heuristic guessed": the payload has no structured
@@ -1003,48 +1074,65 @@ class BaiduNavSource : NavSource {
                 val lanes = if (action != IBNaviListener.Action.HIDE) {
                     LaneDrawableMapper.fromResourceNames(names)
                 } else emptyList()
-                update { it.copy(lanes = lanes, navState = if (lanes.isNotEmpty()) NavState.INTERSECTION else it.navState) }
+                updateForSession(session) {
+                    it.copy(
+                        lanes = lanes,
+                        navState = if (it.arrived) NavState.ARRIVED else if (lanes.isNotEmpty()) NavState.INTERSECTION else it.navState,
+                    )
+                }
             }
 
-        override fun onSpeedUpdate(speed: Int, speedLimit: Int) = guardedActive("onSpeedUpdate") {
+        override fun onSpeedUpdate(speed: Int, speedLimit: Int) = guardedActive("onSpeedUpdate") { session ->
             if (speed == lastSpeed && speedLimit == lastLimit) return@guardedActive
             lastSpeed = speed
             lastLimit = speedLimit
-            update { it.copy(speedKmh = NavSentinels.speed(speed) ?: 0, speedLimit = NavSentinels.limit(speedLimit)) }
+            updateForSession(session) { it.copy(speedKmh = NavSentinels.speed(speed) ?: 0, speedLimit = NavSentinels.limit(speedLimit)) }
         }
 
-        override fun onCameraInfoChanged(list: MutableList<BNCameraInfo>?) = guardedActive("onCameraInfoChanged") {
-            val c = list.orEmpty().firstOrNull()
-            update {
+        override fun onCameraInfoChanged(list: MutableList<BNCameraInfo>?) = guardedActive("onCameraInfoChanged") { session ->
+            // Filter strictly to speed-enforcement cameras so red-light/parking/bus-lane
+            // cameras are never mislabeled as speed traps or mask real speed cameras.
+            val c = list.orEmpty()
+                .filter { CameraType.fromBaiduCode(it.type).isSpeedEnforcement }
+                .minByOrNull { it.dist }
+            updateForSession(session) {
                 it.copy(
                     camera = c?.let { cam ->
                         NavCamera(CameraType.fromBaiduCode(cam.type), cam.dist, NavSentinels.limit(cam.speedLimit))
                     },
-                    navState = if (c != null) NavState.CAMERA else it.navState,
+                    navState = if (it.arrived) NavState.ARRIVED else if (c != null) NavState.CAMERA else it.navState,
                 )
             }
         }
 
-        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) = guardedActive("onRemainLightsUpdate") {
+        override fun onRemainLightsUpdate(remainLights: Int, remainTime: Int) = guardedActive("onRemainLightsUpdate") { _ ->
             this@BaiduNavSource.remainLights = remainLights
         }
 
-        override fun onArriveDestination() = guardedActive("onArriveDestination") {
+        override fun onArriveDestination() = guardedActive("onArriveDestination") { session ->
             NavTrace.log("NAVI", "onArriveDestination")
-            update { it.copy(arrived = true, navState = NavState.ARRIVED, turn = null, lanes = emptyList()) }
+            updateForSession(session) { it.copy(arrived = true, navState = NavState.ARRIVED, turn = null, lanes = emptyList(), camera = null) }
         }
 
-        override fun onStartYawing(reason: String?) = guardedActive("onStartYawing") {
+        override fun onStartYawing(reason: String?) = guardedActive("onStartYawing") { session ->
             NavTrace.log("NAVI", "onStartYawing reason=$reason")
-            update { it.copy(reroute = true, navState = NavState.REROUTE) }
+            updateForSession(session) { it.copy(reroute = true, navState = NavState.REROUTE, lanes = emptyList()) }
         }
 
-        override fun onYawingSuccess() = guardedActive("onYawingSuccess") {
+        override fun onYawingSuccess() = guardedActive("onYawingSuccess") { session ->
             NavTrace.log("NAVI", "onYawingSuccess")
-            update { it.copy(reroute = false) }
+            updateForSession(session) { it.copy(reroute = false) }
+            // Refresh route polyline/overview bounds and suppress any newly created
+            // alternative-route comparison bubbles on the new route.
+            mainHandler.post {
+                if (guideActive && session == guideSession) {
+                    captureRoute()
+                    applyNaviDisplaySettings(true)
+                }
+            }
         }
 
-        override fun onNaviGuideEnd() = guardedActive("onNaviGuideEnd") {
+        override fun onNaviGuideEnd() = guardedActive("onNaviGuideEnd") { _ ->
             NavTrace.log("NAVI", "onNaviGuideEnd")
             // This is the SDK ending guidance on its own (arrival, internal quit, ...).
             // Setting active=false alone left the guide alive and the map engine parked
@@ -1053,7 +1141,7 @@ class BaiduNavSource : NavSource {
             stop()
         }
 
-        override fun onDayNightChanged(mode: IBNaviListener.DayNightMode?) = guardedActive("onDayNightChanged") {
+        override fun onDayNightChanged(mode: IBNaviListener.DayNightMode?) = guardedActive("onDayNightChanged") { session ->
             // The SDK re-decides day/night by wall-clock time. Treat every change as a
             // hint to re-assert the user's choice and log it, instead of silently
             // letting the map flip under the driver.
@@ -1062,14 +1150,14 @@ class BaiduNavSource : NavSource {
             // thread-safe. Apply the user's choice on the main thread and only while
             // this guide is still the active one.
             mainHandler.post {
-                if (!guideActive) return@post
+                if (!guideActive || session != guideSession) return@post
                 activity?.let { MapSceneController.applyNaviDayNight(it, dayNightMode) }
             }
         }
     }
 
     private val trafficLightListener = object : IBNRouteGuideManager.TrafficLightListener {
-        override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) = guardedActive("onTrafficLightUpdate") {
+        override fun onTrafficLightUpdate(lights: ArrayList<BNTrafficLight>?) = guardedActive("onTrafficLightUpdate") { session ->
             val detail = lights.orEmpty().firstOrNull()?.detailList?.firstOrNull { it.isMainFlow }
                 ?: lights.orEmpty().firstOrNull()?.detailList?.firstOrNull()
             // Delivery evidence: whether the navi listener actually ships per-light state.
@@ -1081,10 +1169,10 @@ class BaiduNavSource : NavSource {
                     "direction=${detail?.direction}",
             )
             if (detail == null) {
-                update { it.copy(trafficLight = null) }
+                updateForSession(session) { it.copy(trafficLight = null) }
                 return@guardedActive
             }
-            update {
+            updateForSession(session) {
                 it.copy(
                     trafficLight = NavTrafficLight(
                         color(detail.color),
@@ -1094,19 +1182,6 @@ class BaiduNavSource : NavSource {
                     navState = if (it.arrived || it.reroute) it.navState else NavState.LIGHT,
                 )
             }
-        }
-    }
-
-    private fun maneuver(turnIconName: String?): NavManeuver {
-        val n = turnIconName.orEmpty()
-        return when {
-            n.contains("uturn") -> NavManeuver.UTURN
-            n.contains("slight_left") -> NavManeuver.SLIGHT_LEFT
-            n.contains("slight_right") -> NavManeuver.SLIGHT_RIGHT
-            n.contains("left") -> NavManeuver.LEFT
-            n.contains("right") -> NavManeuver.RIGHT
-            n.contains("round") -> NavManeuver.ROUNDABOUT
-            else -> NavManeuver.STRAIGHT
         }
     }
 
@@ -1120,6 +1195,48 @@ class BaiduNavSource : NavSource {
 
     private companion object {
         const val TAG = "VeloraNav"
+    }
+}
+
+/**
+ * Map `carnavi-9.0.2` turn icon resource names (`nsdk_drawable_rg_ic_turn_*`) to [NavManeuver].
+ *
+ * Matches primary action prefixes before branch suffixes so straight-with-branch icons
+ * (`turn_front_2branch_left`) map to STRAIGHT rather than LEFT, and `turn_back*` / `turn_ring*` /
+ * `turn_dest*` map to UTURN / ROUNDABOUT / ARRIVE instead of falling through to STRAIGHT.
+ */
+internal fun parseNavManeuver(turnIconName: String?): NavManeuver {
+    val raw = turnIconName.orEmpty().substringAfterLast('/').lowercase()
+    if (raw.isBlank()) return NavManeuver.STRAIGHT
+    val body = raw
+        .removePrefix("nsdk_drawable_rg_ic_turn_")
+        .removePrefix("nsdk_ic_turn_")
+        .removeSuffix("_dark")
+    return when {
+        body.startsWith("dest") || body.contains("arrive") -> NavManeuver.ARRIVE
+        body.startsWith("ring") || body.contains("round") -> NavManeuver.ROUNDABOUT
+        body.startsWith("back") ||
+            body.startsWith("left_back") ||
+            body.startsWith("right_back") ||
+            body.startsWith("lb_") ||
+            body.startsWith("rb_") ||
+            body.contains("uturn") -> NavManeuver.UTURN
+        body.startsWith("front") ||
+            body.startsWith("along") ||
+            body.startsWith("branch_center") ||
+            body.startsWith("start") ||
+            body.startsWith("tollgate") -> NavManeuver.STRAIGHT
+        body.startsWith("left_front") ||
+            body.startsWith("lf_") ||
+            body.startsWith("slight_left") ||
+            body.startsWith("left_side") -> NavManeuver.SLIGHT_LEFT
+        body.startsWith("right_front") ||
+            body.startsWith("rf_") ||
+            body.startsWith("slight_right") ||
+            body.startsWith("right_side") -> NavManeuver.SLIGHT_RIGHT
+        body.startsWith("left") || body.startsWith("branch_left") -> NavManeuver.LEFT
+        body.startsWith("right") || body.startsWith("branch_right") -> NavManeuver.RIGHT
+        else -> NavManeuver.STRAIGHT
     }
 }/** Auth JSON contains ak/sk/token/uid; never write them to logcat or nav-trace. */
 private val AUTH_SECRET_PATTERN =

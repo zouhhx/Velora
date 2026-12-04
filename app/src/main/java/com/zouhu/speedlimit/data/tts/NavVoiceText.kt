@@ -27,10 +27,18 @@ fun navVoiceCue(nav: NavUiState): NavVoiceCue? {
     val turn = nav.turn ?: return null
     // Above the farthest node there is nothing new to say yet.
     if (turn.distanceM > DISTANCE_NODES.first()) return null
-    val node = DISTANCE_NODES.firstOrNull { turn.distanceM >= it } ?: DISTANCE_NODES.last()
+    // Pick the smallest node >= distanceM so each bucket announces at its true threshold
+    // (e.g. 501..1000 -> 1000, 301..500 -> 500, 101..300 -> 300, 51..100 -> 100, 0..50 -> 50).
+    val node = DISTANCE_NODES.lastOrNull { turn.distanceM <= it } ?: return null
+    val road = turn.roadName.trim()
+    val text = if (road.isNotEmpty()) {
+        "前方${node}米${maneuverText(turn.maneuver)}进入$road"
+    } else {
+        "前方${node}米${maneuverText(turn.maneuver)}"
+    }
     return NavVoiceCue(
-        key = "turn|${turn.maneuver}|${turn.roadName}|$node",
-        text = "前方${node}米${maneuverText(turn.maneuver)}进入${turn.roadName}",
+        key = "turn|${turn.maneuver}|$road|$node",
+        text = text,
     )
 }
 
