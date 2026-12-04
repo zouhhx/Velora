@@ -213,38 +213,84 @@ class BaiduNavSource : NavSource {
         }
     }
 
+    private var pendingExitFullView: Runnable? = null
+    private var exitFullViewPending = false
+
+    private fun cancelPendingExitFullView() {
+        pendingExitFullView?.let { mainHandler.removeCallbacks(it) }
+        pendingExitFullView = null
+        exitFullViewPending = false
+    }
+
     /**
      * "总览" toggle. The navi engine re-fits the camera to the whole route while it is in
      * full-view mode, which is why a manual zoom used to snap straight back; leaving that
      * mode is the only way to make the driving view stick.
+     *
+     * When [deferNativeHandover] is true on exit (`on == false`), UI state flips immediately
+     * so [MapScreen] can glide smoothly back down to the 3D driving pose before calling
+     * [finishExitFullViewHandover] (Baidu's own `RGStateCar3D` snaps with `animatime = 0`).
+     * A fallback timer guarantees we never stay stranded in browse mode if the UI coroutine
+     * is cancelled mid-glide.
      */
-    fun setFullView(on: Boolean) {
+    fun setFullView(on: Boolean, deferNativeHandover: Boolean = false) {
         val manager = guideManager
-        NavTrace.log("GUIDE", "fullView=$on manager=${manager != null}")
+        NavTrace.log("GUIDE", "fullView=$on defer=$deferNativeHandover manager=${manager != null}")
         if (manager == null) return
         if (on) {
-            // Allow overview BEFORE calling manager.fullView(true) and unlock car-lock so
-            // C++ guidance does not fight the whole-route bounds fit in MapScreen.
-            MapSceneController.setOverviewAutoZoomInterrupted(false)
+            cancelPendingExitFullView()
+            // Plan A: keep overview auto-zoom interrupted and skip manager.fullView(true) so
+            // Baidu's RGStateFullview does not wipe/reload city-wide traffic grids on every
+            // toggle. Unlocking browse status lets MapScreen glide symmetrically to the 2D
+            // route overview while preserving the main route's live congestion colors.
+            MapSceneController.setOverviewAutoZoomInterrupted(true)
             MapSceneController.setNavBrowseStatus(true)
-            runCatching { manager.fullView(true) }
-                .onFailure { NavTrace.log("GUIDE", "fullView(true) threw ${it.javaClass.simpleName}") }
             update { it.copy(fullView = true) }
         } else {
-            // Hand camera ownership directly back to the native driving view (3D tilted,
-            // lane-level zoom, bottom-center car offset).
-            MapSceneController.setNavBrowseStatus(false)
-            runCatching { manager.fullView(false) }
-                .onFailure { NavTrace.log("GUIDE", "fullView(false) threw ${it.javaClass.simpleName}") }
+            cancelPendingExitFullView()
             update { it.copy(fullView = false) }
-            val session = guideSession
-            mainHandler.postDelayed({
-                if (session == guideSession && guideActive && !_state.value.fullView) {
-                    MapSceneController.setNavBrowseStatus(false)
-                    MapSceneController.pinNaviView()
+            if (deferNativeHandover) {
+                exitFullViewPending = true
+                val session = guideSession
+                val fallback = Runnable {
+                    if (session == guideSession && guideActive && !_state.value.fullView && exitFullViewPending) {
+                        finishExitFullViewHandover()
+                    }
                 }
-            }, 250L)
+                pendingExitFullView = fallback
+                mainHandler.postDelayed(fallback, EXIT_OVERVIEW_HANDOVER_FALLBACK_MS)
+            } else {
+                exitFullViewPending = true
+                finishExitFullViewHandover()
+            }
         }
+    }
+
+    /**
+     * Complete the native SDK handover after exiting overview (either immediately or once
+     * the UI's 3D glide-in animation finishes). Idempotent and session-guarded.
+     */
+    fun finishExitFullViewHandover() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { finishExitFullViewHandover() }
+            return
+        }
+        val wasPending = exitFullViewPending
+        cancelPendingExitFullView()
+        if (!wasPending || !guideActive || _state.value.fullView) return
+        val manager = guideManager ?: return
+        // Hand camera ownership back to the native driving view (3D tilted, lane-level zoom,
+        // bottom-center car offset).
+        MapSceneController.setNavBrowseStatus(false)
+        runCatching { manager.fullView(false) }
+            .onFailure { NavTrace.log("GUIDE", "fullView(false) threw ${it.javaClass.simpleName}") }
+        val session = guideSession
+        mainHandler.postDelayed({
+            if (session == guideSession && guideActive && !_state.value.fullView) {
+                MapSceneController.setNavBrowseStatus(false)
+                MapSceneController.pinNaviView()
+            }
+        }, 250L)
     }
 
     data class RouteTab(val label: String, val lengthM: Int, val timeSec: Int, val lights: Int)
@@ -1071,6 +1117,7 @@ class BaiduNavSource : NavSource {
         stopping = true
         try {
             NavTrace.log("GUIDE", "stop requested active=$guideActive")
+            cancelPendingExitFullView()
             // Any route plan still in flight belongs to the session that is ending.
             cancelPlan("nav-stop")
             stopHeartbeat()
@@ -1382,6 +1429,7 @@ class BaiduNavSource : NavSource {
 
     private companion object {
         const val TAG = "VeloraNav"
+        const val EXIT_OVERVIEW_HANDOVER_FALLBACK_MS = 640L
     }
 }
 

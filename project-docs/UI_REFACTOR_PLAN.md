@@ -146,5 +146,21 @@
     - 地图缩略图重影与快切偏移根治（方案 A）：`MapScreen.kt` 严格限定仅首页静止态（`!detail && !navActive && !preview`）截取模糊快照；`onMapStatusChangeStart` 与切换 `detail` 立即递增 `snapshotGeneration` 并使旧快照失活（过渡期零毫秒重影，由外层 `DstOut` 羽化兜底）；收起地图合并为单次原子动画 `newLatLngZoom(target, HOME_MAP_ZOOM, 380ms)`（无有效定位时降级 `zoomTo(HOME_MAP_ZOOM, 380ms)`，并附带 `380+60ms` 兜底抓图防 SDK 零位移不回调）；落稳后 `60ms` 抓新快照并以 `180ms` 平滑淡入（减动效态 `snap()`）；`CruiseScreen.kt` 移除收起后的第二段 `recenterKey`，全屏右下角手动定位按钮归中功能完整保留。
     - `SpeedGauge.kt` 无定位占位精简：删除 `"定位中"` 文字，保留原占位高度、静默浅灰圆环与 `"—"` 呼吸动画、`"KM/H"` 及定位成功后的平滑过渡。
   - **阶段 3 交接提示**：`TrafficLightCapsule` 已支持 `fromTop` 与 `tnum`；`LaneGuide` 仅改了入退场动效，阶段 3 做 `S3-5` 合并时需按全局决策 0.6 以 `NavHud.kt` 新版矢量为准。
-- **阶段 3**：[待执行]
+- **阶段 3**（2026-12-04 已完成；`assembleDebug` + `testDebugUnitTest` + `compileDebugAndroidTestKotlin` 全部通过，已导出 `dist/Velora-preview-debug.apk`）：
+  - **导航状态机无缝过渡与双地图安全窗口保护（`S3-1`）**：
+    - `CruiseScreen.kt`：透传 `startingNav = pendingStart != 0` 至 `MapChromeHost`，全屏地图悬浮层改 `AnimatedVisibility(visible = !navActive && !startingNav)` 消除点击"开始导航"后 320ms 退回全屏地图的闪烁；`startingNav && !navActive` 期间叠加居中 `slmFloatingCard(SlmShapes.pill)` 深色过渡胶囊（"正在进入导航…"）；`NavHud` 与 `NavSearchScreen` 均包 `AnimatedVisibility`，其中 `NavSearchScreen` 在 `startingNav == true` 时强制 `ExitTransition.None` 立即卸载预览地图，100% 保留 `NavStartWindow.kt` 320ms 百度双 `TextureMapView` 安全销毁窗口与 `NavStartWindowTest` 契约，且不触碰阶段 2 的地图缩略图方案 A 与单次 `newLatLngZoom` 收起逻辑。
+  - **导航搜索与路线规划重构（`S3-2`）**：
+    - `NavSearchScreen.kt`：顶栏接入阶段 1 `SlmBackButton`（44dp）+ Apple 风格自绘 `SearchInputField`（44dp、`SlmShapes.md`、聚焦边框过渡、`drawWithCache` 放大镜、一键清除 `×`、`ImeAction.Search`）；状态栏重构为优先级 `sealed interface SearchBanner`（`Error > Progress > Info > None`）分离搜索与算路状态，杜绝串话；列表 ↔ 路线预览包 `AnimatedContent`；`LazyColumn` 补稳定 `key` + `Modifier.animateItem()` + `0.5dp` 分割线，POI 地址改 `colors.muted` + `12sp` 单行省略 + `slmPressable`；路线方案 Tab 改三行等宽数字紧凑排版防孤字换行；底部主按钮在算路/无方案时降透明度显示"规划路线中…"。
+  - **全屏地图顶栏与悬浮控件统一（`S3-3`、`S3-6`）**：
+    - `MapScreen.kt` / `SettingsButton.kt`：`MapChrome` 顶栏与 `TrafficLightCapsule` 合并入同一顶部 `Column(spacedBy(8.dp))` 顺流排布，根治 360dp 窄屏横向碰撞；收起按钮 / 搜索胶囊 / 设置按钮统一 `44dp` 高度 + `CircleShape`/`SlmShapes.pill` + `slmFloatingCard(..., strongBorder = true)` + `slmPressable`，右下角定位按钮统一 `48dp CircleShape` + `drawWithCache`，左下角车速卡片接 `slmFloatingCard(SlmShapes.lg)` + `heroNumber(36.sp)` + `11sp` `"KM/H"`；`MapLegend`（`S3-6`）清理 `S0-1` 遗留死分支 `ring` 并统一 `slmFloatingCard(SlmShapes.md)`。
+  - **红绿灯胶囊色觉友好与导航 HUD 精修（`S3-4`）**：
+    - `TrafficLightCapsule.kt`：单行 `SlmShapes.pill` / 多行动态 `SlmShapes.lg(20dp)` + `slmFloatingCard`；每个方向紧凑新增 `"红"` / `"黄"` / `"黄闪"` / `"绿"` 11sp 等宽不折行辅助字（`"黄闪"` 通过 `graphicsLayer` 复用 0 重组闪烁），支持 360dp 窄屏与多方向防溢出保护；`fromTop` 适配顶栏 `Column` 顺流布局。
+    - `NavHud.kt`：清除残留 `SlmEase` 与 `hudCardBorder`；转向卡、偏航/到达横幅、底部车速卡全面接入 `slmFloatingCard`、`SlmTypography`、`tnum` / `heroNumber` 与 `11sp` `"KM/H"`；`EtaStrip` 严格遵循同心圆角（外 `24dp` - 内边距 `10dp` = 按钮 `14dp`、`44dp` 触控高度、去掉 1.5dp 灰边、`"取消总览"` 精简为 `"跟随"` 并接 `slmPressable`）；`NavAnimated` 改方向弹簧 + 短淡入淡出。
+  - **巡航与导航车道组件合并（`S3-5`）**：
+    - `LaneGuide.kt`：完整保留 `NavHud.kt` 最新 90° 圆角直角分叉与优化杆身比例，抽离为 `ManeuverVectorIcon`、`SharedLaneGlyph`、`resolveSharedLaneGlyph`、`LaneGuide`（巡航）与 `NavLaneGuideRow`（导航），全部改 `quadraticTo` + `drawWithCache` 缓存；统一 12dp 圆角、0.5dp 描边、推荐车道蓝色淡底+蓝边、`horizontalScroll` 防溢、特型车道文字与 `EMPTY` 无边框留白；`NavHud.kt` 保留 `internal enum class LaneGlyph` 与 `laneGlyphFor` 委托桥接以确保 `LaneGlyphTest` 100% 通过。
+  - **阶段 3 实机补充精修（2026-12-04）**：
+    - 主页 ↔ 地图页柔缓长尾手感（`Motion.kt` / `CruiseScreen.kt` / `MapScreen.kt`）：保留 `HOME_MAP_ZOOM = 18f` 与 `detailMapZoom(homeScale)` 同屏比例连续性及阶段 2 原子 `newLatLngZoom` 收起与防重影快照；新增临界阻尼柔缓弹簧 `SlmMotion.MapTransitionSpring(1.0f, 170f)`、`MapFadeInSpec(320ms)`、`MapFadeOutSpec(240ms)`，并将 `MAP_ZOOM_ANIM_MS` 对齐至 `580ms`，恢复丝绒般长尾减速感且保持随时可打断。
+    - 导航「总览 ↔ 跟随」双向镜像平滑过渡（方案 A，`BaiduNavSource.kt` / `MapScreen.kt` / `CruiseScreen.kt`）：进入总览跳过触发全网路况重载的 `manager.fullView(true)`（保留主路线实时拥堵色，彻底消除二次拉高与路况重刷卡顿），通过公开 `getZoomToBound` 计算 2D 全览目标，并与退出总览共用 `glideNativeCamera` 480ms 墨卡托指数耦合 + 原生 `MapController.setMapStatus`（同步插值 `yOffset`/`yScreenOffset` 与 3D 俯角，极短路线 `|z1-z0|<0.05` 降级线性插值）；支持半路打断从实时原生位置反向接力、`overviewGliding` 防污染锁、空路线/退化包围盒容错、减动效直落、以及 `guideSession` + `640ms` 超时交接保护。
+    - 进入总览主线程卡顿消除（`MapScreen.kt` / `NavTrace.kt`）：`AndroidView.update` 在 `navActive == true` 时跳过 750–3,593 点无效路线数组映射并去重 `uiSettings` 调用；`NavTrace.log()` 普通日志改为后台单线程异步落盘（保留 `writeCrash()` 同步 `fd.sync()`）。
+  - **阶段 4 交接提示**：`SettingsScreen`、`AccelScreen`、`LimitSign` 本阶段零触碰；阶段 4 可直接复用 `SlmTopBar`、`slmFloatingCard`、`slmPressable`、`SlmMotion` 与 `SlmTypeTokens` 完成设置页、加速页和限速标志收尾。
 - **阶段 4**：[待执行]

@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Debug-only file trace for navigation lifecycle transitions.
@@ -27,6 +28,9 @@ import java.util.Locale
 internal object NavTrace {
     private val lock = Any()
     private val clock = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+    private val writeExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "VeloraNavTraceIO").apply { isDaemon = true }
+    }
 
     @Volatile
     private var dir: File? = null
@@ -78,17 +82,26 @@ internal object NavTrace {
     fun log(tag: String, message: String) {
         val redacted = SecretRedaction.redact(message)
         val line = synchronized(lock) {
-            val formatted = "${clock.format(Date())} [$tag] $redacted"
-            runCatching { file?.appendText(formatted + "\n") }
-            formatted
+            "${clock.format(Date())} [$tag] $redacted"
         }
         Log.i("VeloraNavTrace", line)
+        val target = file ?: return
+        runCatching {
+            writeExecutor.execute {
+                runCatching { target.appendText(line + "\n") }
+            }
+        }
     }
 
     /** Durable write: a native kill or `System.exit` right after must not lose the stack. */
     private fun writeCrash(thread: Thread, throwable: Throwable) {
         val stamp = synchronized(lock) { clock.format(Date()) }
-        log("CRASH", "thread=${thread.name} armedAt=$armedReason ${throwable.javaClass.name}: ${throwable.message}")
+        val crashSummary = SecretRedaction.redact(
+            "thread=${thread.name} armedAt=$armedReason ${throwable.javaClass.name}: ${throwable.message}",
+        )
+        val crashLine = "$stamp [CRASH] $crashSummary"
+        Log.i("VeloraNavTrace", crashLine)
+        runCatching { file?.appendText(crashLine + "\n") }
         val d = dir ?: return
         val block = buildString {
             appendLine("==== $stamp thread=${thread.name} armedAt=$armedReason")

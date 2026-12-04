@@ -51,10 +51,31 @@ object SlmMotion {
         stiffness = 220f,
     )
 
-    /** Map expansion/collapse, route preview & full-layer spatial transitions. */
+    /** Route preview & general full-layer spatial transitions. */
     val InteractiveSpring: SpringSpec<Float> = spring(
         dampingRatio = 0.88f,
         stiffness = 420f,
+    )
+
+    /**
+     * Home <-> full-screen map expansion/collapse: critically damped (zero overshoot)
+     * low-stiffness spring with a velvety ~580 ms deceleration tail, while remaining
+     * physically interruptible mid-flight.
+     */
+    val MapTransitionSpring: SpringSpec<Float> = spring(
+        dampingRatio = 1.0f,
+        stiffness = 170f,
+    )
+
+    /** Soft crossfade durations paired with [MapTransitionSpring]. */
+    val MapFadeInSpec: TweenSpec<Float> = tween(
+        durationMillis = 320,
+        easing = FastOutSlowInEasing,
+    )
+
+    val MapFadeOutSpec: TweenSpec<Float> = tween(
+        durationMillis = 240,
+        easing = FastOutSlowInEasing,
     )
 
     /** Capsules, limit sign, segmented slider & responsive layout adjustments. */

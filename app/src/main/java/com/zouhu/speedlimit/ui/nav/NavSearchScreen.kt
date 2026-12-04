@@ -1,26 +1,34 @@
 package com.zouhu.speedlimit.ui.nav
 
-import androidx.compose.animation.core.Animatable
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,10 +40,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,10 +87,28 @@ import com.zouhu.speedlimit.data.search.SearchRanking
 import com.zouhu.speedlimit.data.search.formatDistance
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.ui.CruiseUiState
+import com.zouhu.speedlimit.ui.component.SlmBackButton
 import com.zouhu.speedlimit.ui.screen.MapLayer
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmShapes
+import com.zouhu.speedlimit.ui.theme.SlmSpace
+import com.zouhu.speedlimit.ui.theme.SlmTypeTokens
+import com.zouhu.speedlimit.ui.theme.SlmTypography
+import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
+import com.zouhu.speedlimit.ui.theme.slmPressable
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
+
+private enum class SearchPhase { IDLE, SEARCHING, EMPTY }
+private enum class PlanPhase { IDLE, NO_POSITION, PLANNING, FAILED }
+
+private sealed interface SearchBanner {
+    data object None : SearchBanner
+    data class Error(val message: String) : SearchBanner
+    data class Progress(val message: String) : SearchBanner
+    data class Info(val message: String) : SearchBanner
+}
 
 /** One page is 20 POIs; nearby search is sorted by distance so page 0 is the near set. */
 private const val POI_PAGE_SIZE = 20
@@ -92,13 +126,15 @@ fun NavSearchScreen(
     onBack: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchPlace>>(emptyList()) }
-    var status by remember { mutableStateOf("") }
+    var searchPhase by remember { mutableStateOf(SearchPhase.IDLE) }
+    var planPhase by remember { mutableStateOf(PlanPhase.IDLE) }
     var selected by remember { mutableStateOf<SearchPlace?>(null) }
     var searchSeq by remember { mutableStateOf(0) }
     val disposed = remember { AtomicBoolean(false) }
@@ -165,7 +201,7 @@ fun NavSearchScreen(
     fun publish(seq: Int, places: List<SearchPlace>) {
         if (disposed.get() || seq != searchSeq) return
         results = places
-        status = if (places.isEmpty()) "无结果，换个关键词" else ""
+        searchPhase = if (places.isEmpty()) SearchPhase.EMPTY else SearchPhase.IDLE
     }
 
     fun keyOf(p: SearchPlace): String = p.uid.ifBlank { p.name + "@" + p.city }
@@ -325,19 +361,19 @@ fun NavSearchScreen(
         keyboardController?.hide()
         focusManager.clearFocus()
         if (!cruise.hasPosition) {
-            status = "等待定位后再规划路线"
+            planPhase = PlanPhase.NO_POSITION
             return
         }
         recent = history.remember(place)
         selected = place
-        status = "规划路线中…"
+        planPhase = PlanPhase.PLANNING
         NavTrace.log("MAP", "search preview open uid=${place.uid}")
         source.plan(
             NavPoint(cruise.latitude, cruise.longitude),
             NavPoint(place.lat, place.lng),
             place.uid,
         ) { ok ->
-            status = if (ok) "" else "算路失败，请重试"
+            planPhase = if (ok) PlanPhase.IDLE else PlanPhase.FAILED
         }
     }
 
@@ -347,6 +383,7 @@ fun NavSearchScreen(
         val q = query.trim()
         if (q.isBlank()) return
         selected = null
+        planPhase = PlanPhase.IDLE
         val seq = searchSeq + 1
         searchSeq = seq
         searchHandler.removeCallbacksAndMessages(null)
@@ -354,19 +391,15 @@ fun NavSearchScreen(
             val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
             LatLng(bdLat, bdLng)
         } else null
-        status = "搜索中…"
+        searchPhase = SearchPhase.SEARCHING
         runSearch(q, center, city, seq)
     }
 
     // Baidu POI search requires a city; derive it once per search session once a fix arrives.
     // Never key on latitude/longitude (that re-issued reverseGeoCode at ~1 Hz while driving).
     LaunchedEffect(cruise.hasPosition) {
-        if (!cruise.hasPosition) {
-            if (selected == null && query.isBlank()) {
-                status = "未定位：仍可搜索全国目的地，规划路线需等待定位"
-            }
-            return@LaunchedEffect
-        }
+        if (!cruise.hasPosition) return@LaunchedEffect
+        if (planPhase == PlanPhase.NO_POSITION) planPhase = PlanPhase.IDLE
         if (city.isNotBlank()) return@LaunchedEffect
         geo.setOnGetGeoCodeResultListener(object : OnGetGeoCoderResultListener {
             override fun onGetGeoCodeResult(result: com.baidu.mapapi.search.geocode.GeoCodeResult?) = Unit
@@ -389,7 +422,7 @@ fun NavSearchScreen(
             searchSeq += 1
             searchHandler.removeCallbacksAndMessages(null)
             results = emptyList()
-            status = ""
+            searchPhase = SearchPhase.IDLE
             return@LaunchedEffect
         }
         // Invalidate immediately, not after the 300 ms debounce, so typing a new query
@@ -404,7 +437,7 @@ fun NavSearchScreen(
             val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
             LatLng(bdLat, bdLng)
         } else null
-        status = "搜索中…"
+        searchPhase = SearchPhase.SEARCHING
         // Nearby first (complete + distance sorted); city-wide and keyword suggestions are
         // only fallbacks, in that order.
         runSearch(q, center, city, seq)
@@ -422,7 +455,18 @@ fun NavSearchScreen(
             else -> ""
         }
     }
-    val displayStatus = status.ifBlank { navFailureHint }
+    // Priority-ordered banner resolution prevents concurrent async callbacks from clobbering errors.
+    val banner: SearchBanner = when {
+        planPhase == PlanPhase.FAILED -> SearchBanner.Error("算路失败，请重试")
+        planPhase == PlanPhase.NO_POSITION -> SearchBanner.Error("等待定位后再规划路线")
+        navFailureHint.isNotBlank() -> SearchBanner.Error(navFailureHint)
+        planPhase == PlanPhase.PLANNING -> SearchBanner.Progress("规划路线中…")
+        searchPhase == SearchPhase.SEARCHING -> SearchBanner.Progress("搜索中…")
+        searchPhase == SearchPhase.EMPTY -> SearchBanner.Info("无结果，换个关键词")
+        !cruise.hasPosition && selected == null && query.isBlank() ->
+            SearchBanner.Info("未定位：仍可搜索全国目的地，规划路线需等待定位")
+        else -> SearchBanner.None
+    }
 
     Column(
         Modifier
@@ -431,144 +475,413 @@ fun NavSearchScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .padding(14.dp),
+            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.xs),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("返回", color = colors.muted, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onBack))
-            OutlinedTextField(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SlmBackButton(onClick = onBack)
+            SearchInputField(
                 value = query,
-                onValueChange = { query = it; selected = null },
-                placeholder = { Text("搜索目的地（全国）", fontSize = 13.sp) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+                onValueChange = {
+                    query = it
+                    selected = null
+                    planPhase = PlanPhase.IDLE
+                },
+                onClear = {
+                    query = ""
+                    selected = null
+                    planPhase = PlanPhase.IDLE
+                    searchPhase = SearchPhase.IDLE
+                },
+                onSearch = { submitSearch() },
                 modifier = Modifier.weight(1f),
             )
         }
-        if (displayStatus.isNotBlank()) {
-            Text(displayStatus, color = colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+        when (banner) {
+            SearchBanner.None -> Unit
+            is SearchBanner.Error -> Text(
+                text = banner.message,
+                color = colors.amber,
+                style = SlmTypography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
+            is SearchBanner.Progress -> Text(
+                text = banner.message,
+                color = colors.muted,
+                style = SlmTypography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
+            is SearchBanner.Info -> Text(
+                text = banner.message,
+                color = colors.muted,
+                style = SlmTypography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
         }
-        if (selected == null) {
-            if (query.isBlank() && recent.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("最近搜索", color = colors.muted, fontSize = 12.sp)
-                            Text(
-                                "清空",
-                                color = colors.dim,
-                                fontSize = 12.sp,
-                                modifier = Modifier.clickable { recent = history.clear() },
+
+        AnimatedContent(
+            targetState = selected,
+            transitionSpec = {
+                val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+                val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+                fadeIn(enterFade) togetherWith fadeOut(exitFade)
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "searchListOrPreview",
+        ) { picked ->
+            if (picked == null) {
+                if (query.isBlank() && recent.isNotEmpty()) {
+                    LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
+                        item(key = "recent_header") {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("最近搜索", color = colors.muted, style = SlmTypography.bodySmall)
+                                Text(
+                                    text = "清空",
+                                    color = colors.muted,
+                                    style = SlmTypography.bodySmall,
+                                    modifier = Modifier
+                                        .clip(SlmShapes.sm)
+                                        .slmPressable(
+                                            onClickLabel = "清空最近搜索",
+                                            onClick = { recent = history.clear() },
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        items(recent, key = { "r:" + keyOf(it) }) { place ->
+                            PlaceRow(
+                                place = place,
+                                modifier = Modifier.animateItem(),
+                                onClick = { pick(place) },
                             )
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
                         }
                     }
-                    items(recent) { place -> PlaceRow(place) { pick(place) } }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
+                        items(results, key = { "s:" + keyOf(it) }) { place ->
+                            PlaceRow(
+                                place = place,
+                                modifier = Modifier.animateItem(),
+                                onClick = { pick(place) },
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                        }
+                    }
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
-                    items(results) { place -> PlaceRow(place) { pick(place) } }
-                }
-            }
-        } else {
-            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(18.dp))) {
-                MapLayer(
-                    ak = cruise.mapAk,
-                    latitude = cruise.latitude,
-                    longitude = cruise.longitude,
-                    hasPosition = cruise.hasPosition,
-                    showStatic = true,
-                    loadStatic = true,
-                    homeScale = 1f,
-                    progress = progress,
-                    route = navState.route,
-                    fitRoute = navState.route.isNotEmpty(),
-                    preview = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                tabs.forEachIndexed { index, tab ->
-                    val selectedRoute = index == selectedTab
-                    Column(
+                Column(Modifier.fillMaxSize()) {
+                    Box(
                         Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.surface)
-                            .border(
-                                1.dp,
-                                if (selectedRoute) colors.mint else colors.text.copy(alpha = 0.16f),
-                                RoundedCornerShape(14.dp),
-                            )
-                            .clickable { source.selectRoute(index) }
-                            .padding(10.dp),
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .clip(SlmShapes.lg)
+                            .border(0.5.dp, colors.hairline, SlmShapes.lg),
+                    ) {
+                        MapLayer(
+                            ak = cruise.mapAk,
+                            latitude = cruise.latitude,
+                            longitude = cruise.longitude,
+                            hasPosition = cruise.hasPosition,
+                            showStatic = true,
+                            loadStatic = true,
+                            homeScale = 1f,
+                            progress = progress,
+                            route = navState.route,
+                            fitRoute = navState.route.isNotEmpty(),
+                            preview = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    if (tabs.isNotEmpty()) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            tabs.forEachIndexed { index, tab ->
+                                val selectedRoute = index == selectedTab
+                                val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
+                                val cardBg by animateColorAsState(
+                                    targetValue = if (selectedRoute) colors.accentDim else colors.surface,
+                                    animationSpec = colorSpec,
+                                    label = "routeTabBg",
+                                )
+                                val cardBorder by animateColorAsState(
+                                    targetValue = if (selectedRoute) colors.accent else colors.hairlineStrong,
+                                    animationSpec = colorSpec,
+                                    label = "routeTabBorder",
+                                )
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(SlmShapes.md)
+                                        .background(cardBg)
+                                        .border(
+                                            width = if (selectedRoute) 1.dp else 0.5.dp,
+                                            color = cardBorder,
+                                            shape = SlmShapes.md,
+                                        )
+                                        .slmPressable(
+                                            onClickLabel = "选择${tab.label}路线",
+                                            onClick = { source.selectRoute(index) },
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = tab.label,
+                                        color = if (selectedRoute) colors.accent else colors.muted,
+                                        style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = formatNavEtaDuration(tab.timeSec),
+                                        color = colors.text,
+                                        style = SlmTypeTokens.tabular.copy(
+                                            fontSize = 15.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${formatNavEtaDistance(tab.lengthM)} · ${tab.lights}灯",
+                                        color = colors.muted,
+                                        style = SlmTypeTokens.tabular.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val routeReady = navState.route.isNotEmpty()
+                    val ctaBg by animateColorAsState(
+                        targetValue = if (routeReady) colors.accent else colors.accent.copy(alpha = 0.38f),
+                        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec),
+                        label = "startNavCtaBg",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 4.dp)
+                            .height(48.dp)
+                            .clip(SlmShapes.pill)
+                            .background(ctaBg)
+                            .slmPressable(
+                                enabled = routeReady,
+                                onClickLabel = "开始导航",
+                                onClick = onStartNav,
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            tab.label,
-                            color = if (selectedRoute) colors.mint else colors.text,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = if (routeReady) "开始导航" else "规划路线中…",
+                            color = Color.White.copy(alpha = if (routeReady) 1f else 0.85f),
+                            style = SlmTypography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false,
                         )
-                        Text(
-                            "${formatNavEtaDistance(tab.lengthM)} · ${formatNavEtaDuration(tab.timeSec)}",
-                            color = colors.text,
-                            fontSize = 12.sp,
-                        )
-                        Text("${tab.lights} 个红绿灯", color = colors.muted, fontSize = 10.sp)
                     }
                 }
             }
-            Text(
-                "开始导航",
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.mint)
-                    .clickable(enabled = navState.route.isNotEmpty()) {
-                        onStartNav()
-                    }
-                    .padding(vertical = 13.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
         }
     }
 }
+
+@Composable
+private fun SearchInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) colors.accent else colors.hairlineStrong,
+        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec),
+        label = "searchInputBorder",
+    )
+
+    Row(
+        modifier = modifier
+            .height(SlmSpace.touchMin)
+            .clip(SlmShapes.md)
+            .background(colors.surface)
+            .border(if (focused) 1.dp else 0.5.dp, borderColor, SlmShapes.md)
+            .padding(start = 12.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Spacer(
+            modifier = Modifier
+                .size(16.dp)
+                .drawWithCache {
+                    val r = size.minDimension * 0.34f
+                    val cx = size.width * 0.44f
+                    val cy = size.height * 0.44f
+                    val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                    val start = Offset(cx + r * 0.72f, cy + r * 0.72f)
+                    val end = Offset(size.width * 0.88f, size.height * 0.88f)
+                    onDrawBehind {
+                        drawCircle(colors.muted, radius = r, center = Offset(cx, cy), style = stroke)
+                        drawLine(colors.muted, start = start, end = end, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                    }
+                },
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = "搜索目的地（全国）",
+                    color = colors.muted,
+                    style = SlmTypography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = SlmTypography.bodyLarge.copy(color = colors.text),
+                cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
+            )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .semantics { contentDescription = "清除搜索内容" }
+                    .slmPressable(
+                        onClickLabel = "清除",
+                        onClick = onClear,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(colors.surface3),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Spacer(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .drawWithCache {
+                                val sw = 1.6.dp.toPx()
+                                onDrawBehind {
+                                    drawLine(
+                                        color = colors.muted,
+                                        start = Offset(0f, 0f),
+                                        end = Offset(size.width, size.height),
+                                        strokeWidth = sw,
+                                        cap = StrokeCap.Round,
+                                    )
+                                    drawLine(
+                                        color = colors.muted,
+                                        start = Offset(size.width, 0f),
+                                        end = Offset(0f, size.height),
+                                        strokeWidth = sw,
+                                        cap = StrokeCap.Round,
+                                    )
+                                }
+                            },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
  * One search result: name on top, then where it is + how far, then the street address.
  * `PoiInfo` gives city/area/address for free, so same-named places (banks!) are finally
  * distinguishable instead of five identical rows.
  */
 @Composable
-private fun PlaceRow(place: SearchPlace, onClick: () -> Unit) {
+private fun PlaceRow(
+    place: SearchPlace,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val colors = LocalSlmColors.current
     val meta = listOf(place.region, formatDistance(place.distanceM))
         .filter { it.isNotBlank() }
         .joinToString(" · ")
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .slmPressable(
+                pressedScale = 0.99f,
+                pressedAlpha = 0.78f,
+                haptic = false,
+                role = null,
+                onClick = onClick,
+            )
+            .padding(vertical = SlmSpace.rowV, horizontal = 2.dp),
     ) {
-        Text(place.name, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = place.name,
+            color = colors.text,
+            style = SlmTypography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (meta.isNotBlank()) {
-            Text(meta, color = colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(
+                text = meta,
+                color = colors.muted,
+                style = SlmTypeTokens.tabular.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
+            )
         }
         if (place.address.isNotBlank() && place.address != place.name) {
             Text(
-                place.address,
-                color = colors.dim,
-                fontSize = 11.sp,
+                text = place.address,
+                color = colors.muted,
+                style = SlmTypography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 1.dp),
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
     }

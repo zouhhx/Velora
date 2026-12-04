@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,8 +54,11 @@ import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.domain.model.TrafficLightState
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmShapes
 import com.zouhu.speedlimit.ui.theme.SlmTypeTokens
+import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
+import com.zouhu.speedlimit.ui.theme.slmFloatingCard
 import kotlinx.coroutines.delay
 
 private data class LightRow(
@@ -152,12 +154,11 @@ fun TrafficLightCapsule(
         exit = fadeOut(exitFade) +
             scaleOut(exitScale, targetScale = 0.96f),
     ) {
+        val capsuleShape = if (rows.size > 1) SlmShapes.lg else SlmShapes.pill
         Column(
             modifier = Modifier
-                .padding(top = if (compact) 8.dp else 12.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(colors.surface)
-                .border(0.5.dp, colors.hairlineStrong, RoundedCornerShape(999.dp))
+                .padding(top = if (fromTop) 0.dp else if (compact) 8.dp else 12.dp)
+                .slmFloatingCard(shape = capsuleShape, strongBorder = true)
                 .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring()))
                 .padding(
                     horizontal = if (compact) 13.dp else 16.dp,
@@ -218,10 +219,34 @@ private fun LightLine(
             flashState = null,
             size = dotSize,
         )
+        val (stateText, stateColor) = when (row.state) {
+            TrafficLightState.RED -> "红" to colors.red
+            TrafficLightState.YELLOW -> "黄" to colors.amber
+            TrafficLightState.FLASHING_YELLOW -> "黄闪" to colors.amber
+            TrafficLightState.GREEN -> "绿" to colors.green
+            else -> "" to colors.muted
+        }
+        if (stateText.isNotEmpty()) {
+            Spacer(Modifier.width(if (compact) 1.dp else 2.dp))
+            Text(
+                text = stateText,
+                color = stateColor,
+                style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.graphicsLayer {
+                    alpha = if (row.state == TrafficLightState.FLASHING_YELLOW && flashState != null) {
+                        flashState.value
+                    } else {
+                        1f
+                    }
+                },
+            )
+        }
         if (row.state != TrafficLightState.FLASHING_YELLOW &&
             row.seconds != null && row.seconds > 0
         ) {
-            Spacer(Modifier.width(if (compact) 3.dp else 4.dp))
+            Spacer(Modifier.width(if (compact) 2.dp else 3.dp))
             Text(
                 text = row.seconds.toString(),
                 color = colors.text,

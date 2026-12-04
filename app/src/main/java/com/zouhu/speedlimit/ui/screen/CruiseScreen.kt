@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
@@ -18,6 +19,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +64,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -87,9 +92,12 @@ import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmShapes
+import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
+import com.zouhu.speedlimit.ui.theme.slmFloatingCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -256,7 +264,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         }
         val result = mapProgress.animateTo(
             targetValue = if (expanding) 1f else 0f,
-            animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.InteractiveSpring),
+            animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapTransitionSpring),
         )
         if (result.endReason == AnimationEndReason.Finished && expanding) {
             mapSettled = true
@@ -286,16 +294,17 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             resetKey = sceneRevision,
             navActive = navActive,
             navFullView = nav.fullView,
+            onFinishExitFullView = { navSource.finishExitFullViewHandover() },
             darkMap = resolvedTheme.mapDark,
             recenterKey = recenterKey,
             recenterZoomReset = true,
             modifier = Modifier.fillMaxSize(),
         )
 
-        val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
-        val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
-        val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.InteractiveSpring)
-        val exitScale = SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140))
+        val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapFadeInSpec)
+        val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapFadeOutSpec)
+        val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapTransitionSpring)
+        val exitScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapFadeOutSpec)
 
         AnimatedVisibility(
             visible = !mapExpanded,
@@ -322,6 +331,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                 live = mapExpanded,
                 settled = mapSettled,
                 showSearch = showSearch,
+                startingNav = pendingStart != 0,
                 onClose = { collapseMap() },
                 onOpenSettings = {
                     runCatching {
@@ -401,6 +411,7 @@ private fun MapTransitionLayer(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    onFinishExitFullView: () -> Unit = {},
     darkMap: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
@@ -469,6 +480,7 @@ private fun MapTransitionLayer(
             resetKey = resetKey,
             navActive = navActive,
             navFullView = navFullView,
+            onFinishExitFullView = onFinishExitFullView,
             darkMap = darkMap,
             recenterKey = recenterKey,
             recenterZoomReset = recenterZoomReset,
@@ -550,6 +562,7 @@ private fun MapLayerHost(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    onFinishExitFullView: () -> Unit = {},
     darkMap: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
@@ -581,6 +594,7 @@ private fun MapLayerHost(
         resetKey = resetKey,
         navActive = navActive,
         navFullView = navFullView,
+        onFinishExitFullView = onFinishExitFullView,
         darkMap = darkMap,
         recenterKey = recenterKey,
         recenterZoomReset = recenterZoomReset,
@@ -594,6 +608,7 @@ private fun MapChromeHost(
     live: Boolean,
     settled: Boolean,
     showSearch: Boolean,
+    startingNav: Boolean,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -639,16 +654,20 @@ private fun MapChromeHost(
     val status = if (settled) liveStatus else frozenStatus
     LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
 
+    val reducedMotion = rememberReducedMotion()
+    val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+    val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+    val sheetEnterSlide = SlmMotion.motionOrSnap<IntOffset>(reducedMotion, SlmMotion.interactiveSpring())
+    val sheetExitSlide = SlmMotion.motionOrSnap<IntOffset>(reducedMotion, tween(180))
+    val showMapChrome = !navActive && !startingNav
+
     Box(Modifier.fillMaxSize()) {
-        if (navActive) {
-            SpeedLimitMeterTheme(darkTheme = navDark) {
-                NavHud(
-                    nav = nav,
-                    onExit = { navSource.stop() },
-                    onToggleFullView = { navSource.setFullView(!nav.fullView) },
-                )
-            }
-        } else {
+        AnimatedVisibility(
+            visible = showMapChrome,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(enterFade),
+            exit = fadeOut(exitFade),
+        ) {
             MapChrome(
                 speedKmh = status.speedKmh,
                 over = status.over,
@@ -662,7 +681,68 @@ private fun MapChromeHost(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (showSearch) {
+
+        AnimatedVisibility(
+            visible = navActive,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(enterFade),
+            exit = fadeOut(exitFade),
+        ) {
+            SpeedLimitMeterTheme(darkTheme = navDark) {
+                NavHud(
+                    nav = nav,
+                    onExit = { navSource.stop() },
+                    onToggleFullView = {
+                        if (nav.fullView) {
+                            navSource.setFullView(false, deferNativeHandover = !reducedMotion)
+                        } else {
+                            navSource.setFullView(true)
+                        }
+                    },
+                )
+            }
+        }
+
+        // Bridges the mandatory 320 ms Baidu preview-map disposal window without flashing MapChrome.
+        AnimatedVisibility(
+            visible = startingNav && !navActive,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(enterFade) + scaleIn(
+                SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring),
+                initialScale = 0.94f,
+            ),
+            exit = fadeOut(exitFade),
+        ) {
+            SpeedLimitMeterTheme(darkTheme = navDark) {
+                Box(
+                    modifier = Modifier
+                        .slmFloatingCard(shape = SlmShapes.pill, strongBorder = true)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "正在进入导航…",
+                        color = LocalSlmColors.current.text,
+                        style = SlmTypography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+
+        // When starting navigation, unmount immediately (ExitTransition.None) so the preview
+        // TextureMapView begins onPause/onDestroy at t=0 ms and gets the full 320 ms window.
+        AnimatedVisibility(
+            visible = showSearch,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(enterFade) + slideInVertically(sheetEnterSlide) { it / 10 },
+            exit = if (startingNav) {
+                ExitTransition.None
+            } else {
+                fadeOut(exitFade) + slideOutVertically(sheetExitSlide) { it / 10 }
+            },
+        ) {
             NavSearchScreen(
                 source = navSource,
                 cruise = cruise,

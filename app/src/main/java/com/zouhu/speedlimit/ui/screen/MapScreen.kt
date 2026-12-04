@@ -17,6 +17,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -33,12 +34,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -71,6 +74,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,6 +100,7 @@ import com.baidu.mapapi.map.PolylineOptions
 import com.baidu.mapapi.map.TextureMapView
 import com.baidu.mapapi.map.UiSettings
 import com.baidu.mapapi.model.LatLng
+import com.baidu.platform.comapi.map.MapStatus as NativeMapStatus
 import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
@@ -110,7 +116,13 @@ import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.LocalSlmDarkTheme
 import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmShapes
+import com.zouhu.speedlimit.ui.theme.SlmSpace
+import com.zouhu.speedlimit.ui.theme.SlmTypeTokens
+import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
+import com.zouhu.speedlimit.ui.theme.slmFloatingCard
+import com.zouhu.speedlimit.ui.theme.slmPressable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -122,7 +134,9 @@ import java.net.URL
 import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.math.log2
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 // Keep the on-screen content scale identical in home and detail. In portrait the
@@ -130,11 +144,14 @@ import kotlin.math.roundToInt
 // zoom must be 18 + log2(0.38) = 16.604. Landscape home is translation-only
 // (scale 1), so its detail zoom is 18.
 private const val HOME_MAP_ZOOM = 18f
-// Synced to SlmMotion.InteractiveSpring(0.88f, 420f) settling window (~380 ms).
-private const val MAP_ZOOM_ANIM_MS = 380
+// Synced to SlmMotion.MapTransitionSpring(1.0f, 170f) velvety settling window (~580 ms).
+private const val MAP_ZOOM_ANIM_MS = 580
 private const val MAP_RECENTER_ANIM_MS = 450
 /** Short settle delay before capturing a fresh home-corner edge blur snapshot. */
 private const val HOME_SNAPSHOT_DELAY_MS = 60L
+/** Symmetric 2D <-> 3D inverse-trajectory glide duration for navigation overview. */
+private const val NAV_OVERVIEW_ANIM_MS = 480
+private val NavOverviewEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 /** Preview before the route arrives: roughly "city block" level, not Baidu's default. */
 private const val PREVIEW_IDLE_ZOOM = 13f
 /** Drag beyond this many pixels before we decide the engine is ignoring pans. */
@@ -170,6 +187,8 @@ fun MapLayer(
     navActive: Boolean = false,
     /** True while the navi HUD is showing the whole-route overview (VA-F08). */
     navFullView: Boolean = false,
+    /** Invoked once the 3D glide-in animation finishes when exiting overview. */
+    onFinishExitFullView: () -> Unit = {},
     /** Whether the Baidu base map should render in dark theme (theme 21) vs day (theme 1). */
     darkMap: Boolean = LocalSlmDarkTheme.current,
     recenterKey: Int = 0,
@@ -303,6 +322,7 @@ fun MapLayer(
                 resetKey = resetKey,
                 navActive = navActive,
                 navFullView = navFullView,
+                onFinishExitFullView = onFinishExitFullView,
                 darkMap = darkMap,
                 recenterKey = recenterKey,
                 recenterZoomReset = recenterZoomReset,
@@ -459,6 +479,7 @@ private fun LiveBaiduMap(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    onFinishExitFullView: () -> Unit = {},
     darkMap: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
@@ -468,14 +489,20 @@ private fun LiveBaiduMap(
     val colors = LocalSlmColors.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
+    val reducedMotionNow by rememberUpdatedState(reducedMotion)
     val currentOnSnapshot by rememberUpdatedState(onSnapshot)
     val currentOnSnapshotInvalidate by rememberUpdatedState(onSnapshotInvalidate)
     val currentOnRevealed by rememberUpdatedState(onRevealed)
+    val currentOnFinishExitFullView by rememberUpdatedState(onFinishExitFullView)
     val fullViewNow by rememberUpdatedState(navFullView)
     val navActiveNow by rememberUpdatedState(navActive)
     val detailNow by rememberUpdatedState(detail)
     val previewNow by rememberUpdatedState(preview)
     val darkMapNow by rememberUpdatedState(darkMap)
+    val routeNow by rememberUpdatedState(route)
+    val latNow by rememberUpdatedState(latitude)
+    val lngNow by rememberUpdatedState(longitude)
     val markerIcon = remember(colors.mint) {
         BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
     }
@@ -503,6 +530,27 @@ private fun LiveBaiduMap(
     val selfPan = remember { booleanArrayOf(false) }
     val navBrowseUnlocked = remember { booleanArrayOf(false) }
     val downTarget = remember { arrayOfNulls<LatLng>(1) }
+    val savedDrivingStatus = remember { arrayOfNulls<MapStatus>(1) }
+    val savedNativeDrivingStatus = remember { arrayOfNulls<NativeMapStatus>(1) }
+    val gpsAtOverviewEnter = remember { arrayOfNulls<LatLng>(1) }
+    val prevNavFullView = remember { booleanArrayOf(false) }
+    val overviewGliding = remember { booleanArrayOf(false) }
+    val lastInteractiveApplied = remember { arrayOfNulls<Boolean>(1) }
+    val lastRouteRendered = remember { arrayOfNulls<List<NavPoint>>(1) }
+    fun captureDrivingCamera(view: TextureMapView?) {
+        val mapView = view ?: return
+        if (!navActiveNow || fullViewFlag[0] || overviewGliding[0]) return
+        mapView.map.mapStatus?.let { cur ->
+            if (cur.overlook < -10f && cur.zoom >= 15f) {
+                savedDrivingStatus[0] = cur
+            }
+        }
+        mapView.map.mapTextureView?.controller?.mapStatus?.let { ns ->
+            if (ns.overlooking < -10.0 && ns.level >= 15f) {
+                savedNativeDrivingStatus[0] = NativeMapStatus(ns)
+            }
+        }
+    }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val active = remember { booleanArrayOf(true) }
     var firstFrame by remember { mutableStateOf(false) }
@@ -813,13 +861,17 @@ private fun LiveBaiduMap(
     // AND zeroes out the native bottom-center car yOffset, pulling the car to screen center.
     LaunchedEffect(navActive) {
         if (!navActive) return@LaunchedEffect
-        delay(1_500)
+        delay(600)
+        if (!fullViewNow) captureDrivingCamera(mapHolder[0])
+        delay(900)
+        if (!fullViewNow) captureDrivingCamera(mapHolder[0])
         val s1 = mapHolder[0]?.map?.mapStatus
         NavTrace.log(
             "CAM",
             "nav camera +1.5s fullView=$fullViewNow zoom=${s1?.zoom} overlook=${s1?.overlook} target=${s1?.target}",
         )
         delay(2_000)
+        if (!fullViewNow) captureDrivingCamera(mapHolder[0])
         val s2 = mapHolder[0]?.map?.mapStatus
         NavTrace.log(
             "CAM",
@@ -827,67 +879,226 @@ private fun LiveBaiduMap(
         )
     }
 
-    // Keep browse/recenter state synced ONLY on explicit navFullView transitions so
-    // background route or viewport updates during manual browse never drop car-lock.
+    // Symmetric navigation overview ("总览" <-> "跟随") camera orchestration (Plan A).
+    // Both entering and exiting overview share the exact same 480 ms Mercator exponential-
+    // coupling trajectory via native MapController.setMapStatus:
+    //  - Entering overview skips Baidu's RGStateFullview (no city-wide traffic grid wipe/reload),
+    //    lifting smoothly from the current live native MapStatus (even on mid-flight reversal)
+    //    to the 2D north-up route bounds while preserving main-route congestion colors.
+    //  - Exiting overview glides symmetrically back to the saved 3D driving pose + bottom-center
+    //    yOffset/yScreenOffset before handing off to Baidu's RGStateCar3D.
     LaunchedEffect(navActive, navFullView) {
-        if (!navActive) return@LaunchedEffect
+        if (!navActive) {
+            savedDrivingStatus[0] = null
+            savedNativeDrivingStatus[0] = null
+            gpsAtOverviewEnter[0] = null
+            prevNavFullView[0] = false
+            overviewGliding[0] = false
+            return@LaunchedEffect
+        }
         dragGen[0]++
         selfPan[0] = false
         if (navFullView) {
+            val wasFullView = prevNavFullView[0]
+            prevNavFullView[0] = true
             navBrowseUnlocked[0] = true
+            val view = mapHolder[0] ?: return@LaunchedEffect
+            // Snapshot the pristine 3D driving pose before lifting off (skip if we are reversing
+            // mid-flight or already have a driving snapshot while camera is no longer in 3D).
+            if (!wasFullView) {
+                if (gpsAtOverviewEnter[0] == null || savedNativeDrivingStatus[0] == null) {
+                    gpsAtOverviewEnter[0] = mapTarget(latNow, lngNow)
+                }
+                view.map.mapStatus?.let { cur ->
+                    if (cur.overlook < -10f && cur.zoom >= 15f && !overviewGliding[0]) {
+                        savedDrivingStatus[0] = cur
+                        gpsAtOverviewEnter[0] = mapTarget(latNow, lngNow)
+                    }
+                }
+                view.map.mapTextureView?.controller?.mapStatus?.let { ns ->
+                    if (ns.overlooking < -10.0 && ns.level >= 15f && !overviewGliding[0]) {
+                        savedNativeDrivingStatus[0] = NativeMapStatus(ns)
+                        gpsAtOverviewEnter[0] = mapTarget(latNow, lngNow)
+                    }
+                }
+            }
+            val target = computeOverviewCameraTarget(
+                view = view,
+                route = routeNow,
+                mapSize = mapSize,
+                density = context.resources.displayMetrics.density,
+            )
+            if (target == null) {
+                NavTrace.log("CAM", "enter overview skipped: insufficient route points (${routeNow.size})")
+                return@LaunchedEffect
+            }
+            val ctrl = view.map.mapTextureView?.controller
+            val startNative = ctrl?.mapStatus?.let { NativeMapStatus(it) }
+            if (ctrl != null && startNative != null) {
+                NavTrace.log(
+                    "CAM",
+                    "enter overview native glide z=${startNative.level}->${target.zoom} " +
+                        "yOff=${startNative.yOffset}->0",
+                )
+                glideNativeCamera(
+                    ctrl = ctrl,
+                    start = startNative,
+                    endX = target.centerPtX,
+                    endY = target.centerPtY,
+                    endZoom = target.zoom,
+                    endOverlook = 0.0,
+                    endRotate = 0f,
+                    endXOffset = 0f,
+                    endYOffset = 0f,
+                    endXScreenOffset = 0f,
+                    endYScreenOffset = 0f,
+                    entering3D = false,
+                    reducedMotion = reducedMotionNow,
+                    glidingFlag = overviewGliding,
+                    shouldContinue = { navActiveNow && fullViewNow },
+                )
+            } else {
+                // Public-API fallback when native MapController is unavailable.
+                val density = context.resources.displayMetrics.density
+                val marginX = minOf((36 * density).toInt(), mapSize.width / 4)
+                val marginY = minOf((150 * density).toInt(), mapSize.height / 4)
+                val fitW = (mapSize.width - marginX * 2).coerceAtLeast(1)
+                val fitH = (mapSize.height - marginY * 2).coerceAtLeast(1)
+                runCatching {
+                    val pts = routeNow.map { LatLng(it.lat, it.lng) }.filter {
+                        it.latitude.isFinite() && it.longitude.isFinite() &&
+                            it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+                    }
+                    if (pts.size >= 2) {
+                        val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
+                        view.map.setMapStatus(MapStatusUpdateFactory.newLatLngBounds(bounds, fitW, fitH))
+                    }
+                }
+            }
         } else {
-            if (navBrowseUnlocked[0]) {
+            val wasFullView = prevNavFullView[0]
+            prevNavFullView[0] = false
+            if (wasFullView) {
+                val view = mapHolder[0]
+                if (view != null) {
+                    val curGps = mapTarget(latNow, lngNow)
+                    val enterGps = gpsAtOverviewEnter[0]
+                    val ctrl = view.map.mapTextureView?.controller
+                    val startNative = ctrl?.mapStatus?.let { NativeMapStatus(it) }
+                    val savedNative = savedNativeDrivingStatus[0]
+                    if (ctrl != null && startNative != null && savedNative != null) {
+                        var endX = savedNative.centerPtX
+                        var endY = savedNative.centerPtY
+                        if (curGps != null && enterGps != null) {
+                            runCatching {
+                                val mcCur = com.baidu.mapapi.model.CoordUtil.ll2mc(curGps)
+                                val mcEnter = com.baidu.mapapi.model.CoordUtil.ll2mc(enterGps)
+                                endX += (mcCur.longitudeE6 - mcEnter.longitudeE6)
+                                endY += (mcCur.latitudeE6 - mcEnter.latitudeE6)
+                            }
+                        }
+                        NavTrace.log(
+                            "CAM",
+                            "exit overview native glide z=${startNative.level}->${savedNative.level} " +
+                                "yOff=${startNative.yOffset}->${savedNative.yOffset}",
+                        )
+                        glideNativeCamera(
+                            ctrl = ctrl,
+                            start = startNative,
+                            endX = endX,
+                            endY = endY,
+                            endZoom = savedNative.level,
+                            endOverlook = savedNative.overlooking,
+                            endRotate = savedNative.rotation,
+                            endXOffset = savedNative.xOffset,
+                            endYOffset = savedNative.yOffset,
+                            endXScreenOffset = savedNative.xScreenOffset,
+                            endYScreenOffset = savedNative.yScreenOffset,
+                            entering3D = true,
+                            reducedMotion = reducedMotionNow,
+                            glidingFlag = overviewGliding,
+                            shouldContinue = { navActiveNow && !fullViewNow },
+                        )
+                        if (!navActiveNow || fullViewNow) return@LaunchedEffect
+                    } else if (!reducedMotionNow) {
+                        // Public-API fallback when native MapController snapshot is unavailable.
+                        val start = view.map.mapStatus
+                        val startTarget = start?.target
+                        val saved = savedDrivingStatus[0]
+                        val endTarget = if (saved?.target != null) {
+                            if (curGps != null && enterGps != null) {
+                                LatLng(
+                                    (saved.target.latitude + (curGps.latitude - enterGps.latitude))
+                                        .coerceIn(-85.0, 85.0),
+                                    (saved.target.longitude + (curGps.longitude - enterGps.longitude))
+                                        .coerceIn(-180.0, 180.0),
+                                )
+                            } else {
+                                saved.target
+                            }
+                        } else {
+                            curGps ?: startTarget
+                        }
+                        if (start != null && startTarget != null && endTarget != null) {
+                            val z0 = start.zoom
+                            val z1 = saved?.zoom ?: 19.5f
+                            val overlook0 = start.overlook
+                            val overlook1 = saved?.overlook ?: -45f
+                            val r0 = start.rotate
+                            val r1 = saved?.rotate ?: 0f
+                            val deltaRot = (((r1 - r0 + 540f) % 360f) + 360f) % 360f - 180f
+                            val useExpCoupling = abs(z1 - z0) >= 0.05f
+                            val scale0 = 2.0.pow(-z0.toDouble())
+                            val scale1 = 2.0.pow(-z1.toDouble())
+                            val scaleDenom = scale0 - scale1
+                            val anim = Animatable(0f)
+                            overviewGliding[0] = true
+                            try {
+                                anim.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = NAV_OVERVIEW_ANIM_MS,
+                                        easing = NavOverviewEasing,
+                                    ),
+                                ) {
+                                    if (!navActiveNow || fullViewNow) return@animateTo
+                                    val t = value.coerceIn(0f, 1f)
+                                    val z = z0 + (z1 - z0) * t
+                                    val centerWeight = if (useExpCoupling && abs(scaleDenom) > 1e-12) {
+                                        ((2.0.pow(-z.toDouble()) - scale1) / scaleDenom).coerceIn(0.0, 1.0)
+                                    } else {
+                                        (1.0 - t.toDouble()).coerceIn(0.0, 1.0)
+                                    }
+                                    val lat = endTarget.latitude + centerWeight * (startTarget.latitude - endTarget.latitude)
+                                    val lng = endTarget.longitude + centerWeight * (startTarget.longitude - endTarget.longitude)
+                                    val pitchT = ((t - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                                    val pitchEase = pitchT * pitchT * (3f - 2f * pitchT)
+                                    val builder = MapStatus.Builder()
+                                        .target(LatLng(lat, lng))
+                                        .zoom(z)
+                                        .overlook(overlook0 + (overlook1 - overlook0) * pitchEase)
+                                        .rotate(r0 + deltaRot * t)
+                                    runCatching {
+                                        view.map.setMapStatus(MapStatusUpdateFactory.newMapStatus(builder.build()))
+                                    }
+                                }
+                            } finally {
+                                overviewGliding[0] = false
+                            }
+                            if (!navActiveNow || fullViewNow) return@LaunchedEffect
+                        }
+                    }
+                }
+                navBrowseUnlocked[0] = false
+                currentOnFinishExitFullView()
+            } else if (navBrowseUnlocked[0]) {
                 navBrowseUnlocked[0] = false
                 MapSceneController.setNavBrowseStatus(false)
             }
         }
     }
 
-    // Navigation overview ("总览") camera fit.
-    // Because ADD_MAP=false hosts our own TextureMapView over the hidden guide view,
-    // manager.fullView(true) alone does not reliably fit the visible TextureMapView.
-    LaunchedEffect(navActive, navFullView, route, mapSize) {
-        if (!navActive || !navFullView) return@LaunchedEffect
-        if (mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
-        val pts = route.map { LatLng(it.lat, it.lng) }.filter {
-            it.latitude.isFinite() && it.longitude.isFinite() &&
-                it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
-        }
-        if (pts.size < 2) return@LaunchedEffect
-        delay(80)
-        if (!navActiveNow || !fullViewNow) return@LaunchedEffect
-        val view = mapHolder[0] ?: return@LaunchedEffect
-        runCatching {
-            val density = context.resources.displayMetrics.density
-            val marginX = minOf((36 * density).toInt(), mapSize.width / 4)
-            val marginY = minOf((150 * density).toInt(), mapSize.height / 4)
-            val fitW = (mapSize.width - marginX * 2).coerceAtLeast(1)
-            val fitH = (mapSize.height - marginY * 2).coerceAtLeast(1)
-            // Flatten 3D overlook before fitting so the whole-route overview is 2D north-up.
-            view.map.mapStatus?.let { cur ->
-                view.map.setMapStatus(
-                    MapStatusUpdateFactory.newMapStatus(
-                        MapStatus.Builder(cur).overlook(0f).rotate(0f).build(),
-                    ),
-                )
-            }
-            val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
-            view.map.setMapStatus(MapStatusUpdateFactory.newLatLngBounds(bounds, fitW, fitH))
-            NavTrace.log(
-                "CAM",
-                "nav overview fit points=${pts.size} view=${mapSize.width}x${mapSize.height} " +
-                    "fit=${fitW}x${fitH} zoom=${view.map.mapStatus?.zoom}",
-            )
-        }.onFailure {
-            NavTrace.log("CAM", "nav overview fit failed ${it.javaClass.simpleName}: ${it.message}")
-        }
-    }
-
-    // User-initiated re-center. Two flavours:
-    //  - the 归中 button resets the zoom to the default driving level, because coming back
-    //    to the car while zoomed far out leaves the dot tiny and unreadable;
-    //  - collapsing the map keeps the current zoom (pan-only so it does not cancel the
-    //    620 ms zoom-continuity animation).
+    // User-initiated re-center: resets to the default driving zoom & car center.
     LaunchedEffect(recenterKey) {
         if (recenterKey == 0) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
@@ -1230,9 +1441,12 @@ private fun LiveBaiduMap(
                             invalidateSnapshot(mapView)
                         }
 
-                        override fun onMapStatusChange(status: MapStatus) = Unit
+                        override fun onMapStatusChange(status: MapStatus) {
+                            captureDrivingCamera(mapView)
+                        }
                         override fun onMapStatusChangeFinish(status: MapStatus) {
                             cameraMoving.set(false)
+                            captureDrivingCamera(mapView)
                             if (!detailNow && !navActiveNow && !previewNow) {
                                 scheduleSnapshot(mapView, HOME_SNAPSHOT_DELAY_MS)
                             }
@@ -1249,37 +1463,43 @@ private fun LiveBaiduMap(
             gesturesOn[0] = interactive
             navNow[0] = navActive
             fullViewFlag[0] = navFullView
-            setInteractive(view.map.uiSettings, interactive)
+            if (lastInteractiveApplied[0] != interactive) {
+                lastInteractiveApplied[0] = interactive
+                setInteractive(view.map.uiSettings, interactive)
+            }
             hasPositionNow.set(hasPosition)
 
-            // Route plan points are already bd09; do NOT re-convert via mapTarget.
-            // Reconcile the route before the position early-return: a planned route is
-            // independent of the current fix, and an old line must not survive after
-            // the route becomes empty just because hasPosition is false.
-            val rawRoutePts = route.map { LatLng(it.lat, it.lng) }
-            val routePts = rawRoutePts.filter {
-                it.latitude.isFinite() && it.longitude.isFinite() &&
-                    it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
-            }
-            // Route fit lives in its own effect (keyed on the measured view size) —
-            // running it here read the pre-layout viewport and cropped the first route.
             // During active guidance the native engine draws the live traffic-colored route;
-            // hiding our app-owned polyline avoids showing a stale pre-yaw mint line on reroute.
+            // skip mapping/filtering hundreds-to-thousands of route points on every HUD toggle.
             val poly = routeHolder[0]
-            if (!navActive && routePts.size >= 2) {
-                if (poly == null) {
-                    routeHolder[0] = view.map.addOverlay(
-                        PolylineOptions()
-                            .points(routePts)
-                            .width(routeWidth)
-                            .color(colors.mint.toArgb()),
-                    ) as? Polyline
-                } else {
-                    poly.points = routePts
+            if (navActive) {
+                if (poly != null) {
+                    poly.remove()
+                    routeHolder[0] = null
                 }
-            } else if (poly != null) {
-                poly.remove()
-                routeHolder[0] = null
+                lastRouteRendered[0] = null
+            } else if (lastRouteRendered[0] !== route || (poly == null && route.size >= 2)) {
+                lastRouteRendered[0] = route
+                // Route plan points are already bd09; do NOT re-convert via mapTarget.
+                val routePts = route.map { LatLng(it.lat, it.lng) }.filter {
+                    it.latitude.isFinite() && it.longitude.isFinite() &&
+                        it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+                }
+                if (routePts.size >= 2) {
+                    if (poly == null) {
+                        routeHolder[0] = view.map.addOverlay(
+                            PolylineOptions()
+                                .points(routePts)
+                                .width(routeWidth)
+                                .color(colors.mint.toArgb()),
+                        ) as? Polyline
+                    } else {
+                        poly.points = routePts
+                    }
+                } else if (poly != null) {
+                    poly.remove()
+                    routeHolder[0] = null
+                }
             }
 
             val target = mapTarget(latitude, longitude)
@@ -1305,6 +1525,146 @@ private fun LiveBaiduMap(
             }
         },
     )
+}
+
+private data class OverviewCameraTarget(
+    val centerPtX: Double,
+    val centerPtY: Double,
+    val zoom: Float,
+)
+
+private fun computeOverviewCameraTarget(
+    view: TextureMapView,
+    route: List<NavPoint>,
+    mapSize: IntSize,
+    density: Float,
+): OverviewCameraTarget? {
+    if (mapSize.width <= 0 || mapSize.height <= 0 || route.size < 2) return null
+    val pts = route.map { LatLng(it.lat, it.lng) }.filter {
+        it.latitude.isFinite() && it.longitude.isFinite() &&
+            it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+    }
+    if (pts.size < 2) return null
+    return runCatching {
+        val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
+        val sw = com.baidu.mapapi.model.CoordUtil.ll2mc(bounds.southwest) ?: return null
+        val ne = com.baidu.mapapi.model.CoordUtil.ll2mc(bounds.northeast) ?: return null
+        if (abs(ne.longitudeE6 - sw.longitudeE6) < 1.0 && abs(ne.latitudeE6 - sw.latitudeE6) < 1.0) {
+            return null
+        }
+        val marginX = minOf((36 * density).toInt(), mapSize.width / 4)
+        val marginY = minOf((150 * density).toInt(), mapSize.height / 4)
+        val fitW = (mapSize.width - marginX * 2).coerceAtLeast(1)
+        val fitH = (mapSize.height - marginY * 2).coerceAtLeast(1)
+        val rawZoom = view.map.getZoomToBound(
+            sw.longitudeE6.toInt(),
+            ne.latitudeE6.toInt(),
+            ne.longitudeE6.toInt(),
+            sw.latitudeE6.toInt(),
+            fitW,
+            fitH,
+        )
+        if (!rawZoom.isFinite() || rawZoom < 3f || rawZoom > 21f) return null
+        OverviewCameraTarget(
+            centerPtX = (sw.longitudeE6 + ne.longitudeE6) / 2.0,
+            centerPtY = (sw.latitudeE6 + ne.latitudeE6) / 2.0,
+            zoom = rawZoom.coerceIn(3f, 20.5f),
+        )
+    }.getOrNull()
+}
+
+private suspend fun glideNativeCamera(
+    ctrl: com.baidu.platform.comapi.map.MapController,
+    start: NativeMapStatus,
+    endX: Double,
+    endY: Double,
+    endZoom: Float,
+    endOverlook: Double,
+    endRotate: Float,
+    endXOffset: Float,
+    endYOffset: Float,
+    endXScreenOffset: Float,
+    endYScreenOffset: Float,
+    entering3D: Boolean,
+    reducedMotion: Boolean,
+    glidingFlag: BooleanArray,
+    shouldContinue: () -> Boolean,
+) {
+    if (reducedMotion) {
+        val finalFrame = NativeMapStatus(start).apply {
+            centerPtX = endX
+            centerPtY = endY
+            level = endZoom
+            overlooking = endOverlook
+            rotation = endRotate
+            xOffset = endXOffset
+            yOffset = endYOffset
+            xScreenOffset = endXScreenOffset
+            yScreenOffset = endYScreenOffset
+            hasAnimation = 0
+            animationTime = 0
+        }
+        runCatching { ctrl.setMapStatus(finalFrame, false) }
+        return
+    }
+    val startX = start.centerPtX
+    val startY = start.centerPtY
+    val z0 = start.level
+    val z1 = endZoom
+    val overlook0 = start.overlooking
+    val r0 = start.rotation
+    val deltaRot = (((endRotate - r0 + 540f) % 360f) + 360f) % 360f - 180f
+    val xOff0 = start.xOffset
+    val yOff0 = start.yOffset
+    val xScr0 = start.xScreenOffset
+    val yScr0 = start.yScreenOffset
+    val useExpCoupling = abs(z1 - z0) >= 0.05f
+    val scale0 = 2.0.pow(-z0.toDouble())
+    val scale1 = 2.0.pow(-z1.toDouble())
+    val scaleDenom = scale0 - scale1
+    val anim = Animatable(0f)
+    glidingFlag[0] = true
+    try {
+        anim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = NAV_OVERVIEW_ANIM_MS,
+                easing = NavOverviewEasing,
+            ),
+        ) {
+            if (!shouldContinue()) return@animateTo
+            val t = value.coerceIn(0f, 1f)
+            val z = z0 + (z1 - z0) * t
+            val centerWeight = if (useExpCoupling && abs(scaleDenom) > 1e-12) {
+                ((2.0.pow(-z.toDouble()) - scale1) / scaleDenom).coerceIn(0.0, 1.0)
+            } else {
+                (1.0 - t.toDouble()).coerceIn(0.0, 1.0)
+            }
+            // Mirror symmetry: flatten early when lifting out of 3D, pitch late when diving into 3D.
+            val pitchT = if (entering3D) {
+                ((t - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            } else {
+                (t / 0.85f).coerceIn(0f, 1f)
+            }
+            val pitchEase = pitchT * pitchT * (3f - 2f * pitchT)
+            val frame = NativeMapStatus(start).apply {
+                centerPtX = endX + centerWeight * (startX - endX)
+                centerPtY = endY + centerWeight * (startY - endY)
+                level = z
+                overlooking = overlook0 + (endOverlook - overlook0) * pitchEase
+                rotation = r0 + deltaRot * t
+                xOffset = xOff0 + (endXOffset - xOff0) * pitchEase
+                yOffset = yOff0 + (endYOffset - yOff0) * pitchEase
+                xScreenOffset = xScr0 + (endXScreenOffset - xScr0) * pitchEase
+                yScreenOffset = yScr0 + (endYScreenOffset - yScr0) * pitchEase
+                hasAnimation = 0
+                animationTime = 0
+            }
+            runCatching { ctrl.setMapStatus(frame, false) }
+        }
+    } finally {
+        glidingFlag[0] = false
+    }
 }
 
 private fun setInteractive(settings: UiSettings, interactive: Boolean) {
@@ -1357,40 +1717,54 @@ fun MapChrome(
     val reducedMotion = rememberReducedMotion()
     val hasValidLimit = limit != null && limit > 0
     Box(modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CollapseButton(onClose)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "搜索目的地",
-                color = colors.text,
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                    .clickable(onClick = onOpenSearch)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-            )
-            SettingsButton(onClick = onOpenSettings, size = 42.dp)
-        }
-
-        TrafficLightCapsule(
-            info = trafficLight,
-            compact = true,
-            fromTop = true,
+        // Top toolbar and traffic light share one vertical Column so they can never collide
+        // horizontally on narrow 360dp screens or multi-direction junctions.
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 14.dp),
-        )
+                .fillMaxWidth()
+                .padding(start = SlmSpace.screenH, end = SlmSpace.screenH, top = SlmSpace.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SlmSpace.sm),
+            ) {
+                CollapseButton(onClose)
+                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier
+                        .height(SlmSpace.touchMin)
+                        .slmFloatingCard(shape = SlmShapes.pill, strongBorder = true)
+                        .slmPressable(
+                            onClickLabel = "搜索目的地",
+                            onClick = onOpenSearch,
+                        )
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    SearchGlyph(color = colors.muted)
+                    Text(
+                        text = "搜索目的地",
+                        color = colors.text,
+                        style = SlmTypography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                SettingsButton(onClick = onOpenSettings, size = SlmSpace.touchMin)
+            }
+
+            TrafficLightCapsule(
+                info = trafficLight,
+                compact = true,
+                fromTop = true,
+            )
+        }
 
         // Bottom-left readout. It doubles as "close the map", so it must never render an
         // empty shell: with no live speed and no known limit the whole card is omitted
@@ -1400,30 +1774,32 @@ fun MapChrome(
                 Modifier
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
-                    .padding(start = 18.dp, bottom = 18.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                    .padding(start = SlmSpace.screenH, bottom = 18.dp)
+                    .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
                     .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring()))
-                    .clickable(onClick = onClose)
-                    .padding(horizontal = 20.dp, vertical = 13.dp),
+                    .slmPressable(
+                        onClickLabel = "返回巡航仪表盘",
+                        onClick = onClose,
+                    )
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showSpeed) {
                     Column {
                         Text(
-                            speedKmh.toString(),
+                            text = speedKmh.toString(),
                             color = if (over) colors.red else colors.text,
-                            fontSize = 36.sp,
-                            lineHeight = 36.sp,
-                            fontWeight = FontWeight.Light,
+                            style = SlmTypeTokens.heroNumber(36.sp, FontWeight.Light),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                         Text(
-                            "KM/H",
-                            color = colors.dim,
-                            fontSize = 9.5.sp,
-                            letterSpacing = 2.sp,
-                            modifier = Modifier.padding(top = 3.dp),
+                            text = "KM/H",
+                            color = colors.muted,
+                            style = SlmTypography.labelSmall.copy(letterSpacing = 1.5.sp),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(top = 3.dp, start = 0.75.dp),
                         )
                     }
                     if (hasValidLimit) {
@@ -1441,7 +1817,7 @@ fun MapChrome(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 18.dp, bottom = 18.dp),
+                    .padding(end = SlmSpace.screenH, bottom = 18.dp),
             )
         } else {
             // One-tap "back to my position". Lives opposite the speed card so it never
@@ -1451,97 +1827,142 @@ fun MapChrome(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 18.dp, bottom = 18.dp),
+                    .padding(end = SlmSpace.screenH, bottom = 18.dp),
             )
         }
     }
 }
 
 @Composable
+private fun SearchGlyph(color: Color) {
+    Spacer(
+        modifier = Modifier
+            .size(15.dp)
+            .drawWithCache {
+                val r = size.minDimension * 0.34f
+                val cx = size.width * 0.44f
+                val cy = size.height * 0.44f
+                val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                val handleStart = Offset(cx + r * 0.72f, cy + r * 0.72f)
+                val handleEnd = Offset(size.width * 0.88f, size.height * 0.88f)
+                onDrawBehind {
+                    drawCircle(color = color, radius = r, center = Offset(cx, cy), style = stroke)
+                    drawLine(
+                        color = color,
+                        start = handleStart,
+                        end = handleEnd,
+                        strokeWidth = stroke.width,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            },
+    )
+}
+
+@Composable
 private fun LocateButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalSlmColors.current
+    val tint = colors.accent
     Box(
         modifier = modifier
-            .size(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .size(48.dp)
+            .slmFloatingCard(shape = CircleShape, strongBorder = true)
+            .semantics { contentDescription = "回到当前位置" }
+            .slmPressable(
+                onClickLabel = "回到当前位置",
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(26.dp)) {
-            val r = size.minDimension / 2f
-            val c = center
-            val stroke = 2.2.dp.toPx()
-            drawCircle(color = colors.mint, radius = r * 0.42f, center = c, style = Stroke(stroke))
-            drawCircle(color = colors.mint, radius = r * 0.10f, center = c)
-            // Four ticks, like a crosshair.
-            listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f).forEach { (dx, dy) ->
-                drawLine(
-                    color = colors.mint,
-                    start = Offset(c.x + dx * r * 0.62f, c.y + dy * r * 0.62f),
-                    end = Offset(c.x + dx * r * 0.98f, c.y + dy * r * 0.98f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
+        Spacer(
+            modifier = Modifier
+                .size(22.dp)
+                .drawWithCache {
+                    val r = size.minDimension / 2f
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val strokeW = 2.dp.toPx()
+                    val stroke = Stroke(strokeW)
+                    val ticks = listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f).map { (dx, dy) ->
+                        Offset(c.x + dx * r * 0.62f, c.y + dy * r * 0.62f) to
+                            Offset(c.x + dx * r * 0.98f, c.y + dy * r * 0.98f)
+                    }
+                    onDrawBehind {
+                        drawCircle(color = tint, radius = r * 0.42f, center = c, style = stroke)
+                        drawCircle(color = tint, radius = r * 0.11f, center = c)
+                        ticks.forEach { (start, end) ->
+                            drawLine(
+                                color = tint,
+                                start = start,
+                                end = end,
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                },
+        )
     }
 }
 
 @Composable
 private fun CollapseButton(onClose: () -> Unit) {
     val colors = LocalSlmColors.current
+    val iconColor = colors.text
     Box(
         modifier = Modifier
-            .size(42.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(13.dp))
-            .clickable(onClick = onClose),
+            .size(SlmSpace.touchMin)
+            .slmFloatingCard(shape = CircleShape, strongBorder = true)
+            .semantics { contentDescription = "收起地图" }
+            .slmPressable(
+                onClickLabel = "收起地图",
+                onClick = onClose,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(20.dp)) {
-            val path = Path().apply {
-                moveTo(size.width * 0.62f, size.height * 0.2f)
-                lineTo(size.width * 0.35f, size.height * 0.5f)
-                lineTo(size.width * 0.62f, size.height * 0.8f)
-            }
-            drawPath(
-                path,
-                colors.text,
-                style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
+        Spacer(
+            modifier = Modifier
+                .size(20.dp)
+                .drawWithCache {
+                    val path = Path().apply {
+                        moveTo(size.width * 0.62f, size.height * 0.20f)
+                        lineTo(size.width * 0.34f, size.height * 0.50f)
+                        lineTo(size.width * 0.62f, size.height * 0.80f)
+                    }
+                    val stroke = Stroke(
+                        width = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    )
+                    onDrawBehind {
+                        drawPath(path, iconColor, style = stroke)
+                    }
+                },
+        )
     }
 }
 
 @Composable
 private fun MapLegend(modifier: Modifier = Modifier) {
     val colors = LocalSlmColors.current
-    Column(
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(13.dp))
-            .background(colors.surface.copy(alpha = 0.92f))
-            .border(1.dp, colors.text.copy(alpha = 0.08f), RoundedCornerShape(13.dp))
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .slmFloatingCard(shape = SlmShapes.md, strongBorder = false)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LegendRow(colors.mint, "当前路线", ring = false)
-    }
-}
-
-@Composable
-private fun LegendRow(color: Color, label: String, ring: Boolean) {
-    val colors = LocalSlmColors.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier
-                .size(10.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(color)
-                .then(if (ring) Modifier.border(2.dp, colors.sign, RoundedCornerShape(3.dp)) else Modifier),
+                .size(width = 14.dp, height = 4.dp)
+                .clip(CircleShape)
+                .background(colors.accent),
         )
-        Text(label, color = colors.muted, fontSize = 11.sp)
+        Text(
+            text = "当前路线",
+            color = colors.muted,
+            style = SlmTypography.labelSmall,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }

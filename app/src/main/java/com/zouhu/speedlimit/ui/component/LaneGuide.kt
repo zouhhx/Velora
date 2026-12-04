@@ -7,39 +7,293 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.domain.model.Lane
 import com.zouhu.speedlimit.domain.model.LaneDirection
+import com.zouhu.speedlimit.domain.model.NavLane
+import com.zouhu.speedlimit.domain.model.NavManeuver
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.LocalSlmDarkTheme
 import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmSpace
+import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
+import com.zouhu.speedlimit.ui.theme.slmFloatingCard
 
+private val LaneCellShape = RoundedCornerShape(12.dp)
+
+internal enum class SharedLaneGlyph {
+    STRAIGHT, LEFT, RIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, UTURN,
+    FORK_LEFT, FORK_RIGHT, FORK_BOTH, DOUBLE_BRANCH, UTURN_COMBO,
+}
+
+internal fun resolveSharedLaneGlyph(dirs: Collection<LaneDirection>): SharedLaneGlyph {
+    val set = dirs.filter { it != LaneDirection.EMPTY && !it.isSpecial }.toSet()
+    if (set.isEmpty()) return SharedLaneGlyph.STRAIGHT
+    if (set.size == 1) return set.first().toSingleGlyph()
+    val straight = LaneDirection.STRAIGHT in set
+    val left = set.any { it == LaneDirection.LEFT || it == LaneDirection.SLIGHT_LEFT }
+    val right = set.any { it == LaneDirection.RIGHT || it == LaneDirection.SLIGHT_RIGHT }
+    return when {
+        LaneDirection.UTURN in set -> SharedLaneGlyph.UTURN_COMBO
+        straight && left && right -> SharedLaneGlyph.FORK_BOTH
+        straight && right -> SharedLaneGlyph.FORK_RIGHT
+        straight && left -> SharedLaneGlyph.FORK_LEFT
+        left && right -> SharedLaneGlyph.DOUBLE_BRANCH
+        else -> set.first().toSingleGlyph()
+    }
+}
+
+private fun LaneDirection.toSingleGlyph(): SharedLaneGlyph = when (this) {
+    LaneDirection.LEFT -> SharedLaneGlyph.LEFT
+    LaneDirection.RIGHT -> SharedLaneGlyph.RIGHT
+    LaneDirection.SLIGHT_LEFT -> SharedLaneGlyph.SLIGHT_LEFT
+    LaneDirection.SLIGHT_RIGHT -> SharedLaneGlyph.SLIGHT_RIGHT
+    LaneDirection.UTURN -> SharedLaneGlyph.UTURN
+    else -> SharedLaneGlyph.STRAIGHT
+}
+
+private fun LaneDirection.toManeuver(): NavManeuver = when (this) {
+    LaneDirection.LEFT -> NavManeuver.LEFT
+    LaneDirection.RIGHT -> NavManeuver.RIGHT
+    LaneDirection.SLIGHT_LEFT -> NavManeuver.SLIGHT_LEFT
+    LaneDirection.SLIGHT_RIGHT -> NavManeuver.SLIGHT_RIGHT
+    LaneDirection.UTURN -> NavManeuver.UTURN
+    else -> NavManeuver.STRAIGHT
+}
+
+/**
+ * Shared maneuver arrow geometry (normalized to 0..1), preserved verbatim from NavHud's
+ * refined 90-degree rounded-elbow and stem proportions.
+ */
+internal fun drawManeuverPath(p: Path, m: NavManeuver, w: Float, h: Float) {
+    fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
+    fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
+    fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
+    when (m) {
+        NavManeuver.ARRIVE -> {
+            move(0.36f, 0.88f); line(0.36f, 0.18f)
+            move(0.36f, 0.20f); line(0.74f, 0.33f); line(0.36f, 0.46f)
+        }
+        NavManeuver.LEFT -> {
+            // Smooth 90-degree road elbow with generous stem height and open arrowhead clearance.
+            move(0.68f, 0.88f); line(0.68f, 0.54f)
+            quad(0.68f, 0.38f, 0.52f, 0.38f); line(0.22f, 0.38f)
+            move(0.38f, 0.21f); line(0.20f, 0.38f); line(0.38f, 0.55f)
+        }
+        NavManeuver.RIGHT -> {
+            move(0.32f, 0.88f); line(0.32f, 0.54f)
+            quad(0.32f, 0.38f, 0.48f, 0.38f); line(0.78f, 0.38f)
+            move(0.62f, 0.21f); line(0.80f, 0.38f); line(0.62f, 0.55f)
+        }
+        NavManeuver.SLIGHT_LEFT -> {
+            // Vertical approach curving smoothly 45 degrees up-left.
+            move(0.64f, 0.88f); line(0.64f, 0.62f)
+            quad(0.64f, 0.50f, 0.54f, 0.40f); line(0.30f, 0.22f)
+            move(0.31f, 0.42f); line(0.28f, 0.20f); line(0.50f, 0.21f)
+        }
+        NavManeuver.SLIGHT_RIGHT -> {
+            move(0.36f, 0.88f); line(0.36f, 0.62f)
+            quad(0.36f, 0.50f, 0.46f, 0.40f); line(0.70f, 0.22f)
+            move(0.50f, 0.21f); line(0.72f, 0.20f); line(0.69f, 0.42f)
+        }
+        NavManeuver.UTURN -> {
+            move(0.68f, 0.88f); line(0.68f, 0.44f)
+            p.cubicTo(0.68f * w, 0.16f * h, 0.32f * w, 0.16f * h, 0.32f * w, 0.44f * h)
+            line(0.32f, 0.66f)
+            move(0.17f, 0.52f); line(0.32f, 0.69f); line(0.47f, 0.52f)
+        }
+        NavManeuver.ROUNDABOUT -> {
+            p.addArc(
+                Rect(0.22f * w, 0.22f * h, 0.78f * w, 0.78f * h),
+                125f, 280f,
+            )
+            move(0.36f, 0.12f); line(0.60f, 0.22f); line(0.40f, 0.35f)
+        }
+        else -> {
+            move(0.50f, 0.88f); line(0.50f, 0.20f)
+            move(0.29f, 0.40f); line(0.50f, 0.18f); line(0.71f, 0.40f)
+        }
+    }
+}
+
+/**
+ * "Straight *or* left/right" lane glyph: a clean through shaft paired with a smooth 90-degree
+ * horizontal turn elbow branching off mid-shaft, matching standard road-lane markings.
+ */
+internal fun drawForkPath(p: Path, w: Float, h: Float, toRight: Boolean) {
+    val s = if (toRight) 1f else -1f
+    val trunk = if (toRight) 0.35f else 0.65f
+    fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
+    fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
+    fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
+    // Through movement.
+    move(trunk, 0.88f); line(trunk, 0.18f)
+    move(trunk - 0.15f, 0.34f); line(trunk, 0.17f); line(trunk + 0.15f, 0.34f)
+    // Smooth 90-degree horizontal turn arm leaving the shaft.
+    val armY = 0.49f
+    val tipX = if (toRight) 0.84f else 0.16f
+    move(trunk, 0.66f)
+    quad(trunk, armY, trunk + s * 0.18f, armY)
+    line(tipX, armY)
+    val wingX = tipX - s * 0.15f
+    move(wingX, armY - 0.13f); line(tipX, armY); line(wingX, armY + 0.13f)
+}
+
+/** Straight + left + right: one through shaft with symmetric 90-degree left/right elbows. */
+internal fun drawForkBothPath(p: Path, w: Float, h: Float) {
+    fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
+    fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
+    fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
+    move(0.50f, 0.88f); line(0.50f, 0.18f)
+    move(0.36f, 0.33f); line(0.50f, 0.17f); line(0.64f, 0.33f)
+
+    val armY = 0.50f
+    // Left 90-degree branch.
+    move(0.50f, 0.66f); quad(0.50f, armY, 0.34f, armY); line(0.14f, armY)
+    move(0.27f, armY - 0.12f); line(0.13f, armY); line(0.27f, armY + 0.12f)
+    // Right 90-degree branch.
+    move(0.50f, 0.66f); quad(0.50f, armY, 0.66f, armY); line(0.86f, armY)
+    move(0.73f, armY - 0.12f); line(0.87f, armY); line(0.73f, armY + 0.12f)
+}
+
+/**
+ * Left *or* right with no through movement (T-junction): one vertical stem splitting cleanly
+ * via smooth 90-degree elbows into horizontal left and right arrows.
+ */
+internal fun drawDoubleBranchPath(p: Path, w: Float, h: Float) {
+    fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
+    fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
+    fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
+    val armY = 0.42f
+    // Shared approach stem.
+    move(0.50f, 0.88f); line(0.50f, 0.56f)
+    // Smooth 90-degree left arm.
+    move(0.50f, 0.58f); quad(0.50f, armY, 0.34f, armY); line(0.16f, armY)
+    move(0.30f, armY - 0.14f); line(0.14f, armY); line(0.30f, armY + 0.14f)
+    // Smooth 90-degree right arm.
+    move(0.50f, 0.58f); quad(0.50f, armY, 0.66f, armY); line(0.84f, armY)
+    move(0.70f, armY - 0.14f); line(0.86f, armY); line(0.70f, armY + 0.14f)
+}
+
+@Composable
+fun ManeuverVectorIcon(
+    maneuver: NavManeuver,
+    color: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 56.dp,
+) {
+    Spacer(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val path = Path().also { drawManeuverPath(it, maneuver, w, h) }
+                val stroke = Stroke(width = w * 0.125f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                onDrawBehind {
+                    drawPath(path, color, style = stroke)
+                }
+            },
+    )
+}
+
+@Composable
+private fun LaneVectorIcon(
+    dirs: Collection<LaneDirection>,
+    color: Color,
+    size: Dp,
+) {
+    val glyph = resolveSharedLaneGlyph(dirs)
+    val secondForUturn = if (glyph == SharedLaneGlyph.UTURN_COMBO) {
+        dirs.firstOrNull { it != LaneDirection.UTURN && it != LaneDirection.EMPTY && !it.isSpecial }
+    } else {
+        null
+    }
+    Spacer(
+        modifier = Modifier
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                if (glyph == SharedLaneGlyph.UTURN_COMBO) {
+                    val aw = w * 0.54f
+                    val p1 = Path().also { drawManeuverPath(it, NavManeuver.UTURN, aw, h) }
+                    val p2 = secondForUturn?.let { second ->
+                        Path().also { drawManeuverPath(it, second.toManeuver(), aw, h) }
+                    }
+                    val stroke = Stroke(width = aw * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    onDrawBehind {
+                        drawPath(p1, color, style = stroke)
+                        if (p2 != null) {
+                            translate(left = w - aw) {
+                                drawPath(p2, color, style = stroke)
+                            }
+                        }
+                    }
+                } else {
+                    val path = Path().also { p ->
+                        when (glyph) {
+                            SharedLaneGlyph.STRAIGHT -> drawManeuverPath(p, NavManeuver.STRAIGHT, w, h)
+                            SharedLaneGlyph.LEFT -> drawManeuverPath(p, NavManeuver.LEFT, w, h)
+                            SharedLaneGlyph.RIGHT -> drawManeuverPath(p, NavManeuver.RIGHT, w, h)
+                            SharedLaneGlyph.SLIGHT_LEFT -> drawManeuverPath(p, NavManeuver.SLIGHT_LEFT, w, h)
+                            SharedLaneGlyph.SLIGHT_RIGHT -> drawManeuverPath(p, NavManeuver.SLIGHT_RIGHT, w, h)
+                            SharedLaneGlyph.UTURN -> drawManeuverPath(p, NavManeuver.UTURN, w, h)
+                            SharedLaneGlyph.FORK_LEFT -> drawForkPath(p, w, h, toRight = false)
+                            SharedLaneGlyph.FORK_RIGHT -> drawForkPath(p, w, h, toRight = true)
+                            SharedLaneGlyph.FORK_BOTH -> drawForkBothPath(p, w, h)
+                            SharedLaneGlyph.DOUBLE_BRANCH -> drawDoubleBranchPath(p, w, h)
+                            SharedLaneGlyph.UTURN_COMBO -> Unit
+                        }
+                    }
+                    val stroke = Stroke(width = w * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    onDrawBehind {
+                        drawPath(path, color, style = stroke)
+                    }
+                }
+            },
+    )
+}
+
+private data class LaneCellModel(
+    val directions: Collection<LaneDirection>,
+    val recommended: Boolean = false,
+)
+
+/**
+ * Cruise-mode lane bar: animated entrance/exit sharing the exact same unified lane cell
+ * and 90-degree vector renderer used during active navigation.
+ */
 @Composable
 fun LaneGuide(
     lanes: List<Lane>,
@@ -64,91 +318,120 @@ fun LaneGuide(
         exit = fadeOut(exitFade) +
             scaleOut(exitScale, targetScale = 0.96f),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            lanes.forEach { lane ->
-                LaneCell(lane, cellHeight, cellMinWidth)
-            }
+        UnifiedLaneRow(
+            items = lanes.map { LaneCellModel(directions = it.directions, recommended = false) },
+            cellHeight = cellHeight,
+            cellMinWidth = cellMinWidth,
+        )
+    }
+}
+
+/**
+ * Navigation-mode lane row with SDK-recommended lane highlight, backed by the same
+ * unified renderer as cruise `LaneGuide`.
+ */
+@Composable
+fun NavLaneGuideRow(
+    lanes: List<NavLane>,
+    modifier: Modifier = Modifier,
+    cellHeight: Dp = 54.dp,
+    cellMinWidth: Dp = 46.dp,
+) {
+    UnifiedLaneRow(
+        items = lanes.map { LaneCellModel(directions = it.directions, recommended = it.recommended) },
+        cellHeight = cellHeight,
+        cellMinWidth = cellMinWidth,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun UnifiedLaneRow(
+    items: List<LaneCellModel>,
+    cellHeight: Dp,
+    cellMinWidth: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val hasRecommended = items.any { it.recommended }
+    Row(
+        modifier = modifier
+            .horizontalScroll(rememberScrollState())
+            .semantics { contentDescription = "车道指引" },
+        horizontalArrangement = Arrangement.spacedBy(SlmSpace.xs),
+    ) {
+        items.forEach { item ->
+            UnifiedLaneCell(
+                item = item,
+                hasRecommended = hasRecommended,
+                cellHeight = cellHeight,
+                cellMinWidth = cellMinWidth,
+            )
         }
     }
 }
 
 @Composable
-private fun LaneCell(lane: Lane, cellHeight: Dp, cellMinWidth: Dp) {
+private fun UnifiedLaneCell(
+    item: LaneCellModel,
+    hasRecommended: Boolean,
+    cellHeight: Dp,
+    cellMinWidth: Dp,
+) {
     val colors = LocalSlmColors.current
-    Box(
-        modifier = Modifier
+    val isDark = LocalSlmDarkTheme.current
+    val activeDirs = item.directions.filter { it != LaneDirection.EMPTY }
+    // EMPTY lanes occupy geometric spacing without drawing a hollow bordered box.
+    if (activeDirs.isEmpty()) {
+        Spacer(Modifier.size(width = cellMinWidth, height = cellHeight))
+        return
+    }
+    val tint = when {
+        item.recommended -> colors.accent
+        hasRecommended -> colors.text.copy(alpha = if (isDark) 0.48f else 0.38f)
+        else -> colors.text
+    }
+    val cellModifier = if (item.recommended) {
+        Modifier
             .widthIn(min = cellMinWidth)
             .height(cellHeight)
-            .clip(RoundedCornerShape(cellHeight * 0.24f))
-            .background(colors.surface)
-            .border(1.dp, colors.text.copy(alpha = 0.08f), RoundedCornerShape(cellHeight * 0.24f))
-            .padding(horizontal = 7.dp),
+            .clip(LaneCellShape)
+            .background(colors.accentDim)
+            .border(0.5.dp, colors.accent, LaneCellShape)
+    } else {
+        Modifier
+            .widthIn(min = cellMinWidth)
+            .height(cellHeight)
+            .slmFloatingCard(
+                shape = LaneCellShape,
+                strongBorder = true,
+                elevation = 6.dp,
+            )
+    }
+    val special = activeDirs.firstOrNull { it.isSpecial }
+    val arrowDirs = activeDirs.filter { !it.isSpecial }
+    val iconSize = (cellHeight * 0.59f).coerceAtLeast(24.dp)
+
+    Box(
+        modifier = cellModifier,
         contentAlignment = Alignment.Center,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-            lane.directions.forEach { dir ->
-                DirectionGlyph(dir, colors.text, Modifier.size(cellHeight * 0.41f, cellHeight * 0.59f))
+        if (arrowDirs.isNotEmpty()) {
+            LaneVectorIcon(dirs = arrowDirs, color = tint, size = iconSize)
+        } else if (special != null) {
+            val label = when (special) {
+                LaneDirection.BUS -> "公"
+                LaneDirection.VARIABLE -> "变"
+                LaneDirection.HOV -> "H"
+                LaneDirection.TIDAL -> "潮"
+                else -> ""
             }
+            Text(
+                text = label,
+                color = tint,
+                style = SlmTypography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
-    }
-}
-
-@Composable
-private fun DirectionGlyph(dir: LaneDirection, color: Color, modifier: Modifier = Modifier) {
-    when (dir) {
-        LaneDirection.BUS -> GlyphText("公", color, modifier)
-        LaneDirection.VARIABLE -> GlyphText("变", color, modifier)
-        LaneDirection.HOV -> GlyphText("H", color, modifier)
-        LaneDirection.TIDAL -> GlyphText("潮", color, modifier)
-        LaneDirection.EMPTY -> Box(modifier)
-        else -> Canvas(modifier) {
-            val sx = size.width / 24f
-            val sy = size.height / 32f
-            val sw = 2.3f * sx
-            val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            fun Path.m(x: Number, y: Number) { moveTo(x.toFloat() * sx, y.toFloat() * sy) }
-            fun Path.l(x: Number, y: Number) { lineTo(x.toFloat() * sx, y.toFloat() * sy) }
-            fun Path.q(cx: Number, cy: Number, x: Number, y: Number) {
-                quadraticBezierTo(cx.toFloat() * sx, cy.toFloat() * sy, x.toFloat() * sx, y.toFloat() * sy)
-            }
-            val path = Path()
-            val head = Path()
-            when (dir) {
-                LaneDirection.STRAIGHT -> {
-                    path.m(12, 29); path.l(12, 11)
-                    head.m(12, 3); head.l(18, 12); head.l(6, 12); head.close()
-                }
-                LaneDirection.LEFT -> {
-                    path.m(18, 29); path.l(18, 16); path.q(18, 11, 13, 11); path.l(8, 11)
-                    head.m(3, 11); head.l(12, 5.5f); head.l(12, 16.5f); head.close()
-                }
-                LaneDirection.RIGHT -> {
-                    path.m(6, 29); path.l(6, 16); path.q(6, 11, 11, 11); path.l(16, 11)
-                    head.m(21, 11); head.l(12, 5.5f); head.l(12, 16.5f); head.close()
-                }
-                LaneDirection.UTURN -> {
-                    path.m(19, 29); path.l(19, 13); path.q(19, 6, 12, 6); path.q(5, 6, 5, 13); path.l(5, 17)
-                    head.m(5, 25); head.l(0.5f, 17); head.l(9.5f, 17); head.close()
-                }
-                LaneDirection.SLIGHT_LEFT -> {
-                    path.m(16, 29); path.l(16, 17); path.q(16, 12, 12, 9); path.l(8, 6)
-                    head.m(4, 2); head.l(13, 3); head.l(8, 10); head.close()
-                }
-                LaneDirection.SLIGHT_RIGHT -> {
-                    path.m(8, 29); path.l(8, 17); path.q(8, 12, 12, 9); path.l(16, 6)
-                    head.m(20, 2); head.l(11, 3); head.l(16, 10); head.close()
-                }
-                else -> {}
-            }
-            drawPath(path, color, style = stroke)
-            drawPath(head, color)
-        }
-    }
-}
-
-@Composable
-private fun GlyphText(text: String, color: Color, modifier: Modifier = Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
