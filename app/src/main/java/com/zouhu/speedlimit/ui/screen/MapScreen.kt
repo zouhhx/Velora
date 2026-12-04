@@ -506,8 +506,12 @@ private fun LiveBaiduMap(
     val markerIcon = remember(colors.mint) {
         BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
     }
+    val endMarkerIcon = remember(colors.red) {
+        BitmapDescriptorFactory.fromBitmap(destinationDot(context, colors.red.toArgb()))
+    }
     val mapHolder = remember { arrayOfNulls<TextureMapView>(1) }
     val markerHolder = remember { arrayOfNulls<Marker>(1) }
+    val endMarkerHolder = remember { arrayOfNulls<Marker>(1) }
     val routeHolder = remember { arrayOfNulls<Polyline>(1) }
     /** Last point the camera was moved to, for the follow deadband. */
     val lastFollowed = remember { arrayOfNulls<LatLng>(1) }
@@ -571,10 +575,13 @@ private fun LiveBaiduMap(
             runCatching {
                 markerHolder[0]?.remove()
                 markerHolder[0] = null
+                endMarkerHolder[0]?.remove()
+                endMarkerHolder[0] = null
                 view.onPause()
                 view.onDestroy()
             }
             runCatching { markerIcon.recycle() }
+            runCatching { endMarkerIcon.recycle() }
         }
     }
     val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
@@ -1476,13 +1483,18 @@ private fun LiveBaiduMap(
             // During active guidance the native engine draws the live traffic-colored route;
             // skip mapping/filtering hundreds-to-thousands of route points on every HUD toggle.
             val poly = routeHolder[0]
+            val endMarker = endMarkerHolder[0]
             if (navActive) {
                 if (poly != null) {
                     poly.remove()
                     routeHolder[0] = null
                 }
+                if (endMarker != null) {
+                    endMarker.remove()
+                    endMarkerHolder[0] = null
+                }
                 lastRouteRendered[0] = null
-            } else if (lastRouteRendered[0] !== route || (poly == null && route.size >= 2)) {
+            } else if (lastRouteRendered[0] !== route || ((poly == null || endMarker == null) && route.size >= 2)) {
                 lastRouteRendered[0] = route
                 // Route plan points are already bd09; do NOT re-convert via mapTarget.
                 val routePts = route.map { LatLng(it.lat, it.lng) }.filter {
@@ -1500,9 +1512,28 @@ private fun LiveBaiduMap(
                     } else {
                         poly.points = routePts
                     }
-                } else if (poly != null) {
-                    poly.remove()
-                    routeHolder[0] = null
+                    val endPt = routePts.last()
+                    if (endMarker == null) {
+                        endMarkerHolder[0] = view.map.addOverlay(
+                            MarkerOptions()
+                                .position(endPt)
+                                .icon(endMarkerIcon)
+                                .anchor(0.5f, 0.5f)
+                                .zIndex(11)
+                                .flat(true),
+                        ) as? Marker
+                    } else {
+                        endMarker.position = endPt
+                    }
+                } else {
+                    if (poly != null) {
+                        poly.remove()
+                        routeHolder[0] = null
+                    }
+                    if (endMarker != null) {
+                        endMarker.remove()
+                        endMarkerHolder[0] = null
+                    }
                 }
             }
 
@@ -1701,6 +1732,31 @@ private fun locationDot(context: Context, color: Int): Bitmap {
     paint.strokeWidth = center * 0.18f
     paint.color = android.graphics.Color.WHITE
     canvas.drawCircle(center, center, center * 0.54f, paint)
+    return bitmap
+}
+
+/**
+ * Destination cap marker paired visually with [locationDot]: matching 36 dp footprint, soft halo,
+ * crisp white outer ring, solid accent core, and a clean white center dot so route previews
+ * terminate symmetrically with the start dot.
+ */
+private fun destinationDot(context: Context, color: Int): Bitmap {
+    val size = (36 * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+    val bitmap = createBitmap(size, size)
+    val canvas = AndroidCanvas(bitmap)
+    val center = size / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = ColorUtils.setAlphaComponent(color, 48)
+    canvas.drawCircle(center, center, center, paint)
+    paint.color = color
+    canvas.drawCircle(center, center, center * 0.54f, paint)
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = center * 0.18f
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(center, center, center * 0.54f, paint)
+    paint.style = Paint.Style.FILL
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(center, center, center * 0.20f, paint)
     return bitmap
 }
 

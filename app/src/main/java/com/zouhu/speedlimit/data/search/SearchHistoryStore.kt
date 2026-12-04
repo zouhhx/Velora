@@ -6,12 +6,55 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * One POI, flattened from Baidu's `PoiInfo`.
+ * A child POI attached to a parent hub/venue (e.g. station parking lot, gate, drop-off zone).
  *
- * `PoiInfo` does expose `address` / `province` / `city` / `area` / `distance`, so the list
- * can say where a place actually is instead of only its name — which is what makes
- * same-named places distinguishable. `distance` is only filled for nearby searches, so
- * we fall back to a local great-circle distance when it is 0.
+ * `PoiSearch` (`scope = 2`, `extendChildPoi = true`) supplies exact child coordinates, whereas
+ * `SuggestionSearch` only populates `uid` / `name` / `showName` / `tag` / `address` (its parser
+ * omits `location`). Keeping `lat`/`lng` nullable lets the UI display chips in both modes and
+ * resolve missing coordinates on tap via `searchPoiDetail`.
+ */
+@Serializable
+data class SearchChildPlace(
+    val name: String,
+    val showName: String = "",
+    val uid: String = "",
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val tag: String = "",
+    val address: String = "",
+) {
+    /** Short chip label preferred by Baidu (`show_name`), falling back to `name`. */
+    val displayLabel: String
+        get() = showName.ifBlank { name }.trim()
+
+    val hasLocation: Boolean
+        get() = lat != null &&
+            lng != null &&
+            lat.isFinite() &&
+            lng.isFinite() &&
+            (lat != 0.0 || lng != 0.0)
+
+    fun toSearchPlace(parent: SearchPlace, distanceM: Int = parent.distanceM): SearchPlace =
+        SearchPlace(
+            name = name.ifBlank { displayLabel },
+            uid = uid.ifBlank { parent.uid },
+            lat = if (hasLocation) lat!! else parent.navLat,
+            lng = if (hasLocation) lng!! else parent.navLng,
+            address = address.ifBlank { parent.address },
+            city = parent.city,
+            area = parent.area,
+            distanceM = distanceM,
+            tag = tag,
+        )
+}
+
+/**
+ * One POI, flattened from Baidu's `PoiInfo` or `SuggestionInfo`.
+ *
+ * `PoiInfo` exposes `address` / `city` / `area` / `distance` / `tag` and (under `scope = 2`)
+ * `poiDetailInfo.naviLocation` + `poiChildrenInfoList`. `SuggestionInfo` also carries `address`,
+ * `tag`, and child POIs. All new fields have defaults so previously persisted search history
+ * JSON decodes cleanly.
  */
 @Serializable
 data class SearchPlace(
@@ -23,11 +66,30 @@ data class SearchPlace(
     val city: String = "",
     val area: String = "",
     val distanceM: Int = -1,
+    val tag: String = "",
+    val naviLat: Double? = null,
+    val naviLng: Double? = null,
+    val children: List<SearchChildPlace> = emptyList(),
 ) {
     /** "南京市·栖霞区" — blank parts dropped. */
     val region: String
         get() = listOf(city, area).filter { it.isNotBlank() }.joinToString("·")
+
+    /** Prefer Baidu's road-snapped navigation guide point when available. */
+    val navLat: Double
+        get() = naviLat?.takeIf { it.isFinite() && it != 0.0 } ?: lat
+
+    val navLng: Double
+        get() = naviLng?.takeIf { it.isFinite() && it != 0.0 } ?: lng
+
+    /** Compact copy suitable for history persistence (drops transient child lists). */
+    fun withoutChildren(): SearchPlace =
+        if (children.isEmpty()) this else copy(children = emptyList())
 }
+
+/** Stable deduplication key across local/remote results and search history. */
+fun searchPlaceKey(place: SearchPlace): String =
+    place.uid.ifBlank { "${place.name}@${place.city}" }
 
 /**
  * Recently used destinations, most recent first.
@@ -46,18 +108,31 @@ class SearchHistoryStore(context: Context) {
     }.getOrDefault(emptyList())
 
     fun remember(place: SearchPlace): List<SearchPlace> {
-        val next = (listOf(place) + load().filterNot { it.uid == place.uid }).take(MAX)
-        runCatching {
-            val editor = prefs.edit()
-            editor.putString(KEY, json.encodeToString(next))
-            editor.apply()
-        }
+        val compact = place.withoutChildren()
+        val key = searchPlaceKey(compact)
+        val next = (listOf(compact) + load().filterNot { searchPlaceKey(it) == key }).take(MAX)
+        persist(next)
+        return next
+    }
+
+    fun remove(place: SearchPlace): List<SearchPlace> {
+        val key = searchPlaceKey(place)
+        val next = load().filterNot { searchPlaceKey(it) == key }
+        persist(next)
         return next
     }
 
     fun clear(): List<SearchPlace> {
         runCatching { prefs.edit().remove(KEY).apply() }
         return emptyList()
+    }
+
+    private fun persist(list: List<SearchPlace>) {
+        runCatching {
+            val editor = prefs.edit()
+            editor.putString(KEY, json.encodeToString(list))
+            editor.apply()
+        }
     }
 
     private companion object {

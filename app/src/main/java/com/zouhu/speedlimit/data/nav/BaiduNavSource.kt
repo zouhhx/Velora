@@ -547,7 +547,13 @@ class BaiduNavSource : NavSource {
         NavTrace.log("INIT", "failed $reason; retry allowed")
     }
 
-    fun plan(start: NavPoint, end: NavPoint, endUid: String?, onResult: (Boolean) -> Unit) {
+    fun plan(
+        start: NavPoint,
+        end: NavPoint,
+        endUid: String?,
+        endName: String = "终点",
+        onResult: (Boolean) -> Unit,
+    ) {
         NavTrace.log("ROUTE", "plan request naviInited=$naviInited uid=${!endUid.isNullOrBlank()}")
         // Cancel any pending post-stop scene verify so it cannot clear our newly planned route.
         cancelRestoreVerify()
@@ -558,7 +564,8 @@ class BaiduNavSource : NavSource {
         // GPS start is WGS84; Baidu route plan expects bd09. End (POI) is already bd09.
         val (sLat, sLng) = com.zouhu.speedlimit.data.map.baidu.CoordUtil.wgs84ToBd09(start.lat, start.lng)
         val s = BNRoutePlanNode.Builder().name("起点").latitude(sLat).longitude(sLng).build()
-        val eb = BNRoutePlanNode.Builder().name("终点").latitude(end.lat).longitude(end.lng)
+        val targetName = endName.trim().ifBlank { "终点" }
+        val eb = BNRoutePlanNode.Builder().name(targetName).latitude(end.lat).longitude(end.lng)
         if (!endUid.isNullOrBlank()) eb.id(endUid)
         routeReady = false
         _routeTabs.value = emptyList()
