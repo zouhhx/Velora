@@ -240,10 +240,21 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         AnimatedVisibility(
             visible = showSettings,
             modifier = Modifier.fillMaxSize(),
-            enter = slideInHorizontally(tween(320, easing = SlmEase)) { it } +
-                fadeIn(tween(180, easing = SlmEase)),
-            exit = slideOutHorizontally(tween(260, easing = SlmEase)) { it } +
-                fadeOut(tween(160, easing = SlmEase)),
+            enter = fadeIn(tween(320, easing = SlmEase)),
+            exit = fadeOut(tween(300, easing = SlmEase)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f)),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showSettings,
+            modifier = Modifier.fillMaxSize(),
+            enter = slideInHorizontally(tween(320, easing = SlmEase)) { it },
+            exit = slideOutHorizontally(tween(300, easing = SlmEase)) { it },
         ) {
             SettingsHost(viewModel = viewModel, onClose = { showSettings = false })
         }
