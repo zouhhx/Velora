@@ -1,8 +1,8 @@
 # OPEN_QUESTIONS.md — 未确定、待验证、待决策事项
 
-> 基线：**2.9.4 / 36**（当前稳定基线；main / tag `v2.9.4`）。
+> 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd`）。
 >
-> **状态总览（2026-11-22）**：Q-21、Q-24–Q-28 已关闭（代码 + JVM 测试）；Q-04/Q-06/Q-07 已按 SDK 边界接受；Q-23 仍为未定位的设备/native 项。仅 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
+> **状态总览（2026-12-04）**：**Q-05 已关闭**（全局外观模式 + 导航夜间防眩目已定稿并落地 `9db33d5`，待真机实测）；Q-21、Q-24–Q-28 已关闭；Q-06/Q-07/Q-08/Q-10 已按 SDK 边界或产品决策关闭；Q-04（单指拖动）在 `09d23d3` 有 `setBrowseStatus` + `yOffset` 新方案待真机复验；Q-23 仍为未定位的长时连续导航项。其余 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
 > 这里只放“需要有人回答/提供证据”的问题；已确认 Bug 在 `BUG_TRACKER.md`，已决策在 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -52,23 +52,23 @@
 
 ## 2. 导航架构/产品裁决
 
-### Q-04 导航中单指拖动：接受限制，还是立项独立导航页？
+### Q-04 导航中单指拖动：接受限制，还是立项独立导航页？（已关闭；2026-12-04 有同宿主 `yOffset` 方案待复验）
 
 - Owner：用户/产品
-- 现状：当前 `ADD_MAP=false` + 外部 `TextureMapView` 下，导航引擎独占相机，单指拖动不可用；双指可用。
-- 选项：
-  - A. 接受现状（当前 2.9.2；用总览/退出后浏览）；
-  - B. 独立 `NavActivity`（SDK 官方宿主，SDK 自带地图/HUD/手势；2.9.3/2.10.0 已尝试但回退/留档）；
-  - C. 私有接口硬改相机（不建议，SDK 升级风险）。
-- **已关闭（2.9.4）**：当前不修、不立项；接受 `ADD_MAP=false` 共享引擎的手势边界。若未来重启，再按 A/B 重新评估。
-- 关闭条件：未来重启时用户明确 A/B。
+- 历史结论（2.9.4）：不立项独立 `NavActivity`（2.9.3/2.10.0 实验均失败并归档）。
+- 2026-12-04 进展（`09d23d3`）：在 `ADD_MAP=false` 同宿主下改用 `BNRouteGuider.setBrowseStatus(true)` + `MapController.mapStatus` 保留 `yOffset` 平移（修复公开 `BaiduMap.setMapStatus` 导致车标瞬移跳中的冲突），松手延迟恢复 `setBrowseStatus(false)`。
+- 状态：**方案路线已定（不立项独立页）；同宿主拖动修复代码已合入，待真机复验手感。**
 
-### Q-05 导航日夜默认值与巡航底图
+### Q-05 导航日夜默认值与巡航底图 — ✅ 已关闭（2026-12-04，`9db33d5`）
 
 - Owner：用户
-- 现状：默认 `day`；`night`/`system` 可选；巡航底图恒浅色。
-- 待确认：默认是否改为“跟随系统”；巡航底图是否也要跟随系统；是否记住上次选择。
-- 关闭条件：用户选择；改默认只需常量/设置迁移，但需真机确认。
+- **最终产品决策（2026-12-04 用户确认）**：
+  1. 设置页移除「导航地图日夜」，改为全局 **「外观模式」**（`跟随系统` / `浅色模式` / `深色模式`，默认 `跟随系统`，旧 `day`/`night` 自动迁移）；
+  2. **深色模式**：全天强制全局 UI 深色 + 巡航/导航百度底图深色；
+  3. **浅色模式**：全局 UI 与巡航底图保持浅色；进入导航后白天保持浅色、夜晚（百度自动昼夜 `onDayNightChanged` 优先，兜底 `18:00–06:00`）自动切换导航深色防眩目，退出导航恢复浅色；
+  4. **跟随系统**：随系统深浅色变化；系统在夜晚仍为浅色时，进入导航同样触发上述夜间防眩目。
+- 技术实现：已查明百度 Map-Navi 9.0.2 自建 `TextureMapView` 需走 `BMThemeMode.MapThemeModeDark (21)` + `switchDayOrDarkTheme` + `getProfessionalNaviSettingManager().setDayNightMode(...)`（详见 `DECISIONS_AND_BOUNDARIES.md` §12.1–§12.2），并补齐 `ThemePolicyTest` 6 条单测。
+- 剩余动作：代码与单测已合入 `9db33d5`，**待真机白天/夜间切换实测确认**。
 
 ### Q-06 导航地图原生红绿灯与 HUD 胶囊的关系
 
@@ -131,8 +131,8 @@
 ### Q-13 百度 `comapi` 私有 API 的升级策略
 
 - Owner：开发
-- 涉及：`BNMapController.setDayNightMode`、`setMap2DLook`、`setLayerMode`、`setCarLogoVisible`、`setMapTrafficLightEnable`（部分）。
-- 现状：只在 9.0.2 验证；升级 SDK 可能失效/崩溃。
+- 涉及：`BNMapController.setDayNightMode`、`setNightMode`、`setMap2DLook`、`setLayerMode`、`setCarLogoVisible`、`NavMapManager.handleMapThemeAndScene`/`setNaviMapMode`、`MapController.forceSetMapThemeScene`/`switchDayOrDarkTheme`/`mapStatus`、`BNRouteGuider.setBrowseStatus`。
+- 现状：只在 `BaiduMapSDK_Map-Navi:9.0.2` 验证；升级 SDK 可能失效/崩溃。
 - 关闭条件：确定 SDK 升级回归清单/替代公开 API；无证据不要升级。
 
 ### Q-14 2.9.3/2.10.0 留档怎么处理？
@@ -142,11 +142,11 @@
 - 待确认：保留为历史分支/zip，还是清理；不要误装 2.9.3 实验包。
 - 关闭条件：用户决定；清理前确认备份。
 
-### Q-15 144 单测之外，UI/SDK 行为如何验证？
+### Q-15 210 单测之外，UI/SDK 行为如何验证？
 
 - Owner：开发/真机
-- 现状：144 tests / 0 failures / 2 live skipped；覆盖纯逻辑（location/lane glyph/interval/traffic light timestamp/protocol/Provider 生命周期），**不覆盖** Compose UI、百度 SDK 实际回调、地图渲染。
-- 待确认：是否需要 instrumentation/截图回归；当前以真机验收为主。
+- 现状：210 tests / 0 failures / 2 live skipped（含 `ThemePolicyTest`、`NaviSdkDependencyTest`、`BaiduMappersTest`、`NavMappersTest` 等）；覆盖纯逻辑与关键依赖守护，**不覆盖** Compose UI 渲染、百度 SDK 实际回调与地图底图切换视觉。
+- 待确认：是否需要补充更多 instrumentation/截图回归；当前以真机验收为主。
 - 关闭条件：确定验证策略；不要把单测绿当成功能验收。
 
 ### Q-16 2.9.2 APK 与工作区源码是否完全对应？

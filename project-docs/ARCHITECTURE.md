@@ -1,6 +1,6 @@
-# ARCHITECTURE.md — Velora 2.9.5 真实技术架构
+# ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：**2.9.5 / 37**，当前开源发行基线；分支 `main`；tag `v2.9.5`；代码提交见 tag；无 remote。
+> 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / 37）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -8,23 +8,28 @@
 ## 1. 总览
 
 ```text
-MainActivity (AppCompatActivity + Compose)
-  └─ CruiseScreen
-      ├─ CruiseViewModel  ── combine(RoadData, GpsSample, LocationStatus, AppSettings)
+MainActivity (AppCompatActivity + Compose, 全局 appearanceMode)
+  └─ CruiseScreen (ThemePolicy.resolve 联动地图底图/NavHud/状态栏)
+      ├─ CruiseViewModel  ── combine(RoadData, GpsSample, LocationStatus, AppSettings, ServiceStatus)
       ├─ MapTransitionLayer / MapLayerHost
-      │    └─ MapScreen: TextureMapView + Compose overlay
+      │    └─ MapScreen: TextureMapView (BMThemeMode/switchDayOrDarkTheme) + Compose overlay
       ├─ MapChromeHost
-      │    ├─ MapChrome (顶栏/限速卡/归中/搜索/设置)
+      │    ├─ MapChrome (顶栏/限速卡/归中/搜索/设置入口)
       │    ├─ NavSearchScreen (搜索/预览/方案)
-      │    └─ NavHud (导航 HUD)
-      ├─ NaviGuideHost (百度 guideView，位于地图层下方)
-      └─ SettingsHost
+      │    └─ NavHud (导航 HUD，夜间防眩目时切深色主题)
+      └─ NaviGuideHost (百度 guideView，位于地图层下方)
+
+独立子页 Activity（共享原生硬件合成转场，均跟随全局 appearanceMode）
+  ├─ SettingsActivity (SettingsScreen)
+  ├─ DataServicesActivity (DataServicesPage + 异步缓存 AppSigningInfo.sha1)
+  ├─ AccelActivity (AccelScreen + AccelViewModel + feature/accel/core)
+  └─ Debug: HorizonDiagActivity / NavDiagActivity
 
 AppGraph (direct-only)
   ├─ LocationRepository ── MultiSourceLocationSource (fused/gps/network)
-  ├─ SettingsRepository (DataStore + no-backup auth)
+  ├─ SettingsRepository (DataStore slm_settings + SecretStore EncryptedSharedPreferences + latest 缓存)
   └─ MergedBaiduProvider
-       ├─ BaiduCruiseProvider (HTTP 小客车巡航 camera/interval)
+       ├─ BaiduCruiseProvider (HTTP 小客车巡航 camera/interval/lane_info)
        └─ BaiduHorizonProvider (超视距 WS + lamp static/dynamic)
 ```
 
@@ -34,7 +39,7 @@ AppGraph (direct-only)
 
 | 路径 | 职责 | 关键类/文件 |
 |---|---|---|
-| `ui/` | Activity、Compose 屏幕、ViewModel、主题 | `MainActivity`、`CruiseScreen`、`CruiseViewModel`、`SettingsScreen`、`MapScreen` |
+| `ui/` | Activity、Compose 屏幕、ViewModel、主题 | `MainActivity`、`CruiseScreen`、`CruiseViewModel`、`SettingsActivity`、`DataServicesActivity`、`SettingsScreen`、`MapScreen`、`ThemePolicy`、`Theme`、`Color` |
 | `ui/nav/` | 导航 HUD/搜索/启动门控 | `NavHud`、`NavSearchScreen`、`NavStartGate` |
 | `ui/component/` | 可复用视觉组件 | `SpeedGauge`、`LimitSign`、`LaneGuide`、`CameraCapsule`、`TrafficLightCapsule`、`IntervalAvgCircle`、`MapBackdrop` |
 | `provider/` | 数据提供者接口/合并 | `SpeedLimitProvider`、`NoOpProvider`、`MergedBaiduProvider` |
@@ -42,7 +47,7 @@ AppGraph (direct-only)
 | `data/location/` | 多源定位与可用性 | `MultiSourceLocationSource`、`LocationRepository`、`LocationQuality` |
 | `data/nav/` | 导航桥接/启动门控 | `BaiduNavSource`、`MapSceneController`、`GuideStartGate`、`LaneDrawableMapper`、`NavSentinels`、`NavTrace` |
 | `data/map/baidu/` | 百度地图初始化/协议/缓存/时间门控 | `BaiduMapSdk`、`BaiduCruiseApi`、`HorizonProtocol`、`HorizonLocStamp`、`MapImageCache`、`CoordUtil` |
-| `data/settings/` | DataStore 设置 | `SettingsRepository`、`GatewaySettingsMigration`（仅迁移） |
+| `data/settings/` | DataStore 与加密凭据存储 | `SettingsRepository`、`SecretStore`、`AppSigningInfo`、`SecretRedaction`、`GatewaySettingsMigration`（仅迁移） |
 | `data/search/` | 搜索模型/历史/距离 | `SearchPlace`、`SearchHistoryStore` |
 | `data/tts/` | MiMo 语音 | `TtsPlayer` |
 | `data/audio/` | 超速提示音 | `BeepPlayer` |
@@ -120,10 +125,11 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `MapLayer` 对外组件；`LiveBaiduMap` 持有 `TextureMapView`（`BaiduMapSdk.available` 时）或静态/占位降级；
 - 主页角落与展开地图是**同一个 View**：`CruiseScreen.MapTransitionLayer` 用 `scaleX/scaleY + graphicsLayer` 做 620ms 过渡，不重建；
 - `HOME_MAP_ZOOM=18f`；`detailMapZoom(homeScale)=18+log2(0.38)≈16.60`；横屏 `homeScale=1f`；
-- 相机：
+- 相机与手势：
   - 巡航/浏览/搜索预览：`BaiduMap.setMapStatus`；
-  - 导航中：`navActive` 阻止我们的相机写入；`LaunchedEffect(navActive)` 在交接时取消动画，并在 1.2s 后写一次 `newLatLngZoom(target, 17.5f)`，3.7s 打日志；
+  - 导航中：`navActive` 阻止巡航相机写入；单指拖动通过 `BNRouteGuider.setBrowseStatus(true)` + `MapController.mapStatus` 保留原生 `yOffset` 平移，松手后延迟恢复 `setBrowseStatus(false)`；
   - 归中：`recenterKey` + `recenterZoomReset`；按钮复位默认 zoom，收起地图保持当前 zoom；
+- 底图深浅色同步：`MapLayer`/`LiveBaiduMap` 接收 `darkMap`（由 `ThemePolicy.resolve` 产出），在 `setMapType(MAP_TYPE_NORMAL)` 后、首帧回调、`darkMap` 变更及退出导航复位时均调用 `MapSceneController.applyMapTheme(view, darkMap)`（`BMThemeMode.MapThemeModeDark/Default` + `switchDayOrDarkTheme(21/1, dark)`），并在巡航态刷新角落边缘快照。
 - 跟随：`follow` 只在 GOOD 时传 true；死区 `max(20m, accuracy×0.8)`；
 - 路线 fit：`newLatLngBounds(bounds, fitW, fitH)`，`fitW/H = view 尺寸 - 28dp×2`；记录 `applied` + zoom；
 - 搜索预览：`fitRoute`/`preview` 分支；预览结束后回中心。
@@ -138,23 +144,23 @@ providerFlow.flatMapLatest { observeRoadData() }
 2. `startGuide()`：
    - 检查 activity/naviInited/routeReady；
    - `ADD_MAP=false`、`IS_REALNAVI=true`、`IS_SUPPORT_FULL_SCREEN=false`；
-   - `MapSceneController.enterNaviScene()` + `applyNaviDayNight()`；
+   - `MapSceneController.enterNaviScene()` + `applyNaviDayNight(dark = navDark, autoMode = naviAutoMode)`；
    - `setStartByFullView(false)`；
-   - `applyNaviDisplaySettings(true)`（仅保留地图原生红绿灯；`onlyMain` 已因 JNI 缺失移除）；
+   - `applyNaviDisplaySettings(true)`（关闭 `setMultiRouteEnable(false)`、清理 6 个原生气泡层、保留地图原生红绿灯开关；`onlyMain` 已因 JNI 缺失移除）；
    - `manager.onCreate(activity, config)` → guideView；
    - `NavTrace.arm()` 多次抢回 crash handler；
    - guideView 可见、放在 `NaviGuideHost`（地图下方）；
-   - 等待布局后 `onStart/onResume`；成功后 `pinNaviView()`（关闭自动回缩/自动缩放）。
-3. 回调：`IBNaviListener`/`TrafficLightListener` 全部包 `guarded()`，异常只记 `[CALLBACK]`，避免 SDK 线程杀进程。
-4. HUD：`NavHud` 读 `NavUiState`，展示转向卡/车道/速度/ETA/总览/退出；导航红绿灯用 `NavTrafficLight` 驱动 `TrafficLightCapsule`。
-5. 退出：`stop()` 主线程化、重入保护；`pre-destroy` 清场景 → `onPause/onStop/onDestroy(false)` → 移除 guideView → `applyNaviDisplaySettings(false)` → `post-destroy` 清场景 + `sceneRevision++` → 600ms verify。
-6. 日夜：`MapSceneController` 用 `BNMapController.setDayNightMode(NAV_DAY/NAV_NIGHT)`；设置 `day/night/system`，默认 day；`onDayNightChanged` 时按用户选择纠正。
+   - 等待布局后 `onStart/onResume`；成功后 `pinNaviView()`（开启 `setInterruptOverviewAutoZoom(true)` 并保持 `setAutoScale(true, 0)` 维持原生车道级缩放）。
+3. 回调：`IBNaviListener`/`TrafficLightListener` 全部包 `guardedActive()`，异常只记 `[CALLBACK]`，避免 SDK 线程杀进程。
+4. HUD：`NavHud` 读 `NavUiState`，展示转向卡/车道/速度/ETA/总览/退出；在 `CruiseScreen` 中外包 `SpeedLimitMeterTheme(darkTheme = resolvedTheme.navDark)` 以支持导航夜间防眩目。
+5. 退出：`stop()` 主线程化、重入保护；`pre-destroy` 清场景 → `onPause/onStop/onDestroy(false)` → 移除 guideView → `applyNaviDisplaySettings(false)` → `post-destroy` 清场景（传 `dark = appDark`、浏览态参数 `0`、`removeNaviMapListener`、`restoreMapMode`）+ `sceneRevision++`（驱动 `MapScreen` 执行 `restoreTextureMapController(view, dark)` + `applyMapTheme`）→ 600ms verify。
+6. 日夜：`ThemePolicy.resolve` 统一裁决 `appDark`/`navDark`/`naviAutoMode`/`mapDark`；`MapSceneController.applyNaviDayNight` 调用官方 `getProfessionalNaviSettingManager().setDayNightMode(AUTO=1 / DAY=2 / NIGHT=3, 0)` + `BNMapController.setNightMode` + `setDayNightMode`；`onDayNightChanged` 在 `naviAutoMode=true` 时把 SDK 昼夜回传到 `sdkNightMode` 驱动 `TextureMapView` 与 `NavHud`，强制深色模式下重申锁定夜间。
 
-**当前导航显示边界（2.9.4）**：
+**当前导航显示边界（2026-12-04）**：
 
-- `setIsOnlyDisplayMainRoute` 已移除：`carnavi:9.0.2` 的 .so 未实现 JNI，真机 `UnsatisfiedLinkError`；导航中候选路线不作为可修项。
+- `setIsOnlyDisplayMainRoute` 已移除：`carnavi:9.0.2` 的 .so 未实现 JNI，真机 `UnsatisfiedLinkError`；改以 `setMultiRouteEnable(false)` + 气泡层清理抑制备选气泡。
 - `setMapTrafficLightEnable(true)` 仍保留；原生灯数据/渲染不作承诺，HUD 灯是独立链。
-- 退出后的 `MapSceneController.restoreCruiseScene` 已清路线/气泡/POI/交通；底图 POI 与单指拖动仍为 SDK 边界（MAP-01），不要重建 TextureMapView。
+- 退出复位（浏览态 `0` + `restoreTextureMapController`）与导航中 `yOffset` 单指拖动均已在 `09d23d3` 落地代码，**待真机复验**；仍严禁重建 `TextureMapView`。
 
 ### 3.6 搜索
 
@@ -170,11 +176,11 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 ### 3.7 设置与语音
 
-`SettingsRepository`：
+`SettingsRepository` & `SettingsActivity`：
 
-- DataStore `slm_settings`：threshold/sound/tts/keepScreenOn/dayNightMode/debugLog；
-- `SecretStore`（EncryptedSharedPreferences）：服务端 AK/SK、MiMo Key、Android 应用端 AK；旧 `gateway_auth.preferences_pb`（noBackup）只在启动时迁移 `direct_ak` 后删除；
-- `directAk` 默认 `BuildConfig.HORIZON_AK`（从 gitignored `local.properties` 注入）；设置 → 数据服务可加密覆盖；地图 AK 独立走 `BuildConfig.BAIDU_MAP_AK`/Manifest 并由 `SDKInitializer.setApiKey` 注入。
+- DataStore `slm_settings`：threshold/sound/tts/keepScreenOn/`appearance_mode`（自动迁移旧 `map_day_night`）/debugLog；内存缓存 `latest` 保证独立 Activity 首帧无闪烁；
+- `SecretStore`（EncryptedSharedPreferences，支持 Keystore 损坏自愈，并由 `backup_rules.xml`/`data_extraction_rules.xml` 排除云备份）：服务端 AK/SK、MiMo Key、Android 应用端 AK；旧 `gateway_auth.preferences_pb` 只在启动时一次性迁移后删除；
+- `SettingsActivity` 与 `DataServicesActivity` 独立承载设置页与数据服务页，直接订阅 `AppGraph.settingsRepository` 与 `ServiceStatusStore`，共享原生硬件转场与返回栈滚动状态；`AppSigningInfo.sha1` 内存缓存并经 `Dispatchers.IO` 异步加载；
 - `TtsPlayer` 直连 `https://api.xiaomimimo.com/v1/chat/completions`，Key 由 `SecretStore` 提供（回退 `BuildConfig.MIMO_API_KEY`）；空 Key 不请求；无网关。
 
 ### 3.8 诊断
@@ -186,11 +192,11 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 ### 3.9 零百性能测试（独立功能）
 
-- 入口仅设置 → 性能测试 → `AccelActivity`；不进入 `CruiseScreen` 的布局/状态流。
+- 入口仅设置 → 工具与服务 → `AccelActivity`；不进入 `CruiseScreen` 的布局/状态流。
 - `AccelViewModel` 只读收集 `LocationRepository.latest`；不发百度请求、不新建定位。
 - `feature/accel/core`：旧项目的 `ZeroHundredSession`、`PerformanceCalculator`、`TestMode` 等纯 Java 核心；`AccelSpeedFilter` 复用旧 SpeedEngine 的短时预测/修正。
 - `TestStore` 保存到本机 `velora_accel.db`（tests/samples/segments）；UI 只显示 0–60、0–100、历史最佳。
-- UI 强制浅色 `LightSlmColors`，复用 296dp/270° 圆弧几何与白色胶囊/卡片风格；不显示深色赛车仪表盘。
+- UI 随全局 `appearanceMode` 切换 `LightSlmColors` / `DarkSlmColors`，复用 296dp/270° 圆弧几何与极简卡片风格；不显示赛车仪表盘。
 
 ## 4. 外部依赖与职责
 
@@ -198,10 +204,11 @@ providerFlow.flatMapLatest { observeRoadData() }
 |---|---|---|
 | `BaiduMapSDK_Map-Navi:9.0.2` | 地图渲染 + 导航引导 | 自带地图 SDK；不要重复加 `BaiduMapSDK_Map` |
 | `BaiduMapSDK_Search:9.0.0` | POI/建议搜索 | 需地图 AK |
-| `rxjava:1.3.8` | 导航引导页 `RGBottomSheet` 的 `BehaviorSubject` | **不能移除**；缺失会 `NoClassDefFoundError` + `System.exit(10)` |
+| `rxjava:1.3.8` | 导航引导页 `RGBottomSheet` 的 `BehaviorSubject` | **不能移除**；缺失会 `NoClassDefFoundError` + `System.exit(10)`（`NaviSdkDependencyTest` 守护） |
+| `glide:4.16.0` | `BNGlide4`（`RGFullViewBtn` 闲置 2–3 分钟图标加载） | **不能移除**；缺失会 `NoClassDefFoundError: RequestOptions` + `System.exit(10)`（`NaviSdkDependencyTest` 守护） |
 | `okhttp:4.12` | HTTP/WS/lamp/TTS | — |
 | Compose BOM 2024.06.00 | UI | — |
-| DataStore 1.1.1 | 设置 | — |
+| DataStore 1.1.1 + security-crypto 1.0.0 | 设置与加密密钥存储 | — |
 | Lottie 3.6.0 | 动画资产（如使用） | — |
 
 ## 5. 状态所有权（关键）
@@ -223,12 +230,13 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 ## 7. 架构边界（不要误判为 Bug）
 
-1. **导航中单指拖动无效**：`ADD_MAP=false` + 外部 `TextureMapView` 下，导航引擎独占相机/平移；双指缩放/旋转仍可用。独立 NavActivity 是另一项工程，2.9.3/2.10.0 已回退/留档；2.9.4 接受。
+1. **导航中单指拖动与 `yOffset`**：`ADD_MAP=false` 下必须通过 `BNRouteGuider.setBrowseStatus(true)` + `MapController.mapStatus` 保留 `yOffset` 平移（不可用公开 `BaiduMap.setMapStatus(newLatLng)`）；`09d23d3` 已落地代码，待真机复验。
 2. **不要重建/条件移除 `TextureMapView`**：2.9.1 因此白屏（共享 GL 上下文被拆）；当前始终保留同一 View。
-3. **不要用 `BNMapController.setLevel` 当 map zoom**：量纲不同；当前只在 onStart 后 1.2s 用地图 SDK `newLatLngZoom(17.5)`。
-4. **不要用 `setMapTrafficLightEnable` 的有无来判断 SDK 是否提供数据**：当前代码已开启，但数据交付/渲染未验证。
-5. **巡航车道不等于导航车道**：巡航依赖车信 `lane_arrow`（未授权）；导航用 drawable mapper。
-6. **共享引擎**：导航退出必须清图层/场景；否则巡航地图会继承 3D/夜间/路线残留。
-7. **架构描述不等于验收**：2.9.4 只保证代码结构与正常路径；MAP-01（退出后 POI/单指拖动）与 MAP-04（onlyMain JNI）已确认为 SDK 边界。
-8. **启动门控**：`GuideStartGate` 要求宿主 RESUMED；`NavStartGate` 管 320ms token。
-9. **长时重复导航性能未解决**：短时二次导航冒烟正常，但同进程长时间连续导航仍可能卡顿（O02）；未定位、未修。
+3. **不要用 `BNMapController.setLevel` 当 map zoom**：量纲不同；当前保持 `setAutoScale(true, 0)` 交由导航引擎维持车道级缩放。
+4. **不要在 `setMapType(MAP_TYPE_NORMAL)` 后遗漏 `applyMapTheme`**：`BaseMapInner` 会内部重置底图主题为 `1`（白天）；必须紧随其后重新应用 `BMThemeMode` + `switchDayOrDarkTheme`。
+5. **不要在 Compose 父容器消费 `PointerEventPass.Final`**：会破坏子控件点击与滚动；应使用 `.pointerInput(Unit) {}` 或独立 Activity。
+6. **巡航车道不等于导航车道**：巡航依赖车信 `lane_arrow`（未授权）；导航用 drawable mapper。
+7. **共享引擎**：导航退出必须按 `appDark` 清理图层/场景并复位 `TextureMapView` 控制器。
+8. **架构描述不等于验收**：post-v2.9.5 全部代码改动目前为单测/编译通过，仍待真机实测。
+9. **启动门控**：`GuideStartGate` 要求宿主 RESUMED；`NavStartGate` 管 320ms token。
+10. **长时重复导航性能未解决**：短时二次导航冒烟正常，但同进程长时间连续导航仍可能卡顿（O02）；未定位、未修。

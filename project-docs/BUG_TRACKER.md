@@ -1,23 +1,28 @@
 # BUG_TRACKER.md — 已知问题、限制与验证状态
 
-> 基线：**2.9.5 / 37**（当前开源发行基线；main / tag `v2.9.5`）。
-> 状态：✅ 真机/单测确认；🟡 代码已改/已实现、未真机；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
-## 0.1 v2.9.5 权威状态（2026-11-29，继承 v2.9.4）
+> 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
+## 0.1 当前权威状态（2026-12-04，HEAD `9db33d5`）
 
-> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §11/§16/§18 一致。
+> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §11/§16/§18/§33–§35 一致。
 
 | 项 | 当前状态 |
 |---|---|
-| MAP-01 退出后 POI/单指拖动（地图恢复验收） | ⛔ **SDK 硬边界**：`ADD_MAP=false` 下公开复位 API 成功但视觉不恢复；不重建 `TextureMapView` |
-| MAP-02 退出后绿边/路线/原生气泡 | ✅ **已验证**：`routeClear=true`、`popup=[true×6]`、`trafficOff=true` |
+| MAP-01 退出后 POI/单指拖动（地图恢复验收） | 🟡 **代码已改、待真机复验（`09d23d3`）**：发现旧代码误传专业导航态 `1` 而非浏览态 `0`，已改 `handleMapThemeAndScene(0,0)`/`setNaviMapMode(0)`/`removeNaviMapListener()` + `forceSetMapThemeScene(theme,0)`；不重建 `TextureMapView` |
+| MAP-02 退出后绿边/路线/原生气泡 | ✅ **2.9.4 已真机验证**；`09d23d3` 另补导航期间 `setMultiRouteEnable(false)` 与气泡层清理（待复验） |
 | MAP-04 导航中只显主路线（地图恢复验收） | ⛔ **SDK 硬边界**：`carnavi:9.0.2` 缺 `setIsOnlyDisplayMainRoute` JNI；调用已移除 |
-| MAP-05 退出后立即再导航 | ✅ **已验证**：冒烟正常 |
-| F10 guide RESUMED 门控 | 🟡 代码 + 4 JVM；装机正常路径通过；极窄后台窗口顺路观察 |
-| F01 320ms 启动窗口 | 🟡 部分解决；token 边界 + JVM；手动窄窗顺路观察 |
+| MAP-05 退出后立即再导航 | ✅ **2.9.4 短时冒烟已验**；长时连续导航仍为 `O02` 未定项 |
+| NAV-10 导航闲置 2–3 分钟闪退（`BNGlide4`） | 🟡 **真机定位根因，代码已修、待真机复验（`09d23d3`）**：缺 `com.bumptech.glide:glide:4.16.0` 导致 `RGFullViewBtn` 抛 `NoClassDefFoundError` → `System.exit(10)`；已补依赖与 `NaviSdkDependencyTest` |
+| NAV-11 导航中单指拖动车标瞬移跳中 | 🟡 **真机定位根因，代码已修、待真机复验（`09d23d3`）**：旧 `selfPan` 调公开 `BaiduMap.setMapStatus` 抹掉原生 `yOffset`；已改 `BNRouteGuider.setBrowseStatus` + `MapController.mapStatus` 保留 `yOffset` |
+| THEME-01 导航深色模式无效（始终白底） | 🟡 **字节码定位根因，代码已修、待真机复验（`9db33d5`）**：旧代码未切换自建 `TextureMapView` 的 `BMThemeMode.MapThemeModeDark (21)`/`switchDayOrDarkTheme`，未调官方 `getProfessionalNaviSettingManager().setDayNightMode`，且 `setMapType(MAP_TYPE_NORMAL)` 会重置主题为 `1`；已全链路修复并新增 `ThemePolicy` + 6 JVM 单测 |
+| THEME-02 零百页/弹窗/开始导航按钮深色异常 | 🟡 **代码已改、待真机复验（`9db33d5`）**：移除 `AccelActivity` 硬编码 `darkTheme = false`，补齐 `Theme.kt` M3 深色容器色，修正 `NavSearchScreen`「开始导航」按钮文字为 `Color.White` |
+| UI-01 设置页触摸失效 / 穿透 / 零百打开闪退 / 返回滚回顶部 | 🟡 **代码已改、待真机复验（`287d06b`/`0b18a2c`/`c6b614b`）**：修复 `AccelViewModel` `init` 前属性声明顺序 NPE；改用 `.pointerInput(Unit) {}` 并最终升级为独立 `SettingsActivity`/`DataServicesActivity`，原生返回栈保持滚动位置 |
+| UI-02 设置页与数据服务页转场卡顿掉帧 | 🟡 **代码已改、待真机复验（`c6b614b`）**：原 Compose 浮层在实时 OpenGL `TextureMapView` 离屏层上冷组合；改为独立原生 `SettingsActivity`/`DataServicesActivity`，并异步缓存 `AppSigningInfo.sha1` 与缓存 `SettingsRepository.latest` |
+| CRUISE-05 HTTP 巡航 `lane_info`/区间中点/残留 `cameraSpeedLimit`/配额 302 | 🟡 **代码 + JVM 单测通过、待真机（`287d06b`/`c33ea81`）**：已补 `BaiduMappersTest`/`IntervalTrackerTest`/`ServiceFailurePolicyTest`/`CruiseRequestPolicyTest` |
+| CORE-01 并发/SecretStore 自愈/FGS/TTS 泄漏/`NavTrace` 线程安全 | 🟡 **代码已改、待真机（`d62a4a2`/`2bf7921`）**：详见 POST §33.2 |
+| F10 / F01 / G03 | 🟡 代码 + JVM；2.9.4 正常路径装机通过，极端窄窗与道路时钟假设顺路观察 |
 | F02 真实导航/演示互斥 | ✅ 演示入口已移除；真实导航启动与退出门控保留 |
-| G03 Horizon `loc.ts` 真实时间 | 🟡 代码 + 6 JVM；真实道路时钟假设顺路观察 |
-| HTTP 302 静止节流 | ✅ `CruiseRequestPolicy`；302 退避 15 分钟 |
-| `[AUTH]` 脱敏 | ✅ ak/sk/token/uid 掩码；旧日志仍需删除/轮换凭据 |
+| HTTP 302 静止节流 & `[AUTH]` 脱敏 | ✅ `CruiseRequestPolicy` + 掩码日志（单测确认）；旧历史日志仍需按需轮换凭据 |
 
 > 本文件下方 `NAV-xx`/`MAP-xx` 是 2.9.2 时代的历史编号；其中 `MAP-01`（跨城搜索）与 `MAP_RESTORE_ACCEPTANCE.md` 的 `MAP-01`（地图恢复）不是同一项，阅读时以本表和 POST 的 MAP 组为准。
 
@@ -213,9 +218,8 @@
 
 ### ENG-01 版本控制/基线
 
-- 当前分支 `main`；开源发行基线 `2.9.5/37`（tag `v2.9.5`）；历史 `v2.9.4`、`v2.9.2`/`bbdc2a6`；无 remote。
-- 影响：无法用 commit 作为稳定基线；后续模型/交接必须读工作区。
-- 状态：❌ 工程风险（不是产品 Bug）。
+- 当前分支 `main`（HEAD **`9db33d5`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；工作区干净；本机另有 `backup/full-audit-20261203`。
+- 状态：✅ 2.9.2 起已纳入规范 Git 提交（历史未提交风险已消除）。
 
 ### ENG-02 APK 含密钥
 

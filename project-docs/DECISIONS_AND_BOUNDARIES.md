@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：**2.9.5 / 37**（当前开源发行基线；main / tag `v2.9.5`；代码提交见 tag）。
+> 基线：`main` HEAD **`9db33d5`**（2026-12-04，基于发行 tag `v2.9.5` / `d589dcd` 演进 21 个提交）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -24,21 +24,22 @@
 - 不使用百度默认导航 UI；不另开独立导航页（当前基线）。
 - 导航中相机归百度引擎；`navActive` 阻止我们的相机写入。
 
-### 1.4 导航中单指拖动：当前架构接受为限制
+### 1.4 导航中单指拖动：共享引擎边界与 `yOffset` 保护（2026-12-04 更新）
 
-- `ADD_MAP=false` + 外部 `TextureMapView` 下，导航引擎独占相机/平移；单指拖动无效，双指缩放/旋转可用。
-- 这是**能力边界**，不是“某个开关没开”；不要把它列为待修 Bug。
-- 2.9.3（`ADD_MAP=true` 最小验证）与 2.10.0（独立 `NavActivity`）都已尝试并**回退/留档**；2.9.4 起接受该边界，不再立项修单指拖动。
+- 2.9.4 时曾将其归为不可修限制；2026-12-04（`09d23d3`）通过反汇编与真机对比定位到两个关键机制：
+  1. 导航中 `BNRouteGuider.setBrowseStatus(false)` 会每帧锁回车身，拖前需临时解锁 `setBrowseStatus(true)`，抬手延迟后恢复 `setBrowseStatus(false)`；
+  2. **禁止在 `selfPan` 中调用公开 `BaiduMap.setMapStatus(newLatLng)`**——它会清除百度原生相机 `yOffset`，导致车标瞬间跳到屏幕正中；必须通过 `MapController.mapStatus` 保留原有 `yOffset` 平移。
+- 当前状态：**代码已改（`09d23d3`），待真机复验**；在真机确认前不得宣称彻底解决。
 
 ### 1.5 不要重建/条件移除 `TextureMapView`
 
 - 2.9.1 曾为清残留在退出后重建 `TextureMapView`，导致共享 GL 上下文被拆、持续白屏。
 - 当前规则：**同一个地图视图始终存在**；不要用 `key(...)`/条件分支销毁重建 `AndroidView`。
 
-### 1.6 不要用 `BNMapController.setLevel` 当 map zoom
+### 1.6 不要用 `BNMapController.setLevel` 当 map zoom，保持原生 `setAutoScale(true)`
 
 - `setLevel` 是导航比例尺档位，不是地图 SDK zoom；2.6.3 起的 `setLevel(18f)` 导致“先对后缩”。
-- 2.9.2 已移除 start 中的 `setLevel`；只在 onStart 后 1.2s 用地图 SDK `newLatLngZoom(target, 17.5f)`。
+- `09d23d3` 进一步移除 `setAutoScale(false, 0)`（该开关会持久化到 SDK 偏好并阻止引擎拉回车道级缩放）及 1.2s 覆盖 zoom，改为保持 `setAutoScale(true, 0)` 让导航引擎自行维持车道级缩放与车标底部偏移。
 - `MapSceneController.applyNaviZoom()` 仍存在但未被调用；不要在没有真机证据时重新接入。
 
 ## 2. 数据与安全语义
@@ -155,13 +156,13 @@
 - 服务端 AK 为空时不创建 Horizon/HTTP/lamp 请求；鉴权失败/到期进入长退避并在设置页温和提示，不伪造限速、电子眼或红绿灯数据。
 - Git 历史清理必须另行确认；当前只做工作区脱敏，不重写历史、不 force-push。
 
-### 2.17 零百性能测试（2026-11-27）
+### 2.17 零百性能测试（2026-11-27，2026-12-04 更新深色适配）
 
-- 零百只从 **设置 → 性能测试** 进入独立 `AccelActivity`；巡航主页/地图/导航不得新增入口、按钮或浮层。
+- 零百只从 **设置 → 工具与服务 → 零百加速** 进入独立 `AccelActivity`；巡航主页/地图/导航不得新增入口、按钮或浮层。
 - 测试只读订阅现有 `LocationRepository`，不新建定位会话、不发百度请求、不消耗配额。
-- 旧零百核心状态机/计算/记录放在 `feature/accel/core`，不复用旧项目的深色仪表盘 UI。
-- UI 强制使用 Velora 浅色体系；成绩只认 GNSS，加速度计辅助默认关闭；没有真实测试前不宣称精度。
-- 记录保存在本机独立 SQLite `velora_accel.db`；旧独立 App 的数据库不跨包迁移。
+- 旧零百核心状态机/计算/记录放在 `feature/accel/core`，不复用旧项目的赛车仪表盘 UI。
+- **2026-12-04 更新（`9db33d5`）**：随全局外观模式落地，`AccelActivity` 不再硬编码浅色，改为同步跟随用户设置的「外观模式」（跟随系统 / 浅色模式 / 深色模式）使用 `LightSlmColors` / `DarkSlmColors` 并同步状态栏图标对比度。
+- 成绩只认 GNSS，加速度计辅助默认关闭；记录保存在本机独立 SQLite `velora_accel.db`；没有真实测试前不宣称精度。
 
 ## 3. 导航显示开关（当前代码事实）
 
@@ -174,18 +175,19 @@
 
 ## 4. 导航崩溃与依赖
 
-- 2.4.1 根因：导航引导页 `RGBottomSheet` 依赖 `rx.subjects.BehaviorSubject`，`carnavi:9.0.2` 未带 RxJava 1.x；缺失导致 `NoClassDefFoundError`，SDK handler 吞栈后 `System.exit(10)`。
-- 决策：**保留 `io.reactivex:rxjava:1.3.8` 和 `NaviSdkDependencyTest`**；不要以“依赖精简”为由移除。
+- **RxJava 1.x（2.4.1）**：导航引导页 `RGBottomSheet` 依赖 `rx.subjects.BehaviorSubject`，`carnavi:9.0.2` 未带 RxJava 1.x；缺失导致 `NoClassDefFoundError` → `System.exit(10)`。
+- **Glide 4（2026-12-03 真机确认、`09d23d3` 修复）**：`BNGlide4`（`BNGlide4RequestBuilder.buildOptions`）在导航闲置约 2–3 分钟由 `RGFullViewBtn` 触发图标加载时，依赖 `com.bumptech.glide.request.RequestOptions`；缺失同样触发 `NoClassDefFoundError` → `System.exit(10)`。
+- 决策：**必须同时保留 `io.reactivex:rxjava:1.3.8`、`com.github.bumptech.glide:glide:4.16.0` 与 `NaviSdkDependencyTest`**；不得以依赖精简为由移除。
 - `NavTrace.arm()`/`guarded()` 是取证/防回调杀进程措施，不是根因修复；保留。
 - 旧假设（`add_map=false` 地图归属、SUCCESS/TO_NAVI 时序、双地图销毁）已被 2.4.1 证据推翻；不要重新当作根因。
 
-## 5. 地图场景/日夜
+## 5. 地图场景/日夜（2026-12-04 更新）
 
 - 百度地图 SDK 与导航 SDK 共用进程级 native 引擎；`add_map=false` 不改变引擎归属。
-- 进入导航：`MapSceneController.enterNaviScene()`；退出：`restoreCruiseScene("pre-destroy"/"post-destroy"/"verify")`。
+- 进入导航：`MapSceneController.enterNaviScene()`；退出：`restoreCruiseScene("pre-destroy"/"post-destroy"/"verify", dark = appDark)` + `restoreTextureMapController(view, dark = appDark)`。
 - 退出清理必须无条件执行（即使 `guideManager` 已 null），否则路线/图钉/配色/比例尺会残留。
-- 导航日夜：`day/night/system`，默认 `day`；这是**工程默认**，用户尚未最终裁决；巡航底图恒浅色也是当前实现选择。
-- `setDayNightMode`/`setMap2DLook`/`setLayerMode`/`setCarLogoVisible` 属 `comapi` 层，只在 9.0.2 验证；升级 SDK 必须重新核对。
+- **全局外观模式与导航日夜已定稿（Q-05 已关闭，`9db33d5`）**：详见 §12.1–§12.2。
+- `setDayNightMode`/`setNightMode`/`setMap2DLook`/`setLayerMode`/`setCarLogoVisible`/`switchDayOrDarkTheme` 属 `comapi` 层，只在 9.0.2 验证；升级 SDK 必须重新核对。
 
 ## 6. 身份/名称/图标/地图视觉
 
@@ -305,3 +307,44 @@
 
 - 2.9.4/2.9.5 仍含 4 KB 对齐的 `libapp_BaiduNaviApplib.so`；保留 `pageSizeCompat`，等百度 SDK 更新。
 - 2.9.5 为当前开源发行基线；后续版本号不得使用 2.10.0。
+
+---
+
+## 12. post-v2.9.5 新增决策与技术边界（2026-12-04）
+
+### 12.1 百度 Map-Navi 9.0.2 自托管 `TextureMapView` 底图主题控制链与 `setMapType` 重置机制（字节码证实）
+
+- **底图深/浅色真实控制链路**：在 `ADD_MAP = false` 下，百度导航内部 `com.baidu.baidunavis.maplayer.a.a(boolean)` 只能操作导航 SDK 自己的 `MapSurfaceView`，访问不到我们自建的 `TextureMapView`；仅调 `BNMapController.setDayNightMode(5)` 不会让自建底图变黑。
+- **必需调用组合**：
+  1. 自建 `TextureMapView` 侧：`BaiduMap.setMapThemeMode(BMThemeMode.MapThemeModeDark / MapThemeModeDefault)`（主题 ID `21` / `1`）+ `MapController.switchDayOrDarkTheme(21/1, dark)`（封装于 `MapSceneController.applyMapTheme`）；
+  2. 导航 SDK 侧：`BaiduNaviManagerFactory.getProfessionalNaviSettingManager().setDayNightMode(DAY_NIGHT_MODE_AUTO=1 / DAY=2 / NIGHT=3, 0)` + `BNMapController.setNightMode(dark)` + `BNMapController.setDayNightMode(STYLE_NAV_NIGHT/DAY)`。
+- **`setMapType` 重置陷阱**：反汇编 `BaseMapInner` 证实 `BaiduMap.setMapType(BaiduMap.MAP_TYPE_NORMAL)` 内部会写回 `MapController.setMapTheme(1, Bundle)` 将底图切回白天。**硬规则：任何 `setMapType(MAP_TYPE_NORMAL)` 之后都必须立即重新调用 `MapSceneController.applyMapTheme(view, dark)`**。
+
+### 12.2 全局外观模式与导航夜间防眩目联动（关闭 Q-05，`9db33d5`）
+
+- 设置页移除「导航地图日夜」，改为全局 **「外观模式」**：`跟随系统`（默认）/ `浅色模式` / `深色模式`（旧键 `map_day_night` 的 `"day"`/`"night"` 自动迁移至 `appearance_mode`）。
+- 联动规则由纯函数 `ThemePolicy.resolve` 唯一裁决（6 条单测锁定）：
+  - **深色模式**：全天强制全局 UI 深色 + 巡航/导航底图深色 + 导航 `DAY_NIGHT_MODE_NIGHT (3)`；拦截 SDK 回调切回白天。
+  - **浅色模式**：全局 UI 与巡航底图保持浅色；进入导航自动启用 `DAY_NIGHT_MODE_AUTO (1)` 夜间防眩目（优先跟随 SDK `onDayNightChanged`，初始/兜底 `18:00–06:00`），夜间自动切深色底图 + 深色 `NavHud` + 浅色状态栏图标，退出导航立即恢复浅色。
+  - **跟随系统**：随系统深浅色变化；系统夜晚仍为浅色时，进入导航同样触发上述夜间防眩目。
+- 切换采用 Compose StateFlow 驱动 `SpeedLimitMeterTheme(darkTheme)` + 窗口背景色 + `WindowCompat` 状态栏图标适配，不调用会重建 Activity 并破坏 `TextureMapView`/系统深浅色真值的 `AppCompatDelegate.setDefaultNightMode`。
+
+### 12.3 退出导航浏览态参数纠偏（`09d23d3`，待真机复核 MAP-01）
+
+- 字节码确认 `NavMapManager.handleMapThemeAndScene(1)` / `setNaviMapMode(1)` 中的 `1`（`MapTypeEnum.NORMAL`）是专业导航态（`mapToNav=true`），普通浏览态参数应为 **`0`**（`NAVI_MAP_MODE_BROWSE`）。
+- 退出导航现已改为 `handleMapThemeAndScene(0, 0)`、`setNaviMapMode(0)`、`removeNaviMapListener()`、`handleRoadCondition(0)`、`NavMapModeManager.restoreMapMode()`、`BNRouteGuider.setBrowseStatus(true)` 及 `MapController.forceSetMapThemeScene(themeId, 0, Bundle)` + `setMapControlMode(DEFAULT)`。仍严禁重建 `TextureMapView`；是否彻底恢复 POI 与单指拖动**待真机验证**。
+
+### 12.4 设置页与数据服务页独立 Activity 化（`c6b614b`）
+
+- 设置页与「数据服务与密钥」不再以 Compose `AnimatedVisibility` 浮层叠在 `CruiseScreen` 之上（此前会在首帧冷组合时叠加底层 `TextureMapView` 的 `Offscreen` + `DstOut` 逐帧合成导致转场掉帧，且与原生 Activity 弹簧曲线不一致）。
+- 现已拆分为 `SettingsActivity` 与 `DataServicesActivity`（`Theme.SpeedLimitMeter.Page`），与 `AccelActivity` 及两个诊断页共享完全一致的系统硬件合成转场，返回栈自动保留滚动位置。
+- `SettingsRepository.latest` 内存缓存消除新 Activity 首帧开关闪烁；`AppSigningInfo.sha1` 内存缓存并在 `Dispatchers.IO` 异步加载，避免首帧主线程 `PackageManager` IPC 阻塞。
+
+### 12.5 Compose 触摸防护与 Kotlin 初始化顺序边界（`0b18a2c`）
+
+- **禁止**在 Compose 父容器使用 `awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }` 阻止触摸穿透——该做法先于子控件 `Final` 阶段消费事件，会导致所有子按钮/开关/滚动失效；需阻断穿透时使用 Material3 `Surface` 同款的 `.pointerInput(Unit) {}` 或独立 Activity。
+- **禁止**在 Kotlin 类中把 `init {}` 块引用的属性（如 `MutableStateFlow`）声明在 `init {}` 之后（曾在 `AccelViewModel` 触发打开即 NPE 闪退）。
+
+### 12.6 设置页极简风格与开源仓库入口（`1e35c78`、`6b5f56d`）
+
+- 用户明确设置页须保持简洁风格：不堆砌说明性小字副标题与卡片底部注释，保持单行统一节奏；底部「关于」提供可点击的 GitHub 开源项目链接 `https://github.com/zouhhx/Velora`。
