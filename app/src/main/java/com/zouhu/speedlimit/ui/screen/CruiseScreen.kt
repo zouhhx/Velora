@@ -2,14 +2,17 @@ package com.zouhu.speedlimit.ui.screen
 
 import android.app.Activity
 import android.content.Intent
+import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +20,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,16 +29,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,21 +51,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
@@ -79,19 +86,20 @@ import com.zouhu.speedlimit.ui.nav.NavStartGate
 import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.SlmMotion
 import com.zouhu.speedlimit.ui.theme.SpeedLimitMeterTheme
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
+import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.Calendar
 import kotlin.math.roundToInt
-
-private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun CruiseScreen(viewModel: CruiseViewModel) {
     val context = LocalContext.current
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
-    var wasMapExpanded by remember { mutableStateOf(false) }
     var mapSettled by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     val startGate = remember { NavStartGate() }
@@ -101,12 +109,8 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         startGate.cancel()
         pendingStart = 0
     }
-    // Bumped by the 归中 button and when the map page collapses, so the shared map view
-    // returns to the car instead of leaving the home corner map where the user browsed.
+    // Bumped by the full-screen 归中 button to return the camera to the car at default driving zoom.
     var recenterKey by remember { mutableStateOf(0) }
-    // 归中 button restores the default zoom; collapsing the map only re-centres so the
-    // home corner map does not change scale while animating.
-    var recenterResetZoom by remember { mutableStateOf(true) }
     val mapProgress = remember { Animatable(0f) }
 
     // Navigation lives inside the expanded map page (no separate nav screen).
@@ -235,26 +239,27 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         }
     }
 
-    LaunchedEffect(mapExpanded) {
-        mapProgress.animateTo(
-            if (mapExpanded) 1f else 0f,
-            tween(620, easing = SlmEase),
-        )
-    }
-    LaunchedEffect(mapExpanded) {
-        if (!mapExpanded && wasMapExpanded) {
-            // Only re-center when returning from an expanded map (never on cold launch),
-            // and wait for the 620 ms zoom-continuity animation so pan does not race zoom.
-            delay(640)
-            recenterResetZoom = false
-            recenterKey += 1
-        }
-        wasMapExpanded = mapExpanded
-        if (mapExpanded) {
-            delay(640)
-            mapSettled = true
-        } else {
+    val reducedMotion = rememberReducedMotion()
+    val mapHitInteraction = remember { MutableInteractionSource() }
+    val mapHitPressed by mapHitInteraction.collectIsPressedAsState()
+    val mapPressScaleState = animateFloatAsState(
+        targetValue = if (mapHitPressed && !mapExpanded && !reducedMotion) 0.985f else 1f,
+        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.PressSpring),
+        label = "cornerMapPressScale",
+    )
+
+    LaunchedEffect(mapExpanded, reducedMotion) {
+        val expanding = mapExpanded
+        if (!expanding) {
+            // Immediately disable map drag gestures while collapsing.
             mapSettled = false
+        }
+        val result = mapProgress.animateTo(
+            targetValue = if (expanding) 1f else 0f,
+            animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.InteractiveSpring),
+        )
+        if (result.endReason == AnimationEndReason.Finished && expanding) {
+            mapSettled = true
         }
     }
 
@@ -270,6 +275,7 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         MapTransitionLayer(
             viewModel = viewModel,
             progress = mapProgress,
+            pressScaleState = mapPressScaleState,
             showStatic = mapSettled,
             loadStatic = mapExpanded,
             landscape = landscape,
@@ -282,21 +288,25 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
             navFullView = nav.fullView,
             darkMap = resolvedTheme.mapDark,
             recenterKey = recenterKey,
-            recenterZoomReset = recenterResetZoom,
+            recenterZoomReset = true,
             modifier = Modifier.fillMaxSize(),
         )
+
+        val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+        val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+        val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.InteractiveSpring)
+        val exitScale = SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140))
 
         AnimatedVisibility(
             visible = !mapExpanded,
             modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(434, easing = SlmEase)) +
-                scaleIn(tween(620, easing = SlmEase), initialScale = 0.98f),
-            exit = fadeOut(tween(434, easing = SlmEase)) +
-                scaleOut(tween(620, easing = SlmEase), targetScale = 0.98f),
+            enter = fadeIn(enterFade) + scaleIn(enterScale, initialScale = 0.98f),
+            exit = fadeOut(exitFade) + scaleOut(exitScale, targetScale = 0.98f),
         ) {
             CruiseLayer(
                 viewModel = viewModel,
                 landscape = landscape,
+                mapHitInteraction = mapHitInteraction,
                 onOpenMap = { mapExpanded = true },
             )
         }
@@ -304,12 +314,13 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
         AnimatedVisibility(
             visible = mapExpanded,
             modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(527, easing = SlmEase)),
-            exit = fadeOut(tween(527, easing = SlmEase)),
+            enter = fadeIn(enterFade),
+            exit = fadeOut(exitFade),
         ) {
             MapChromeHost(
                 viewModel = viewModel,
                 live = mapExpanded,
+                settled = mapSettled,
                 showSearch = showSearch,
                 onClose = { collapseMap() },
                 onOpenSettings = {
@@ -333,7 +344,6 @@ fun CruiseScreen(viewModel: CruiseViewModel) {
                     showSearch = false
                 },
                 onRecenter = {
-                    recenterResetZoom = true
                     recenterKey += 1
                 },
                 navSource = navSource,
@@ -382,6 +392,7 @@ private fun NaviGuideHost(navSource: BaiduNavSource, modifier: Modifier = Modifi
 private fun MapTransitionLayer(
     viewModel: CruiseViewModel,
     progress: Animatable<Float, AnimationVector1D>,
+    pressScaleState: State<Float>,
     showStatic: Boolean,
     loadStatic: Boolean,
     landscape: Boolean,
@@ -397,43 +408,55 @@ private fun MapTransitionLayer(
 ) {
     val homeScale = if (landscape) 1f else 0.38f
     Box(
-        modifier.fillMaxSize().graphicsLayer {
-            val p = progress.value.coerceIn(0f, 1f)
-            if (landscape) {
-                translationX = (1f - p) * size.width / 2f
-            } else {
-                val scale = homeScale + (1f - homeScale) * p
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(1f, 0f)
+        modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = progress.value.coerceIn(0f, 1f)
+                val press = if (p < 0.05f) pressScaleState.value else 1f
+                if (landscape) {
+                    translationX = (1f - p) * size.width / 2f
+                    scaleX = press
+                    scaleY = press
+                    transformOrigin = TransformOrigin(1f, 0.5f)
+                } else {
+                    val scale = (homeScale + (1f - homeScale) * p) * press
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(1f, 0f)
+                }
+                // Release the fullscreen offscreen FBO once fully expanded so browsing and
+                // guidance do not pay extra offscreen VRAM bandwidth every frame.
+                compositingStrategy = if (p < 0.999f) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
             }
-            compositingStrategy = CompositingStrategy.Offscreen
-        }.drawWithContent {
-            drawContent()
-            val a = (1f - progress.value).coerceIn(0f, 1f)
-            // Erase the map's OWN left/bottom edge alpha to transparent (inside the
-            // map's offscreen layer) so the page background shows through. Being part
-            // of the map layer itself, it can never be mis-ordered against the map.
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = a),
-                    0.13f to Color.Black.copy(alpha = a * 0.5f),
+            .drawWithCache {
+                val horizontalFade = Brush.horizontalGradient(
+                    0f to Color.Black,
+                    0.13f to Color.Black.copy(alpha = 0.5f),
                     0.42f to Color.Transparent,
                     1f to Color.Transparent,
-                ),
-                blendMode = BlendMode.DstOut,
-            )
-            if (!landscape) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.78f to Color.Transparent,
-                        0.90f to Color.Black.copy(alpha = a * 0.5f),
-                        1f to Color.Black.copy(alpha = a),
-                    ),
-                    blendMode = BlendMode.DstOut,
                 )
-            }
-        },
+                val verticalFade = Brush.verticalGradient(
+                    0.78f to Color.Transparent,
+                    0.90f to Color.Black.copy(alpha = 0.5f),
+                    1f to Color.Black,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    val a = (1f - progress.value).coerceIn(0f, 1f)
+                    if (a > 0.001f) {
+                        // Erase the map's OWN left/bottom edge alpha to transparent inside
+                        // its offscreen layer so the page background shows through.
+                        drawRect(brush = horizontalFade, alpha = a, blendMode = BlendMode.DstOut)
+                        if (!landscape) {
+                            drawRect(brush = verticalFade, alpha = a, blendMode = BlendMode.DstOut)
+                        }
+                    }
+                }
+            },
     ) {
         MapLayerHost(
             viewModel = viewModel,
@@ -458,9 +481,11 @@ private fun MapTransitionLayer(
 private fun CruiseLayer(
     viewModel: CruiseViewModel,
     landscape: Boolean,
+    mapHitInteraction: MutableInteractionSource,
     onOpenMap: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val view = LocalView.current
     Box(Modifier.fillMaxSize()) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
@@ -471,16 +496,26 @@ private fun CruiseLayer(
             CruiseContent(state, false, Modifier.fillMaxSize())
         }
 
-        // The map region itself is the entry (tap the map to open it), matching the HTML map-hit.
+        // The map region itself is the entry (tap the map to open it), with ripple suppressed
+        // so the borderless corner map never flashes a rectangular gray ripple block.
         Box(
             Modifier
                 .align(if (landscape) Alignment.CenterEnd else Alignment.TopEnd)
                 .then(
-                    // HTML map-hit is 44% x 38% in portrait and the whole right half in landscape.
-                    if (landscape) Modifier.fillMaxHeight().fillMaxWidth(0.5f)
-                    else Modifier.fillMaxWidth(0.44f).fillMaxHeight(0.38f)
+                    if (landscape) {
+                        Modifier.fillMaxHeight().fillMaxWidth(0.5f)
+                    } else {
+                        Modifier.statusBarsPadding().fillMaxWidth(0.44f).fillMaxHeight(0.36f)
+                    }
                 )
-                .clickable(onClick = onOpenMap)
+                .clickable(
+                    interactionSource = mapHitInteraction,
+                    indication = null,
+                    onClickLabel = "展开地图",
+                ) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onOpenMap()
+                }
         )
     }
 }
@@ -520,21 +555,16 @@ private fun MapLayerHost(
     recenterZoomReset: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val lifecycleOwner = LocalLifecycleOwner.current
     val initialTarget = remember(viewModel) {
         val s = viewModel.state.value
         MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
     }
-    var target by remember(viewModel) { mutableStateOf(initialTarget) }
-    LaunchedEffect(viewModel, lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                val s = viewModel.state.value
-                target = MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
-                delay(500)
-            }
-        }
+    val targetFlow = remember(viewModel) {
+        viewModel.state
+            .map { s -> MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM) }
+            .distinctUntilChanged()
     }
+    val target by targetFlow.collectAsStateWithLifecycle(initialValue = initialTarget)
     MapLayer(
         ak = target.ak,
         latitude = target.latitude,
@@ -562,6 +592,7 @@ private fun MapLayerHost(
 private fun MapChromeHost(
     viewModel: CruiseViewModel,
     live: Boolean,
+    settled: Boolean,
     showSearch: Boolean,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -576,7 +607,6 @@ private fun MapChromeHost(
     cruise: CruiseUiState,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val initialStatus = remember(viewModel) {
         val s = viewModel.state.value
         MapStatus(
@@ -586,24 +616,27 @@ private fun MapChromeHost(
             trafficLight = s.trafficLight,
         )
     }
-    var status by remember(viewModel) { mutableStateOf(initialStatus) }
-    LaunchedEffect(viewModel, live, lifecycleOwner) {
-        if (!live) return@LaunchedEffect
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // No text invalidation during the transform; resume the live speed once it settles.
-            delay(560)
-            while (true) {
-                val s = viewModel.state.value
-                status = MapStatus(
+    val statusFlow = remember(viewModel) {
+        viewModel.state
+            .map { s ->
+                MapStatus(
                     speedKmh = s.speedKmh,
                     limit = s.limit,
                     over = s.overSpeed == OverSpeedState.OVER || s.overSpeed == OverSpeedState.SEVERE,
                     trafficLight = s.trafficLight,
                 )
-                delay(120)
             }
+            .distinctUntilChanged()
+    }
+    val liveStatus by statusFlow.collectAsStateWithLifecycle(initialValue = initialStatus)
+    var frozenStatus by remember(viewModel) { mutableStateOf(initialStatus) }
+    // Avoid text invalidation during the expand spring; resume live Flow as soon as settled.
+    LaunchedEffect(live, settled, liveStatus) {
+        if (settled || !live) {
+            frozenStatus = liveStatus
         }
     }
+    val status = if (settled) liveStatus else frozenStatus
     LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
 
     Box(Modifier.fillMaxSize()) {
@@ -642,73 +675,69 @@ private fun MapChromeHost(
 
 @Composable
 private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Modifier = Modifier) {
+    val reducedMotion = rememberReducedMotion()
     // Interval UI is governed by the interval state machine itself, not the nearest
     // point camera type (a regular speed camera inside a section must not hide the avg ring).
-    val inside = state.interval.phase == IntervalPhase.INSIDE
+    val showAvg = state.interval.phase == IntervalPhase.INSIDE && state.intervalAvgVisible
     val gaugeSize = if (landscape) 180.dp else 296.dp
     val avgSize = if (landscape) 104.dp else 128.dp
     val signSize = gaugeSize * if (landscape) 0.311f else 0.243f
-    val topPad = if (landscape) 18.dp else 54.dp
-    val bottomPad = if (landscape) 16.dp else 30.dp
-    val avgGap by animateDpAsState(if (inside) 26.dp else 0.dp, tween(500, easing = SlmEase))
-    val avgEnter = fadeIn(tween(500, easing = SlmEase)) +
-        scaleIn(tween(500, easing = SlmEase), initialScale = 0.85f)
-    val avgExit = fadeOut(tween(300, easing = SlmEase)) +
-        scaleOut(tween(300, easing = SlmEase), targetScale = 0.85f)
-    // Gauge appearance mirrors the map's restrained fade+scale. Only the entrance/
-    // exit transition is added here; SpeedGauge's layout, type and weight stay frozen.
-    val gaugeEnter = fadeIn(tween(434, easing = SlmEase)) +
-        scaleIn(tween(620, easing = SlmEase), initialScale = 0.98f)
-    val gaugeExit = fadeOut(tween(300, easing = SlmEase)) +
-        scaleOut(tween(420, easing = SlmEase), targetScale = 0.98f)
+    val verticalPad = if (landscape) 10.dp else 14.dp
+    val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+    val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+    val avgEnter = fadeIn(enterFade) +
+        scaleIn(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring), initialScale = 0.88f)
+    val avgExit = fadeOut(exitFade) +
+        scaleOut(SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140)), targetScale = 0.90f)
 
     Column(
-        modifier = modifier.padding(top = topPad, bottom = bottomPad),
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(top = verticalPad, bottom = verticalPad),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (landscape) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // No gauge without a live, accuracy-checked satellite speed. The
-                    // absence of the element *is* the status — no "unknown" wording.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.animateContentSize(
+                        SlmMotion.motionOrSnap(reducedMotion, SlmMotion.interactiveSpring()),
+                    ),
+                ) {
+                    GaugeWithSign(state, gaugeSize, signSize)
                     AnimatedVisibility(
-                        visible = state.showSpeed,
-                        enter = gaugeEnter,
-                        exit = gaugeExit,
-                    ) {
-                        GaugeWithSign(state, gaugeSize, signSize)
-                    }
-                    Spacer(Modifier.width(avgGap))
-                    AnimatedVisibility(
-                        visible = inside && state.intervalAvgVisible,
+                        visible = showAvg,
                         enter = avgEnter,
                         exit = avgExit,
                     ) {
-                        IntervalAvgCircle(
-                            state.interval.avgKmh.roundToInt(), state.intervalAvg, state.intervalLimit,
-                            diameter = avgSize,
-                        )
+                        Box(Modifier.padding(start = 26.dp)) {
+                            IntervalAvgCircle(
+                                state.interval.avgKmh.roundToInt(), state.intervalAvg, state.intervalLimit,
+                                diameter = avgSize,
+                            )
+                        }
                     }
                 }
             } else {
-                val showAvg = inside && state.intervalAvgVisible
-                val portraitGauge = if (showAvg) {
+                val targetPortraitGauge = if (showAvg) {
                     minOf(gaugeSize, (maxHeight - avgSize - 24.dp).coerceAtLeast(160.dp))
                 } else {
                     minOf(gaugeSize, (maxHeight - 12.dp).coerceAtLeast(160.dp))
                 }
+                val portraitGauge by animateDpAsState(
+                    targetValue = targetPortraitGauge,
+                    animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.interactiveSpring()),
+                    label = "portraitGaugeSize",
+                )
                 val portraitSign = portraitGauge * 0.243f
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                    modifier = Modifier.animateContentSize(
+                        SlmMotion.motionOrSnap(reducedMotion, SlmMotion.interactiveSpring()),
+                    ),
                 ) {
-                    AnimatedVisibility(
-                        visible = state.showSpeed,
-                        enter = gaugeEnter,
-                        exit = gaugeExit,
-                    ) {
-                        GaugeWithSign(state, portraitGauge, portraitSign)
-                    }
+                    GaugeWithSign(state, portraitGauge, portraitSign)
                     AnimatedVisibility(
                         visible = showAvg,
                         enter = avgEnter,
@@ -724,7 +753,10 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring())),
         ) {
             LaneGuide(
                 lanes = state.lanes,
@@ -751,7 +783,12 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
 @Composable
 private fun GaugeWithSign(state: CruiseUiState, gaugeSize: androidx.compose.ui.unit.Dp, signSize: androidx.compose.ui.unit.Dp) {
     Box(contentAlignment = Alignment.Center) {
-        SpeedGauge(state.speedKmh, state.overSpeed, diameter = gaugeSize)
+        SpeedGauge(
+            speedKmh = state.speedKmh,
+            overSpeed = state.overSpeed,
+            diameter = gaugeSize,
+            hasSpeed = state.showSpeed,
+        )
         LimitSign(
             state.limit,
             modifier = Modifier.align(Alignment.CenterStart).offset(x = (-6).dp),

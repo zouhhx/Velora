@@ -129,6 +129,22 @@
     - `res/values/themes.xml`（`@color/ic_launcher_bg` + `windowLightStatusBar=true`）与新建 `res/values-night/themes.xml`（`@color/ic_launcher_bg` + `windowLightStatusBar=false`）。
     - `ui/component/SlmTopBar.kt` 导出：`@Composable fun SlmBackButton(onClick: () -> Unit, modifier: Modifier = Modifier, contentDescription: String = "返回")` 与 `@Composable fun SlmTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {})`。
   - **后续阶段提示**：Compose `1.10.0` 已对 `Path.quadraticBezierTo` 发出废弃提示（建议 `quadraticTo`），阶段 2/3 改造 `MapBackdrop`、`LaneGuide`、`NavHud` 时可顺手替换消除警告。
-- **阶段 2**：[待执行]
+- **阶段 2**（2026-12-04 已完成；`assembleDebug` + `testDebugUnitTest` + `compileDebugAndroidTestKotlin` 全部通过，已导出 `dist/Velora-preview-debug.apk`）：
+  - **双表盘物理动效与 0 重组预警（`S2-1`、`S2-2`、`S2-3`）**：
+    - `SpeedGauge.kt`：新增 `hasSpeed: Boolean = true` 支持无星搜星静默底轨 + 轻呼吸 `"—"` / `"定位中"` 占位（消灭冷启动/地库白屏死等）；进度弧接 `SlmMotion.GaugeSpring` 且在 `Canvas` 绘制期读 `State<Float>.value`；超速染红用 `lerp` 平滑渐变；主数字接 `SlmTypeTokens.heroNumber`（`Inter + tnum + -0.04em + 0.95em`），`"KM/H"` 改 `colors.muted` 并补 `start = 1.5.dp` 光学居中；原 `rememberSevereBlinkAlpha` 重构为 `internal fun rememberSeverePulseAlpha(active: Boolean, label: String): State<Float>`（`SineBreathEasing` 900ms 轻呼吸 + `reducedMotion` 常亮 + 0 重组同步驱动主圆弧/数字/徽章，并叠加进入 `SEVERE` 时的单次 `1.035f` 冲击弹簧微弹）。
+    - `IntervalAvgCircle.kt`：进度弧接 `GaugeSpring`、超速平滑 `lerp`、底轨统一 `colors.gaugeTrack`、标签字号钳制 `≥11.sp`、接入 `heroNumber` 与 0 重组 `rememberSeverePulseAlpha`。
+    - `StatusBadge.kt`：新增可选 `pulseAlpha: State<Float>? = null` 与主表盘完全同频；消除组合期写 `lastState`（改 `SideEffect`）；`OVER ↔ SEVERE` 用 `animateColorAsState` + `colors.redDim` + `animateContentSize(snappySpring)` + `AnimatedContent` 平滑过渡，最小字号升至 `11.sp`。
+  - **地图可打断弹簧、Flow 替换轮询与 120fps 渲染管线（`S2-4`、`S2-5`）**：
+    - `CruiseScreen.kt`：`mapProgress` 改可打断 `SlmMotion.InteractiveSpring`，用 `AnimationEndReason.Finished` 替代 `delay(640)` / `delay(560)` 驱动 `mapSettled` 与收起归中；`MapLayerHost` 与 `MapChromeHost` 移除 `while(true){delay}` 改为 `Flow.map{}.distinctUntilChanged().collectAsStateWithLifecycle()`（展开中通过 `settled` 冻结文本快照）；`MapTransitionLayer` 在 `progress >= 0.999f` 释放 `CompositingStrategy.Offscreen` FBO 并用 `drawWithCache` 缓存渐变 `Brush`；角落地图热区关默认 Ripple、补 `statusBarsPadding()`、按下以 `PressSpring` 驱动小地图微缩 `0.985f` + `CLOCK_TICK` 触觉。
+    - `MapScreen.kt`：`MAP_ZOOM_ANIM_MS` 由 `620` 对齐至 `380` 匹配弹簧收敛；`MapEdgeBlur` 合并为单层 1/4 分辨率模糊 + 预计算静态 `64×64` 联合蒙版 `MapEdgeUnionMask` + 二次曲线衰减（零每帧 `Brush` 分配、GPU 模糊减半）。
+    - `TrafficLightCapsule.kt`：保留本地墙钟倒计时但跳过 `>300m` 不可见协程并按 `LightRow` 相等去重（重组降至 ≤1 次/秒）；黄闪改为 0 重组 `rememberFlashingAlphaState` + `graphicsLayer`；新增可选 `fromTop: Boolean = false`（`MapChrome` 传入 `true`）。
+  - **安全区适配与胶囊平滑让位（`S2-6`、`S2-7`）**：
+    - `CruiseScreen.kt`：`CruiseContent` 接入 `WindowInsets.safeDrawing`；竖屏 `portraitGauge` 接 `animateDpAsState(interactiveSpring)`；横屏/竖屏表盘容器与底部胶囊栈均挂 `animateContentSize`；消除 `avgGap`/`leadingGap`/`floatGap` 全部 3 处 `Spacer(Modifier.width(animatedDp))`。
+    - `MapBackdrop.kt`：修复横屏 2x 过放大与描边溢出（`clipRect` + `drawWithCache` 路径缓存），并将 `quadraticBezierTo` 替换为 `quadraticTo`。
+    - `CruiseScreen.kt` / `CameraCapsule.kt` / `TrafficLightCapsule.kt` / `LaneGuide.kt`：清除全部 4 处重复 `SlmEase`，胶囊统一去掉子项 `expandVertically`/`shrinkVertically`，改为短促不对称弹簧入退场（入场 `FadeInSpec + SnappySpring` 方向位移，退场 `FadeOutSpec + 140ms scaleOut`）。
+  - **阶段 2 实机补充精修（2026-12-04）**：
+    - 地图缩略图重影与快切偏移根治（方案 A）：`MapScreen.kt` 严格限定仅首页静止态（`!detail && !navActive && !preview`）截取模糊快照；`onMapStatusChangeStart` 与切换 `detail` 立即递增 `snapshotGeneration` 并使旧快照失活（过渡期零毫秒重影，由外层 `DstOut` 羽化兜底）；收起地图合并为单次原子动画 `newLatLngZoom(target, HOME_MAP_ZOOM, 380ms)`（无有效定位时降级 `zoomTo(HOME_MAP_ZOOM, 380ms)`，并附带 `380+60ms` 兜底抓图防 SDK 零位移不回调）；落稳后 `60ms` 抓新快照并以 `180ms` 平滑淡入（减动效态 `snap()`）；`CruiseScreen.kt` 移除收起后的第二段 `recenterKey`，全屏右下角手动定位按钮归中功能完整保留。
+    - `SpeedGauge.kt` 无定位占位精简：删除 `"定位中"` 文字，保留原占位高度、静默浅灰圆环与 `"—"` 呼吸动画、`"KM/H"` 及定位成功后的平滑过渡。
+  - **阶段 3 交接提示**：`TrafficLightCapsule` 已支持 `fromTop` 与 `tnum`；`LaneGuide` 仅改了入退场动效，阶段 3 做 `S3-5` 合并时需按全局决策 0.6 以 `NavHud.kt` 新版矢量为准。
 - **阶段 3**：[待执行]
 - **阶段 4**：[待执行]

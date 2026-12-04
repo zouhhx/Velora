@@ -1,15 +1,13 @@
 package com.zouhu.speedlimit.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,10 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,12 +33,15 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
-
-private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmShapes
+import com.zouhu.speedlimit.ui.theme.SlmTypeTokens
+import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
 
 @Composable
 fun CameraCapsule(
@@ -55,28 +54,34 @@ fun CameraCapsule(
     compact: Boolean = false,
 ) {
     val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
     val gap = if (compact) 9.dp else 12.dp
     val signSize = if (compact) 32.dp else 40.dp
     val iconSize = if (compact) 18.dp else 22.dp
-    val fontSize = if (compact) 11.5.sp else 13.5.sp
+    val fontSize = if (compact) 12.sp else 14.sp
     val hasValidLimit = limit != null && limit > 0
-    val leadingGap by animateDpAsState(if (hasValidLimit) gap else 0.dp, tween(450, easing = SlmEase))
+    val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+    val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+    val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring)
+    val enterSlide = SlmMotion.motionOrSnap<IntOffset>(reducedMotion, SlmMotion.snappySpring())
+    val exitScale = SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140))
+
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(400)) +
-            slideInVertically(tween(550, easing = SlmEase)) { it } +
-            expandVertically(tween(550, easing = SlmEase)),
-        exit = fadeOut(tween(300)) +
-            slideOutVertically(tween(450, easing = SlmEase)) { it } +
-            shrinkVertically(tween(450, easing = SlmEase)),
+        enter = fadeIn(enterFade) +
+            scaleIn(enterScale, initialScale = 0.94f) +
+            slideInVertically(enterSlide) { it / 3 },
+        exit = fadeOut(exitFade) +
+            scaleOut(exitScale, targetScale = 0.96f),
     ) {
         Row(
             modifier = Modifier
                 .padding(top = if (compact) 10.dp else 14.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(SlmShapes.pill)
                 .background(colors.surface)
-                .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                .border(0.5.dp, colors.hairlineStrong, SlmShapes.pill)
+                .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring()))
                 .padding(
                     start = if (compact) 7.dp else 10.dp,
                     end = if (compact) 15.dp else 20.dp,
@@ -86,15 +91,19 @@ fun CameraCapsule(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MiniLimitSign(limit, size = signSize)
-            Spacer(Modifier.width(leadingGap))
+            if (hasValidLimit) {
+                Spacer(Modifier.width(gap))
+            }
             CamIcon(cameraType, colors.red, Modifier.size(iconSize))
             Spacer(Modifier.width(gap))
             Text(
-                buildAnnotatedString {
+                text = buildAnnotatedString {
                     withStyle(SpanStyle(color = colors.text, fontWeight = FontWeight.Bold)) { append(distText) }
                     withStyle(SpanStyle(color = colors.muted)) { append(" 后 · $label") }
                 },
-                fontSize = fontSize,
+                style = SlmTypeTokens.tabular.copy(fontSize = fontSize),
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

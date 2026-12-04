@@ -1,14 +1,12 @@
 package com.zouhu.speedlimit.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,13 +31,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.domain.model.Lane
 import com.zouhu.speedlimit.domain.model.LaneDirection
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
-
-private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
 
 @Composable
 fun LaneGuide(
@@ -49,15 +48,21 @@ fun LaneGuide(
     cellHeight: Dp = 54.dp,
     cellMinWidth: Dp = 46.dp,
 ) {
+    val reducedMotion = rememberReducedMotion()
+    val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+    val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+    val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring)
+    val enterSlide = SlmMotion.motionOrSnap<IntOffset>(reducedMotion, SlmMotion.snappySpring())
+    val exitScale = SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140))
+
     AnimatedVisibility(
         visible = visible && lanes.isNotEmpty(),
         modifier = modifier,
-        enter = fadeIn(tween(400)) +
-            slideInVertically(tween(500, easing = SlmEase)) { it } +
-            expandVertically(tween(500, easing = SlmEase)),
-        exit = fadeOut(tween(300)) +
-            slideOutVertically(tween(450, easing = SlmEase)) { it } +
-            shrinkVertically(tween(450, easing = SlmEase)),
+        enter = fadeIn(enterFade) +
+            scaleIn(enterScale, initialScale = 0.94f) +
+            slideInVertically(enterSlide) { it / 3 },
+        exit = fadeOut(exitFade) +
+            scaleOut(exitScale, targetScale = 0.96f),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             lanes.forEach { lane ->

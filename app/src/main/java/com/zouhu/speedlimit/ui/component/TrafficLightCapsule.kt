@@ -1,18 +1,17 @@
 package com.zouhu.speedlimit.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,8 +40,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -51,9 +54,10 @@ import com.zouhu.speedlimit.domain.model.TrafficLightFlow
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.domain.model.TrafficLightState
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
+import com.zouhu.speedlimit.ui.theme.SlmMotion
+import com.zouhu.speedlimit.ui.theme.SlmTypeTokens
+import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
-
-private val SlmEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 private data class LightRow(
     val flow: TrafficLightFlow?,
@@ -61,87 +65,100 @@ private data class LightRow(
     val seconds: Int?,
 )
 
+private fun resolveLightRows(info: TrafficLightInfo?, nowMs: Long): List<LightRow> {
+    if (info == null || info.distanceM > 300.0) return emptyList()
+    val directions = info.directions
+    return if (directions.isNotEmpty()) {
+        directions
+            .sortedBy { it.flow.ordinal }
+            .mapNotNull { direction ->
+                val reading = TrafficLightResolver.resolve(
+                    TrafficLightInfo(
+                        distanceM = info.distanceM,
+                        timestampMs = info.timestampMs,
+                        phases = direction.phases,
+                    ),
+                    nowMs,
+                ) ?: return@mapNotNull null
+                if (reading.state == TrafficLightState.OFF ||
+                    reading.state == TrafficLightState.UNKNOWN
+                ) {
+                    null
+                } else {
+                    LightRow(direction.flow, reading.state, reading.seconds)
+                }
+            }
+    } else {
+        val reading = TrafficLightResolver.resolve(info, nowMs)
+        if (reading == null ||
+            reading.state == TrafficLightState.OFF ||
+            reading.state == TrafficLightState.UNKNOWN
+        ) {
+            emptyList()
+        } else {
+            listOf(LightRow(null, reading.state, reading.seconds))
+        }
+    }
+}
+
 @Composable
 fun TrafficLightCapsule(
     info: TrafficLightInfo?,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    fromTop: Boolean = false,
 ) {
     val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var nowMs by remember(info) { mutableStateOf(System.currentTimeMillis()) }
+    val inRange = info != null && info.distanceM <= 300.0
+    var rows by remember(info) {
+        mutableStateOf(resolveLightRows(info, System.currentTimeMillis()))
+    }
 
-    LaunchedEffect(info, lifecycleOwner) {
-        if (info == null) return@LaunchedEffect
+    // Local wall-clock countdown ticker: skipped when out of range (>300 m) and deduplicated
+    // on resolved LightRow equality so Compose recomposes at most once per integer second.
+    LaunchedEffect(info, inRange, lifecycleOwner) {
+        if (!inRange) {
+            if (rows.isNotEmpty()) rows = emptyList()
+            return@LaunchedEffect
+        }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                nowMs = System.currentTimeMillis()
+                val next = resolveLightRows(info, System.currentTimeMillis())
+                if (next != rows) rows = next
                 delay(250)
             }
         }
     }
 
-    val current = info
-    val rows = if (current == null) {
-        emptyList()
-    } else {
-        val directions = current.directions
-        if (directions.isNotEmpty()) {
-            directions
-                .sortedBy { it.flow.ordinal }
-                .mapNotNull { direction ->
-                    val reading = TrafficLightResolver.resolve(
-                        TrafficLightInfo(
-                            distanceM = current.distanceM,
-                            timestampMs = current.timestampMs,
-                            phases = direction.phases,
-                        ),
-                        nowMs,
-                    ) ?: return@mapNotNull null
-                    if (reading.state == TrafficLightState.OFF ||
-                        reading.state == TrafficLightState.UNKNOWN
-                    ) {
-                        null
-                    } else {
-                        LightRow(direction.flow, reading.state, reading.seconds)
-                    }
-                }
-        } else {
-            val reading = TrafficLightResolver.resolve(current, nowMs)
-            if (reading == null ||
-                reading.state == TrafficLightState.OFF ||
-                reading.state == TrafficLightState.UNKNOWN
-            ) {
-                emptyList()
-            } else {
-                listOf(LightRow(null, reading.state, reading.seconds))
-            }
-        }
-    }
-    val visible = current != null && current.distanceM <= 300.0 && rows.isNotEmpty()
+    val visible = inRange && rows.isNotEmpty()
     // Only run the infinite flashing transition when a flashing-yellow light is actually on screen.
-    val flash = if (visible && rows.any { it.state == TrafficLightState.FLASHING_YELLOW }) {
-        flashingAlpha()
-    } else {
-        1f
-    }
+    val flashState = rememberFlashingAlphaState(
+        active = visible && rows.any { it.state == TrafficLightState.FLASHING_YELLOW },
+    )
+    val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+    val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+    val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring)
+    val enterSlide = SlmMotion.motionOrSnap<IntOffset>(reducedMotion, SlmMotion.snappySpring())
+    val exitScale = SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140))
 
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(400)) +
-            slideInVertically(tween(550, easing = SlmEase)) { it } +
-            expandVertically(tween(550, easing = SlmEase)),
-        exit = fadeOut(tween(300)) +
-            slideOutVertically(tween(450, easing = SlmEase)) { it } +
-            shrinkVertically(tween(450, easing = SlmEase)),
+        enter = fadeIn(enterFade) +
+            scaleIn(enterScale, initialScale = 0.94f) +
+            slideInVertically(enterSlide) { if (fromTop) -it / 3 else it / 3 },
+        exit = fadeOut(exitFade) +
+            scaleOut(exitScale, targetScale = 0.96f),
     ) {
         Column(
             modifier = Modifier
                 .padding(top = if (compact) 8.dp else 12.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(colors.surface)
-                .border(1.dp, colors.text.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                .border(0.5.dp, colors.hairlineStrong, RoundedCornerShape(999.dp))
+                .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring()))
                 .padding(
                     horizontal = if (compact) 13.dp else 16.dp,
                     vertical = if (compact) 8.dp else 10.dp,
@@ -149,10 +166,9 @@ fun TrafficLightCapsule(
             verticalArrangement = Arrangement.spacedBy(if (rows.size > 1) 5.dp else 0.dp),
         ) {
             rows.forEach { row ->
-                val alpha = if (row.state == TrafficLightState.FLASHING_YELLOW) flash else 1f
                 LightLine(
                     row = row,
-                    alpha = alpha,
+                    flashState = if (row.state == TrafficLightState.FLASHING_YELLOW) flashState else null,
                     compact = compact,
                     showFlow = row.flow != null,
                 )
@@ -164,7 +180,7 @@ fun TrafficLightCapsule(
 @Composable
 private fun LightLine(
     row: LightRow,
-    alpha: Float,
+    flashState: State<Float>?,
     compact: Boolean,
     showFlow: Boolean,
 ) {
@@ -186,20 +202,20 @@ private fun LightLine(
         LightDot(
             lit = row.state == TrafficLightState.RED,
             color = colors.red,
-            alpha = alpha,
+            flashState = null,
             size = dotSize,
         )
         LightDot(
             lit = row.state == TrafficLightState.YELLOW ||
                 row.state == TrafficLightState.FLASHING_YELLOW,
             color = colors.amber,
-            alpha = alpha,
+            flashState = flashState,
             size = dotSize,
         )
         LightDot(
             lit = row.state == TrafficLightState.GREEN,
             color = colors.green,
-            alpha = alpha,
+            flashState = null,
             size = dotSize,
         )
         if (row.state != TrafficLightState.FLASHING_YELLOW &&
@@ -207,10 +223,14 @@ private fun LightLine(
         ) {
             Spacer(Modifier.width(if (compact) 3.dp else 4.dp))
             Text(
-                row.seconds.toString(),
+                text = row.seconds.toString(),
                 color = colors.text,
-                fontSize = if (compact) 14.5.sp else 18.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = SlmTypeTokens.tabular.copy(
+                    fontSize = if (compact) 14.5.sp else 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -262,29 +282,38 @@ private fun FlowGlyph(
 }
 
 @Composable
-private fun flashingAlpha(): Float {
+private fun rememberFlashingAlphaState(active: Boolean): State<Float> {
+    val reducedMotion = rememberReducedMotion()
+    if (!active || reducedMotion) {
+        return remember { mutableFloatStateOf(1f) }
+    }
     val transition = rememberInfiniteTransition(label = "trafficLightFlash")
-    val alpha by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 1f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(480), RepeatMode.Reverse),
+        targetValue = 0.28f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = SlmMotion.SineBreathEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
         label = "trafficLightFlashAlpha",
     )
-    return alpha
 }
 
 @Composable
 private fun LightDot(
     lit: Boolean,
     color: Color,
-    alpha: Float,
+    flashState: State<Float>?,
     size: Dp = 8.dp,
 ) {
     val colors = LocalSlmColors.current
     Box(
         Modifier
             .size(size)
+            .graphicsLayer {
+                alpha = if (lit && flashState != null) flashState.value else 1f
+            }
             .clip(CircleShape)
-            .background(if (lit) color.copy(alpha = alpha) else colors.text.copy(alpha = 0.12f)),
+            .background(if (lit) color else colors.text.copy(alpha = 0.12f)),
     )
 }
