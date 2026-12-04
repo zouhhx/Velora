@@ -137,4 +137,37 @@ class IntervalTrackerTest {
         val current = IntervalSnapshot()
         assertEquals(current, IntervalTracker.update(current, emptyList(), 10.0, 1.0))
     }
+
+    @Test
+    fun `inside exits at end even when behind-car start camera is still farther away`() {
+        // Past the midpoint of a 1000 m section: start is 997 m behind, end is 3 m ahead.
+        val next = IntervalTracker.update(
+            IntervalSnapshot(
+                phase = IntervalPhase.INSIDE,
+                traveledM = 950.0,
+                elapsedS = 95.0,
+                avgKmh = 36.0,
+                lengthM = 1000.0,
+            ),
+            listOf(start(997.0), end(3.0)),
+            speedMps = 10.0,
+            dtS = 1.0,
+        )
+        assertEquals(IntervalPhase.NONE, next.phase)
+    }
+
+    @Test
+    fun `approach acquiring late end uses difference not sum`() {
+        val next = IntervalTracker.update(
+            IntervalSnapshot(IntervalPhase.APPROACH, distanceToStartM = 300.0, lengthM = 0.0),
+            listOf(
+                start(300.0, offset = 100.0).copy(linkId = "link-1"),
+                end(1300.0, offset = 500.0).copy(linkId = "link-2"),
+            ),
+            speedMps = 10.0,
+            dtS = 1.0,
+        )
+        assertEquals(IntervalPhase.APPROACH, next.phase)
+        assertEquals(1000.0, next.lengthM, 0.01)
+    }
 }

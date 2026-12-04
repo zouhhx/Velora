@@ -59,7 +59,7 @@ internal class CruiseRequestPolicy(
         val due = when {
             first -> true
             moving -> nowMs - lastRequestAt >= movingIntervalMs
-            distance >= movementThresholdM -> true
+            distance >= movementThresholdM -> nowMs - lastRequestAt >= movingIntervalMs
             !hasValidRoadData -> nowMs - lastRequestAt >= stationaryIntervalMs
             else -> false
         }

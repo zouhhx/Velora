@@ -88,4 +88,13 @@ class CruiseRequestPolicyTest {
         assertTrue(afterSixty.request)
         assertTrue(afterSixty.detection)
     }
+
+    @Test
+    fun `movement without doppler speed is still rate limited to thirty seconds`() {
+        val policy = CruiseRequestPolicy()
+        assertTrue(policy.shouldRequest(t0, gps(speedKmh = 0.0, lat = 32.0), false).request)
+        // Moved > 25 m in 5 s without Doppler speed (e.g. FUSED fix with speed = 0).
+        assertFalse(policy.shouldRequest(t0 + 5_000, gps(speedKmh = 0.0, lat = 32.001), true).request)
+        assertTrue(policy.shouldRequest(t0 + 30_000, gps(speedKmh = 0.0, lat = 32.001), true).request)
+    }
 }

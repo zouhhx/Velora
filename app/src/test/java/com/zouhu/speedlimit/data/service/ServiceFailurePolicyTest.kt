@@ -40,4 +40,16 @@ class ServiceFailurePolicyTest {
         assertEquals(30_000L, ServiceFailurePolicy.retryDelayMs(ServiceFailureKind.TRANSIENT, 9))
         assertFalse(ServiceFailurePolicy.isServicePaused(ServiceFailureKind.TRANSIENT))
     }
+
+    @Test
+    fun `ephemeral port containing 302 stays transient and qps 401 is quota not auth`() {
+        assertEquals(
+            ServiceFailureKind.TRANSIENT,
+            ServiceFailurePolicy.classify(java.io.IOException("Failed to connect to /1.2.3.4:53024")),
+        )
+        assertEquals(
+            ServiceFailureKind.QUOTA,
+            ServiceFailurePolicy.classify(401, "当前并发量已经超过约定并发配额，限制访问"),
+        )
+    }
 }

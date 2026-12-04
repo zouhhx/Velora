@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -279,12 +280,12 @@ class BaiduCruiseProvider(
     private fun clearState(setOffline: Boolean = true) {
         synchronized(roadLock) {
             dataGeneration++
+            lastGpsAt = 0L
+            intervalCooldownUntil = 0L
             _roadData.value = RoadData()
         }
         latestGps = null
         synchronized(trackLock) { track.clear() }
-        lastGpsAt = 0L
-        intervalCooldownUntil = 0L
         if (setOffline) _status.value = ConnectionStatus.OFFLINE
     }
 
@@ -344,6 +345,7 @@ class BaiduCruiseProvider(
             val updated = current.copy(
                 cameras = cameras,
                 interval = interval,
+                cameraSpeedLimit = nearest?.speedLimit?.takeIf { it > 0 },
                 intervalSpeedLimit = intervalSpeedLimit,
                 cameraAhead = nearest != null,
                 cameraType = nearest?.type ?: CameraType.OTHER,
@@ -351,6 +353,12 @@ class BaiduCruiseProvider(
             )
             if (updated != current) _roadData.value = updated
         }
+    }
+
+    override fun close() {
+        stopCruise()
+        api.cancelCurrent()
+        scope.cancel()
     }
 
     private companion object {

@@ -23,11 +23,11 @@ object ServiceFailurePolicy {
     const val MAX_TRANSIENT_BACKOFF_MS = 30_000L
 
     private val quotaWords = listOf(
-        "302",
         "quota",
         "配额",
         "超限",
         "天配额",
+        "并发",
     )
     private val authWords = listOf(
         "权限",
@@ -52,10 +52,12 @@ object ServiceFailurePolicy {
     fun classify(status: Int?, message: String?): ServiceFailureKind {
         if (status == 0) return ServiceFailureKind.NONE
         if (status == 302) return ServiceFailureKind.QUOTA
-        if (status == 401 || status == 403) return ServiceFailureKind.AUTH
         val text = message.orEmpty().lowercase()
-        if (authWords.any { text.contains(it) }) return ServiceFailureKind.AUTH
+        // Check quota wording before status == 401: Baidu Web API uses status=401 for
+        // transient concurrency/QPS quota limits, which must not lock out for 30 min as EXPIRED.
         if (quotaWords.any { text.contains(it) }) return ServiceFailureKind.QUOTA
+        if (status == 401 || status == 403) return ServiceFailureKind.AUTH
+        if (authWords.any { text.contains(it) }) return ServiceFailureKind.AUTH
         return if (status == null) ServiceFailureKind.NONE else ServiceFailureKind.TRANSIENT
     }
 

@@ -26,7 +26,7 @@ object IntervalTracker {
         hasSpeed: Boolean = true,
     ): IntervalSnapshot {
         val dt = dtS.coerceIn(0.0, 5.0)
-        val pair = selectIntervalPair(cameras)
+        val pair = selectIntervalPair(cameras, current.phase)
         val start = pair.start
         val end = pair.end
 
@@ -51,7 +51,11 @@ object IntervalTracker {
             IntervalPhase.APPROACH -> {
                 var length = current.lengthM
                 if (length <= 1.0 && end != null) {
-                    length = current.distanceToStartM + end.distanceM
+                    length = if (start != null) {
+                        lengthBetween(start, end)
+                    } else {
+                        (end.distanceM - current.distanceToStartM).coerceAtLeast(0.0)
+                    }
                 }
                 var next = IntervalEngine.advance(
                     current.copy(lengthM = length.coerceAtLeast(0.0)),
@@ -120,11 +124,16 @@ object IntervalTracker {
 
     private data class IntervalPair(val start: CameraInfo?, val end: CameraInfo?)
 
-    private fun selectIntervalPair(cameras: List<CameraInfo>): IntervalPair {
+    private fun selectIntervalPair(cameras: List<CameraInfo>, phase: IntervalPhase): IntervalPair {
         val starts = cameras.filter { it.rawType == START_TYPE }.sortedBy { it.distanceM }
         val ends = cameras.filter { it.rawType == END_TYPE }.sortedBy { it.distanceM }
         val start = starts.firstOrNull()
             ?: return IntervalPair(null, ends.firstOrNull())
+        if (phase == IntervalPhase.INSIDE) {
+            // Already past the start: unsigned haversine distance to the start behind us
+            // grows larger than distance to the approaching end once past the midpoint.
+            return IntervalPair(start, ends.firstOrNull())
+        }
         // The end must belong to the same forward section, not an already-passed end
         // or the end of a later interval. A 5 m tolerance covers the start crossing.
         val end = ends.firstOrNull { it.distanceM >= start.distanceM - 5.0 }
