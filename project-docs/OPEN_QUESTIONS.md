@@ -1,8 +1,8 @@
 # OPEN_QUESTIONS.md — 未确定、待验证、待决策事项
 
-> 基线：`main` 最新代码提交 **`e2106a9`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 基线：`main` 最新代码提交 **`b81fd2b`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd`）。
 >
-> **状态总览（2026-12-05）**：**Q-05 已关闭**（全局外观模式 + 导航夜间防眩目已定稿并落地 `9db33d5`，待真机实测）；**Q-21 已于 `e2106a9` 重构并真机验收通过**（双链路搜索 + 双模式排序 + 子 POI 芯片 + 路线终点标记）；Q-24–Q-28 已关闭（Q-27 于 `5c8d497` 细化 >500m 取整并扩展百度原生 4 档与 MiMo 5 音色，待实测）；Q-06/Q-07/Q-08/Q-10 已按 SDK 边界或产品决策关闭；Q-04（单指拖动）在 `09d23d3` 有 `setBrowseStatus` + `yOffset` 新方案待真机复验；Q-23 仍为未定位的长时连续导航项。其余 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
+> **状态总览（2026-12-05）**：**Q-04（单指拖动与总览恢复）已于 `b81fd2b` 彻底修复并真机复测通过**（同时完成零百历史记录、一键回正、展开地图实时路况开关、导航 HUD 精修与「导航视角高度」4 档设置）；**Q-05 已关闭**（全局外观模式 + 导航夜间防眩目已定稿并落地 `9db33d5`，待真机实测）；**Q-21 已于 `e2106a9` 重构并真机验收通过**（双链路搜索 + 双模式排序 + 子 POI 芯片 + 路线终点标记）；Q-24–Q-28 已关闭（Q-27 于 `5c8d497` 细化 >500m 取整并扩展百度原生 4 档与 MiMo 5 音色，待实测）；Q-06/Q-07/Q-08/Q-10 已按 SDK 边界或产品决策关闭；Q-23 仍为未定位的长时连续导航项。其余 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
 > 这里只放“需要有人回答/提供证据”的问题；已确认 Bug 在 `BUG_TRACKER.md`，已决策在 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -52,12 +52,12 @@
 
 ## 2. 导航架构/产品裁决
 
-### Q-04 导航中单指拖动：接受限制，还是立项独立导航页？（已关闭；2026-12-04 有同宿主 `yOffset` 方案待复验）
+### Q-04 导航中单指拖动：接受限制，还是立项独立导航页？— ✅ 已关闭并真机复测通过（2026-12-05，`b81fd2b`）
 
 - Owner：用户/产品
 - 历史结论（2.9.4）：不立项独立 `NavActivity`（2.9.3/2.10.0 实验均失败并归档）。
-- 2026-12-04 进展（`09d23d3`）：在 `ADD_MAP=false` 同宿主下改用 `BNRouteGuider.setBrowseStatus(true)` + `MapController.mapStatus` 保留 `yOffset` 平移（修复公开 `BaiduMap.setMapStatus` 导致车标瞬移跳中的冲突），松手延迟恢复 `setBrowseStatus(false)`。
-- 状态：**方案路线已定（不立项独立页）；同宿主拖动修复代码已合入，待真机复验手感。**
+- 最终方案（`09d23d3` + `b81fd2b`）：在 `ADD_MAP=false` 同宿主下通过 `ensureNavBrowseUnlocked` 取消退出总览 250ms 延迟 pin 并核对 C++ 真实 `isNavBrowseStatus()` 后解锁 `setBrowseStatus(true)`，以 `MapController.mapStatus` 保留 `yOffset` 平移；脱离跟随时右下角条件浮现「回正」胶囊，手动「回正」与 6 秒闲置自动回正统一平滑 3D 滑行至设定/原始行车高度后恢复车标锁定。
+- 状态：✅ **已关闭并真机复测通过（2026-12-05，`b81fd2b`）**。
 
 ### Q-05 导航日夜默认值与巡航底图 — ✅ 已关闭（2026-12-04，`9db33d5`）
 
@@ -142,10 +142,10 @@
 - 待确认：保留为历史分支/zip，还是清理；不要误装 2.9.3 实验包。
 - 关闭条件：用户决定；清理前确认备份。
 
-### Q-15 240 单测之外，UI/SDK 行为如何验证？
+### Q-15 251 单测之外，UI/SDK 行为如何验证？
 
 - Owner：开发/真机
-- 现状：240 tests / 238 passed / 0 failures / 2 live skipped（含 `ThemePolicyTest`、`NaviSdkDependencyTest`、`BaiduMappersTest`、`NavMappersTest`、`NavHudFormatTest`、`VoiceConfigTest`、`NativeTtsDispatcherTest`、`ServiceStatusTextTest`、`SearchRankingTest`、`SearchPlaceTest` 等）；覆盖纯逻辑与关键依赖守护，**不覆盖** Compose UI 渲染、百度 SDK 实际回调、TTS 真机听感与地图底图切换视觉。
+- 现状：251 tests / 249 passed / 0 failures / 2 live skipped（含 `ThemePolicyTest`、`NaviSdkDependencyTest`、`BaiduMappersTest`、`NavMappersTest`、`NavHudFormatTest`、`NavCameraConfigTest`、`AccelHistoryFormatterTest`、`VoiceConfigTest`、`NativeTtsDispatcherTest`、`ServiceStatusTextTest`、`SearchRankingTest`、`SearchPlaceTest` 等）；覆盖纯逻辑与关键依赖守护，**不覆盖** Compose UI 渲染、百度 SDK 实际回调、TTS 真机听感与地图底图切换视觉。
 - 待确认：是否需要补充更多 instrumentation/截图回归；当前以真机验收为主。
 - 关闭条件：确定验证策略；不要把单测绿当成功能验收。
 

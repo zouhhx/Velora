@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：`main` 最新代码提交 **`e2106a9`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
+> 基线：`main` 最新代码提交 **`b81fd2b`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `archive/DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -24,23 +24,25 @@
 - 不使用百度默认导航 UI；不另开独立导航页（当前基线）。
 - 导航中相机归百度引擎；`navActive` 阻止我们的相机写入。
 
-### 1.4 导航中单指拖动：共享引擎边界与 `yOffset` 保护（2026-12-04 更新）
+### 1.4 导航中单指拖动：共享引擎边界与 `yOffset` 保护（2026-12-05 更新，`b81fd2b` 已真机复测通过）
 
-- 2.9.4 时曾将其归为不可修限制；2026-12-04（`09d23d3`）通过反汇编与真机对比定位到两个关键机制：
-  1. 导航中 `BNRouteGuider.setBrowseStatus(false)` 会每帧锁回车身，拖前需临时解锁 `setBrowseStatus(true)`，抬手延迟后恢复 `setBrowseStatus(false)`；
-  2. **禁止在 `selfPan` 中调用公开 `BaiduMap.setMapStatus(newLatLng)`**——它会清除百度原生相机 `yOffset`，导致车标瞬间跳到屏幕正中；必须通过 `MapController.mapStatus` 保留原有 `yOffset` 平移。
-- 当前状态：**代码已改（`09d23d3`），待真机复验**；在真机确认前不得宣称彻底解决。
+- 2.9.4 时曾将其归为不可修限制；2026-12-04（`09d23d3`）与 2026-12-05（`b81fd2b`）通过反汇编与实机诊断日志彻底定位并修复：
+  1. 导航中 `BNRouteGuider.setBrowseStatus(false)` 会每帧锁回车身，拖前需临时解锁 `setBrowseStatus(true)`；且**禁止在退出总览后的 250ms 延迟回调中无条件重写 `setBrowseStatus(false)`**（曾造成 C++ 锁死而 `navBrowseUnlocked` 仍为 `true` 的状态撕裂）；每次拖动/缩放前均须经 `ensureNavBrowseUnlocked` 取消延迟 pin 并核对 C++ 真实 `isNavBrowseStatus()`；
+  2. **禁止在 `selfPan` 中调用公开 `BaiduMap.setMapStatus(newLatLng)`**——它会清除百度原生相机 `yOffset`，导致车标瞬间跳到屏幕正中；必须通过 `MapController.mapStatus` 保留原有 `yOffset` 平移；
+  3. 脱离跟随时右下角条件显示「回正」胶囊，手动「回正」与 6 秒闲置自动回正共享平滑 3D 滑行至设定/原始行车姿态后再恢复 `setBrowseStatus(false)`。
+- 当前状态：**2026-12-05 真机复测通过（`b81fd2b`）**。
 
 ### 1.5 不要重建/条件移除 `TextureMapView`
 
 - 2.9.1 曾为清残留在退出后重建 `TextureMapView`，导致共享 GL 上下文被拆、持续白屏。
 - 当前规则：**同一个地图视图始终存在**；不要用 `key(...)`/条件分支销毁重建 `AndroidView`。
 
-### 1.6 不要用 `BNMapController.setLevel` 当 map zoom，保持原生 `setAutoScale(true)`
+### 1.6 导航相机高度控制与百度商业 HD 车道级导航权限边界（2026-12-05 字节码证实，`b81fd2b` 已真机复测通过）
 
-- `setLevel` 是导航比例尺档位，不是地图 SDK zoom；2.6.3 起的 `setLevel(18f)` 导致“先对后缩”。
-- `09d23d3` 进一步移除 `setAutoScale(false, 0)`（该开关会持久化到 SDK 偏好并阻止引擎拉回车道级缩放）及 1.2s 覆盖 zoom，改为保持 `setAutoScale(true, 0)` 让导航引擎自行维持车道级缩放与车标底部偏移。
-- `MapSceneController.applyNaviZoom()` 仍存在但未被调用；不要在没有真机证据时重新接入。
+- **商业高精车道级导航（HD Navi）不可用**：反编译 `carnavi:9.0.2` 证实 `IBNProfessionalNaviSetting.enableHdNavi(true)` 强校验 `BNaviAuthManager.hasHdNaviPermission()`（位掩码 `mAkPermission & 262144`）；当前普通 AK 鉴权回包 `ak_permission = 0`，因此**不能启用商务高精车道级导航**，也不得在 UI 命名上误导为“车道级导航开关”。
+- **标准矢量底图精细路面与官方固定高度接口免费可用**：百度标准导航底图在 `zoom >= 19.5~20.5` 自动渲染深灰沥青路面与地面车道线/箭头；官方 `IBNProfessionalNaviSetting.setFixedLevelEnable(boolean)` / `setFixedLevel(float)`（直通 `JNISDKMap.setFixedLevel`）与 `setAutoScale(boolean, 0)` 均不校验 `ak_permission`，合法范围为 `15..21`。
+- **现行策略（`NavCameraConfig` + `MapSceneController.applyNaviCameraHeight`）**：设置页「显示 → 导航视角高度」提供 4 档持久化配置——**自动**（默认，`setFixedLevelEnable(false)` + `setAutoScale(true, 0)`）、**高视角（`16.8`）**、**标准（`18.2`）**、**近景（`20.0`）**；固定档使用 `setAutoScale(false, 0)` + `setFixedLevel(targetZoom)` 并附 `BNMapController.setLevel` 回读兜底。
+- **退出总览与回正快照防污染**：`RGStateCar3D.onActionMapStatus()` 退出总览时写 `fLevel = -1.0f`（沿用当前缩放），因此必须通过 `NavCameraConfig.shouldCaptureDrivingPose` 防止脱离态临时双指缩放污染 `savedNativeDrivingStatus`，并由 `resolveReturnZoom` 统一锚定退出总览及手动/自动回正的目标高度。
 
 ## 2. 数据与安全语义
 
@@ -166,7 +168,9 @@
 - 测试只读订阅现有 `LocationRepository`，不新建定位会话、不发百度请求、不消耗配额。
 - 旧零百核心状态机/计算/记录放在 `feature/accel/core`，不复用旧项目的赛车仪表盘 UI。
 - **2026-12-04 更新（`9db33d5`）**：随全局外观模式落地，`AccelActivity` 不再硬编码浅色，改为同步跟随用户设置的「外观模式」（跟随系统 / 浅色模式 / 深色模式）使用 `LightSlmColors` / `DarkSlmColors` 并同步状态栏图标对比度。
-- 成绩只认 GNSS，加速度计辅助默认关闭；记录保存在本机独立 SQLite `velora_accel.db`；没有真实测试前不宣称精度。
+- **2026-12-05 补充（`b81fd2b`，✅ 已真机复测通过）**：
+  - 零百加速新增持久化历史记录面板（基于 `velora_accel.db`，展示最佳与历次成绩、时间、信号质量，支持点击单条平滑展开 0–60 与 10 km/h 分段明细、单条删除及一键清空二次确认）；
+  - 普通展开地图页（非导航、非预览、非首页小地图）新增独立 `48dp` 实时路况轻量开关（默认关闭，持久化 `map_traffic`）；明确**不引入卫星图**。
 
 ## 3. 导航显示开关（当前代码事实）
 

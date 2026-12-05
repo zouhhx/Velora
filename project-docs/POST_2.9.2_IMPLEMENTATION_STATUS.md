@@ -8,7 +8,7 @@
 >
 > 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
 >
-> 最近更新：**2026-12-05（`main` 最新代码提交 `e2106a9`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构，以及导航目的地搜索全面优化与路线预览终点圆点标记，见 §32–§37）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-12-05（`main` 最新代码提交 `b81fd2b`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记，以及零百历史记录 / 实时路况开关 / 导航 HUD 精修与一键回正 / 总览高度与拖图修复 / 导航视角高度设置，见 §32–§38）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -48,7 +48,8 @@
 | B12 | `9db33d5`（2026-12-04） | 百度 Map-Navi 9.0.2 日夜机制字节码排查；设置页改为全局「外观模式」（跟随系统/浅色/深色）+ 导航夜间防眩目联动；修复 `TextureMapView` 底图主题控制链、零百页与核心 UI 深色适配 | JVM `210/0/2`（含新增 6 条 `ThemePolicyTest`）；lint 0 errors；`assembleDebug` 成功 | 待真机复测 |
 | B13 | `5c8d497`（2026-12-04） | 导航路试修复（左下角车速卡/ETA 重叠、起步相机/主题跳变、96 种 `turn_*.png` 转向解析、`2cross`/`3cross` 与 `!isGray` 车道解析、矢量箭头重绘、>500m 播报就近百米取整）+ 导航语音双来源（精简 vs 百度原生 `IBNOuterTTSPlayerCallback` 4 档）+ MiMo-V2.5-TTS 5 音色 + 清洗/队列调度 | JVM `222/0/2`（220 passed，新增 `NavHudFormatTest`/`VoiceConfigTest`/`NativeTtsDispatcherTest` 等）；lint 0 新增错误；`assembleDebug` 成功 | 左下角 HUD 重叠已真机验证解决；路试修复与语音多模式待实测 |
 | B14 | `d0283f6`..`a4f4f9f`（2026-12-04） | UI/UX 与动效系统重构阶段 0–4 及设置页跟手度二轮优化（详见 `UI_REFACTOR_PLAN.md`） | JVM `232/0/0`；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | 转场回退平台默认、语音展开及设置页跟手度已真机复测通过 |
-| B15 | `e2106a9`（`main` 当前最新代码提交，2026-12-05） | 导航目的地搜索全面重构（`BaiduMapSDK_Search:9.0.0` 字节码核查、双链路检索、`SearchRanking` 主实体优先与泛品类距离优先、列表/预览子 POI 芯片与按需详情解析、`naviLocation` 与真实终点名、交互打磨）+ 路线预览红色 `destinationDot` 终点圆点标记 | JVM `240/0/2`（238 passed；`SearchPlaceTest` 7、`SearchRankingTest` 11）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机实测验收通过**（排序、子 POI 切换、交互与终点收尾圆点均已确认） |
+| B15 | `e2106a9`（2026-12-05） | 导航目的地搜索全面重构（`BaiduMapSDK_Search:9.0.0` 字节码核查、双链路检索、`SearchRanking` 主实体优先与泛品类距离优先、列表/预览子 POI 芯片与按需详情解析、`naviLocation` 与真实终点名、交互打磨）+ 路线预览红色 `destinationDot` 终点圆点标记 | JVM `240/0/2`（238 passed；`SearchPlaceTest` 7、`SearchRankingTest` 11）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机实测验收通过**（排序、子 POI 切换、交互与终点收尾圆点均已确认） |
+| B16 | `b81fd2b`（`main` 当前最新代码提交，2026-12-05） | 零百加速持久化历史记录（展开 0–60/分段明细、单删/清空）、展开地图轻量实时路况开关、导航 HUD 一体化上移紧凑精修 + 退出二次确认 + 条件「一键回正」、总览高度漂移与 250ms 拖图锁死竞态彻底修复、设置页「导航视角高度」4 档（自动/高/标准/近景） | JVM `251/0/2`（249 passed；新增 `AccelHistoryFormatterTest` 4、`NavHudFormatTest` +1、`NavCameraConfigTest` 6）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机复测通过**（6 项新需求与修复均已确认） |
 
 
 > **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [rchive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
@@ -234,3 +235,34 @@
 - **自动化**：JVM **240 / 238 passed / 0 failures / 2 live skipped**（`SearchPlaceTest` 7、`SearchRankingTest` 11）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过。
 - **产物**：`dist/Velora-preview-debug.apk`（SHA-256：`C50ECB2F14245278FB500D4F2C92441F75B69040C4AD09EA72587630F93124D8`）。
 - **真机验收（2026-12-05）**：用户实机测试确认搜索排序（「昆山南」→「昆山南站」居首）、路线预览页顶部子 POI 芯片切换（南/北进站口、停车场等）、交互流程与蓝色路线末端红色终点收尾圆点均**通过验收**。
+
+---
+
+## 38. 零百历史记录、导航 HUD 精修/一键回正/路况开关、总览与拖图修复、导航视角高度设置（2026-12-05，commit `b81fd2b`，✅ 已真机复测通过）
+
+### 38.1 背景与 SDK/日志根因定位
+
+1. **产品扩展（第一轮）**：新增零百历史记录回顾（支持点击展开 0–60 与分段明细、单删/清空）、导航中条件显隐「一键回正」按钮、导航 HUD 顶部一体化重构与退出防误触二次确认、普通展开地图页持久化实时路况轻量开关（明确不做卫星图）。
+2. **静态导航复测问题排查与字节码核查（第二轮）**：
+   - **取消总览高度漂移**：`nav-trace.log` 证实同一位置先后滑回 `20.5` / `17.70` / `16.0` / `15.77` / `18.225`；根因是 `MapScreen` 进入总览时无条件把临时缩放值覆盖进 `savedNativeDrivingStatus`、6 秒自动回正未复位缩放，且反编译 `RGStateCar3D.onActionMapStatus()` 证实 SDK 退出总览刻意写入 `fLevel = -1.0f` 沿用当前缩放。
+   - **取消总览后概率无法单指拖图**：日志两次精确捕获竞态（`08:57:30` / `08:57:45`）——`BaiduNavSource.finishExitFullViewHandover()` 埋了不可取消的 250ms 延迟闭包盲调 `setBrowseStatus(false)`，用户若在 250ms 窗口内拖图，C++ 在几十毫秒后被从背后重新锁死，而 `MapScreen.navBrowseUnlocked` 仍为 `true`，导致后续拖动不再下发解锁直至 6 秒超时或重切总览。
+   - **百度车道级导航与相机高度能力核查**：反编译 `carnavi:9.0.2` 证实 `IBNProfessionalNaviSetting.enableHdNavi(boolean)` 校验 `BNaviAuthManager.hasHdNaviPermission()`（`ak_permission & 262144`，而当前普通 AK 鉴权回包 `ak_permission = 0`，无法调用商务高精车道导航）；但标准矢量底图在 `zoom >= 19.5~20.5` 免费渲染沥青路面与地面车道线，且官方 `setFixedLevelEnable(boolean)` / `setFixedLevel(float)`（直通 `JNISDKMap.setFixedLevel`）与 `setAutoScale(boolean, 0)` 均免费可用。
+
+### 38.2 实际改动（commit `b81fd2b`）
+
+- **零百历史记录**（`AccelViewModel.kt`、`AccelScreen.kt`、`SlmDialog.kt`）：接入本地 `velora_accel.db` 列表查询/删除/清空，提供简洁历史记录面板（最佳成绩摘要、时间与质量标签、点击单条平滑展开 0–60 与 10 km/h 分段明细、单条删除与一键清空确认），新增 `AccelHistoryFormatterTest`（4 条）。
+- **普通展开地图实时路况开关**（`SettingsRepository.kt`、`CruiseViewModel.kt`、`MapScreen.kt`、`CruiseScreen.kt`）：持久化 `map_traffic`（默认关闭），在展开浏览地图右下角归中按钮上方新增 `48dp` 圆形轻量路况开关（首页小地图与路线预览始终关闭）。
+- **导航 HUD 精修与条件「一键回正」**（`NavHud.kt`、`LaneGuide.kt`）：
+  - 顶部转向卡与高对比度嵌入式车道托盘合二为一并上移收紧（`top = 6dp`、图标 `52dp`、距离 `38sp`、路名 `16sp`、车道格 `44 × 46dp`，释放约 `45dp` 中间路网视野）；
+  - 放大车速卡与限速牌；底部「退出」改为淡红警示样式 + `SlmDialog` 二次确认；
+  - 新增 `shouldShowNavRecenter` 显隐规则（`navDetached && !fullView`），在拖图/缩放脱离跟随时浮现右下角「回正」胶囊，补 `NavHudFormatTest`（+1 条）。
+- **总览高度防漂移、拖图竞态修复与「导航视角高度」4 档设置**（`NavCameraConfig.kt`、`MapSceneController.kt`、`BaiduNavSource.kt`、`MapScreen.kt`、`SettingsScreen.kt`、`SettingsActivity.kt`）：
+  - `BaiduNavSource` 将 250ms 延迟闭包改为可取消句柄 `pendingPostExitPin`，用户触屏/拖图（`onUserNavGestureStarted()`）立即取消，且执行前校验 `shouldApplyPostExitPin`（要求 C++ `isNavBrowseStatus() == false`），绝不覆盖活跃拖图态；
+  - `MapScreen` 通过 `ensureNavBrowseUnlocked` 同步核对 C++ 真实 `isNavBrowseStatus()` 消除状态撕裂；通过 `shouldCaptureDrivingPose` 禁止脱离态覆盖行车快照；统一手动「回正」与 6 秒自动回正共享平滑 3D 滑行至 `resolveReturnZoom`；
+  - 设置页「显示」区新增持久化「导航视角高度」分段选项（**自动** / **高视角 `16.8`** / **标准 `18.2`** / **近景 `20.0`**），`MapSceneController.applyNaviCameraHeight` 对接 `setAutoScale` + `setFixedLevel` 并附 `setLevel` 回读兜底；新增 `NavCameraConfigTest`（6 条）。
+
+### 38.3 验证与真机复测
+
+- **自动化**：JVM **251 / 249 passed / 0 failures / 2 live skipped**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过。
+- **产物**：`dist/Velora-preview-debug.apk`（SHA-256：`AF080B74B54E3968CFF3BE8776E0E3EBCFE93264D796D4BA29512AD75F548FD0`）。
+- **真机复测（2026-12-05）**：用户实机复测确认零百历史记录、一键回正、实时路况开关、导航 HUD 精修、总览相机高度稳定与快速拖图流畅度、以及导航视角高度 4 档设置全部**通过验收**。
