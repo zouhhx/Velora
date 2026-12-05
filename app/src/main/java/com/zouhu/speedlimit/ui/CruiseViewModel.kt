@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.zouhu.speedlimit.data.audio.BeepPlayer
 import com.zouhu.speedlimit.data.location.LocationStatus
 import com.zouhu.speedlimit.data.location.LocationTier
+import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.data.settings.AppSettings
@@ -63,6 +64,8 @@ data class CruiseUiState(
     val baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED,
     val mimoVoice: String = VoiceConfig.MIMO_VOICE_DEFAULT,
     val keepScreenOn: Boolean = true,
+    val mapTrafficEnabled: Boolean = false,
+    val navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
     /** Any usable position: the map may show. */
     val hasPosition: Boolean = false,
@@ -222,6 +225,8 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             baiduVoiceMode = settings.baiduVoiceMode,
             mimoVoice = settings.mimoVoice,
             keepScreenOn = settings.keepScreenOn,
+            mapTrafficEnabled = settings.mapTrafficEnabled,
+            navCameraHeight = settings.navCameraHeight,
             appearanceMode = settings.appearanceMode,
             hasPosition = status.hasPosition,
             showCruiseData = status.cruiseData,
@@ -242,6 +247,8 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     fun setSoundEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setSoundEnabled(v) } }
     fun setTtsEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setTtsEnabled(v) } }
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { settingsRepo.setKeepScreenOn(v) } }
+    fun setMapTrafficEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setMapTrafficEnabled(v) } }
+    fun setNavCameraHeight(v: String) { viewModelScope.launch { settingsRepo.setNavCameraHeight(v) } }
     fun setAppearanceMode(v: String) { viewModelScope.launch { settingsRepo.setAppearanceMode(v) } }
     fun setDirectAk(v: String) { viewModelScope.launch { settingsRepo.setDirectAk(v) } }
     fun setServerSk(v: String) { viewModelScope.launch { settingsRepo.setServerSk(v) } }

@@ -57,6 +57,7 @@ fun SlmDialog(
     modifier: Modifier = Modifier,
     dismissLabel: String = "取消",
     confirmEnabled: Boolean = true,
+    confirmDestructive: Boolean = false,
     text: @Composable () -> Unit,
 ) {
     val colors = LocalSlmColors.current
@@ -152,7 +153,11 @@ fun SlmDialog(
                         ) {
                             Text(
                                 text = confirmLabel,
-                                color = if (confirmEnabled) colors.accent else colors.dim,
+                                color = when {
+                                    !confirmEnabled -> colors.dim
+                                    confirmDestructive -> colors.red
+                                    else -> colors.accent
+                                },
                                 style = SlmTypography.bodyLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

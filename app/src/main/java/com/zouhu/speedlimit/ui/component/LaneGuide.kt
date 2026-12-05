@@ -330,18 +330,24 @@ fun LaneGuide(
 /**
  * Navigation-mode lane row with SDK-recommended lane highlight, backed by the same
  * unified renderer as cruise `LaneGuide`.
+ *
+ * When [embedded] is true (inside the unified top navigation card), recommended lanes render
+ * as high-contrast solid accent pills with crisp white arrows and non-recommended lanes sit
+ * cleanly on the card's embedded tray without separate floating card shadows.
  */
 @Composable
 fun NavLaneGuideRow(
     lanes: List<NavLane>,
     modifier: Modifier = Modifier,
-    cellHeight: Dp = 54.dp,
-    cellMinWidth: Dp = 46.dp,
+    embedded: Boolean = false,
+    cellHeight: Dp = if (embedded) 46.dp else 54.dp,
+    cellMinWidth: Dp = if (embedded) 44.dp else 46.dp,
 ) {
     UnifiedLaneRow(
         items = lanes.map { LaneCellModel(directions = it.directions, recommended = it.recommended) },
         cellHeight = cellHeight,
         cellMinWidth = cellMinWidth,
+        embedded = embedded,
         modifier = modifier,
     )
 }
@@ -351,6 +357,7 @@ private fun UnifiedLaneRow(
     items: List<LaneCellModel>,
     cellHeight: Dp,
     cellMinWidth: Dp,
+    embedded: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val hasRecommended = items.any { it.recommended }
@@ -358,7 +365,8 @@ private fun UnifiedLaneRow(
         modifier = modifier
             .horizontalScroll(rememberScrollState())
             .semantics { contentDescription = "车道指引" },
-        horizontalArrangement = Arrangement.spacedBy(SlmSpace.xs),
+        horizontalArrangement = Arrangement.spacedBy(if (embedded) 7.dp else SlmSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { item ->
             UnifiedLaneCell(
@@ -366,6 +374,7 @@ private fun UnifiedLaneRow(
                 hasRecommended = hasRecommended,
                 cellHeight = cellHeight,
                 cellMinWidth = cellMinWidth,
+                embedded = embedded,
             )
         }
     }
@@ -377,6 +386,7 @@ private fun UnifiedLaneCell(
     hasRecommended: Boolean,
     cellHeight: Dp,
     cellMinWidth: Dp,
+    embedded: Boolean = false,
 ) {
     val colors = LocalSlmColors.current
     val isDark = LocalSlmDarkTheme.current
@@ -387,19 +397,28 @@ private fun UnifiedLaneCell(
         return
     }
     val tint = when {
+        embedded && item.recommended -> Color.White
         item.recommended -> colors.accent
-        hasRecommended -> colors.text.copy(alpha = if (isDark) 0.48f else 0.38f)
+        hasRecommended -> colors.text.copy(alpha = if (isDark) 0.44f else 0.34f)
         else -> colors.text
     }
-    val cellModifier = if (item.recommended) {
-        Modifier
+    val cellModifier = when {
+        embedded && item.recommended -> Modifier
+            .widthIn(min = cellMinWidth)
+            .height(cellHeight)
+            .clip(LaneCellShape)
+            .background(colors.accent)
+        embedded -> Modifier
+            .widthIn(min = cellMinWidth)
+            .height(cellHeight)
+            .clip(LaneCellShape)
+        item.recommended -> Modifier
             .widthIn(min = cellMinWidth)
             .height(cellHeight)
             .clip(LaneCellShape)
             .background(colors.accentDim)
             .border(0.5.dp, colors.accent, LaneCellShape)
-    } else {
-        Modifier
+        else -> Modifier
             .widthIn(min = cellMinWidth)
             .height(cellHeight)
             .slmFloatingCard(
@@ -410,7 +429,7 @@ private fun UnifiedLaneCell(
     }
     val special = activeDirs.firstOrNull { it.isSpecial }
     val arrowDirs = activeDirs.filter { !it.isSpecial }
-    val iconSize = (cellHeight * 0.59f).coerceAtLeast(24.dp)
+    val iconSize = (cellHeight * if (embedded) 0.62f else 0.59f).coerceAtLeast(24.dp)
 
     Box(
         modifier = cellModifier

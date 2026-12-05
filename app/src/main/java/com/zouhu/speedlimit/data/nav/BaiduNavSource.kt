@@ -109,6 +109,20 @@ class BaiduNavSource : NavSource {
     private var voiceSource: String = VoiceConfig.SOURCE_COMPACT
     @Volatile
     private var baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED
+    @Volatile
+    private var cameraHeightMode: String = NavCameraConfig.MODE_AUTO
+
+    fun setCameraHeightMode(mode: String) {
+        val normalized = NavCameraConfig.normalize(mode)
+        val changed = cameraHeightMode != normalized
+        cameraHeightMode = normalized
+        if (!changed) return
+        val fixedZoom = NavCameraConfig.fixedZoomFor(normalized)
+        NavTrace.log("SCENE", "cameraHeight setting=$normalized fixedZoom=$fixedZoom")
+        if (guideActive && !_state.value.fullView && MapSceneController.isNavBrowseStatus() == false) {
+            MapSceneController.pinNaviView(fixedZoom)
+        }
+    }
 
     fun setVoiceSettings(enabled: Boolean, source: String, baiduMode: String) {
         val normSource = VoiceConfig.normalizeSource(source)
@@ -214,12 +228,32 @@ class BaiduNavSource : NavSource {
     }
 
     private var pendingExitFullView: Runnable? = null
+    private var pendingPostExitPin: Runnable? = null
     private var exitFullViewPending = false
+
+    private fun cancelPendingPostExitPin() {
+        pendingPostExitPin?.let { mainHandler.removeCallbacks(it) }
+        pendingPostExitPin = null
+    }
 
     private fun cancelPendingExitFullView() {
         pendingExitFullView?.let { mainHandler.removeCallbacks(it) }
         pendingExitFullView = null
         exitFullViewPending = false
+        cancelPendingPostExitPin()
+    }
+
+    /**
+     * Called when the user touches/pans/pinches the map during active guidance.
+     *
+     * Cancels any delayed post-exit-overview pin runnable so it can never re-lock C++
+     * `browseStatus` to `false` underneath an active finger gesture.
+     */
+    fun onUserNavGestureStarted() {
+        if (pendingPostExitPin != null) {
+            cancelPendingPostExitPin()
+            NavTrace.log("GESTURE", "cancelled pending post-exit pin on user touch")
+        }
     }
 
     /**
@@ -279,18 +313,34 @@ class BaiduNavSource : NavSource {
         cancelPendingExitFullView()
         if (!wasPending || !guideActive || _state.value.fullView) return
         val manager = guideManager ?: return
-        // Hand camera ownership back to the native driving view (3D tilted, lane-level zoom,
-        // bottom-center car offset).
+        // Hand camera ownership back to the native driving view (3D tilted, configured zoom
+        // height, bottom-center car offset).
+        val fixedZoom = NavCameraConfig.fixedZoomFor(cameraHeightMode)
         MapSceneController.setNavBrowseStatus(false)
         runCatching { manager.fullView(false) }
             .onFailure { NavTrace.log("GUIDE", "fullView(false) threw ${it.javaClass.simpleName}") }
+        MapSceneController.pinNaviView(fixedZoom)
         val session = guideSession
-        mainHandler.postDelayed({
-            if (session == guideSession && guideActive && !_state.value.fullView) {
-                MapSceneController.setNavBrowseStatus(false)
-                MapSceneController.pinNaviView()
+        val postPin = Runnable {
+            pendingPostExitPin = null
+            val nativeBrowse = MapSceneController.isNavBrowseStatus()
+            if (NavCameraConfig.shouldApplyPostExitPin(
+                    sameSession = session == guideSession,
+                    guideActive = guideActive,
+                    inFullView = _state.value.fullView,
+                    nativeBrowseStatus = nativeBrowse,
+                )
+            ) {
+                MapSceneController.pinNaviView(NavCameraConfig.fixedZoomFor(cameraHeightMode))
+            } else {
+                NavTrace.log(
+                    "GESTURE",
+                    "skip post-exit pin active=$guideActive fullView=${_state.value.fullView} browse=$nativeBrowse",
+                )
             }
-        }, 250L)
+        }
+        pendingPostExitPin = postPin
+        mainHandler.postDelayed(postPin, 250L)
     }
 
     data class RouteTab(val label: String, val lengthM: Int, val timeSec: Int, val lights: Int)
@@ -865,7 +915,7 @@ class BaiduNavSource : NavSource {
             NavTrace.log("GUIDE", "setStartByFullView(false) ok=${startByFullView.isSuccess}")
             // Pre-configure auto-scale and overview-zoom lock BEFORE onCreate so the first
             // guidance frame starts in the target driving scale instead of jumping 300ms later.
-            MapSceneController.pinNaviView()
+            MapSceneController.pinNaviView(NavCameraConfig.fixedZoomFor(cameraHeightMode))
             ensureNativeTtsRegistered()
             applyBaiduVoiceMode()
             applyNaviDisplaySettings(true)
@@ -1041,7 +1091,7 @@ class BaiduNavSource : NavSource {
                 // so we never introduce an app-driven secondary zoom/perspective jump. Only exit
                 // fullView if the SDK's RouteGuideFSM actually opened in Fullview.
                 MapSceneController.setNavBrowseStatus(false)
-                MapSceneController.pinNaviView()
+                MapSceneController.pinNaviView(NavCameraConfig.fixedZoomFor(cameraHeightMode))
                 val glassState = MapSceneController.currentGuideGlassState()
                 val exitedFullView = if (MapSceneController.isInGuideFullView()) {
                     runCatching { manager.fullView(false) }.isSuccess

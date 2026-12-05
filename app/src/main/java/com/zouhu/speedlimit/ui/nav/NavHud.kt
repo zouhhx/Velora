@@ -3,10 +3,12 @@ package com.zouhu.speedlimit.ui.nav
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,25 +23,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.domain.engine.TrafficLightResolver
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.LaneDirection
 import com.zouhu.speedlimit.domain.model.NavEta
+import com.zouhu.speedlimit.domain.model.NavLane
 import com.zouhu.speedlimit.domain.model.NavTrafficLight
 import com.zouhu.speedlimit.domain.model.NavTurn
 import com.zouhu.speedlimit.domain.model.NavUiState
@@ -50,6 +65,7 @@ import com.zouhu.speedlimit.ui.component.ManeuverVectorIcon
 import com.zouhu.speedlimit.ui.component.MiniLimitSign
 import com.zouhu.speedlimit.ui.component.NavLaneGuideRow
 import com.zouhu.speedlimit.ui.component.SharedLaneGlyph
+import com.zouhu.speedlimit.ui.component.SlmDialog
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import com.zouhu.speedlimit.ui.component.resolveSharedLaneGlyph
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
@@ -101,6 +117,14 @@ internal fun formatNavEtaDistance(distanceM: Int): String {
 }
 
 /**
+ * Pure visibility predicate for the conditional navigation recenter button:
+ * hidden during normal car-follow and overview (where the bottom bar already shows "跟随"),
+ * shown only after the user pans or pinches away from the car.
+ */
+internal fun shouldShowNavRecenter(navDetached: Boolean, fullView: Boolean): Boolean =
+    navDetached && !fullView
+
+/**
  * Which shape a lane box draws. Preserved in `com.zouhu.speedlimit.ui.nav` for unit tests
  * (`LaneGlyphTest`) and delegates directly to the unified `LaneGuide` glyph resolver.
  */
@@ -148,47 +172,158 @@ private fun NavAnimated(
     ) { content() }
 }
 
+/**
+ * Full-width unified top guidance card combining the primary maneuver readout and the
+ * embedded high-contrast lane tray into one balanced floating surface for glanceable driving.
+ */
 @Composable
-private fun TurnCard(turn: NavTurn) {
+private fun UnifiedNavGuideCard(
+    turn: NavTurn?,
+    lanes: List<NavLane>,
+) {
     val colors = LocalSlmColors.current
-    val (distValue, distUnit) = formatNavTurnDistance(turn.distanceM)
-    Row(
-        Modifier
-            .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    val reducedMotion = rememberReducedMotion()
+    val sizeSpec = SlmMotion.motionOrSnap<IntSize>(reducedMotion, SlmMotion.snappySpring())
+    val fadeInSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+    val fadeOutSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .slmFloatingCard(shape = SlmShapes.card, strongBorder = true),
     ) {
-        ManeuverVectorIcon(maneuver = turn.maneuver, color = colors.accent, size = 56.dp)
-        Column(Modifier.weight(1f, fill = false)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = distValue,
-                    color = colors.text,
-                    style = SlmTypography.displayLarge,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = distUnit,
-                    color = colors.muted,
-                    style = SlmTypography.bodyLarge,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(bottom = 5.dp),
-                )
-            }
-            if (turn.roadName.isNotBlank()) {
-                Text(
-                    text = turn.roadName,
-                    color = colors.text.copy(alpha = 0.86f),
-                    style = SlmTypography.bodyLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
+        if (turn != null) {
+            val (distValue, distUnit) = formatNavTurnDistance(turn.distanceM)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                ManeuverVectorIcon(maneuver = turn.maneuver, color = colors.accent, size = 52.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = distValue,
+                            color = colors.text,
+                            style = SlmTypeTokens.tabular.copy(
+                                fontSize = 38.sp,
+                                lineHeight = 40.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.03f).sp,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = distUnit,
+                            color = colors.muted,
+                            style = SlmTypography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                    if (turn.roadName.isNotBlank()) {
+                        Text(
+                            text = turn.roadName,
+                            color = colors.text.copy(alpha = 0.88f),
+                            style = SlmTypography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
             }
         }
+
+        AnimatedVisibility(
+            visible = lanes.isNotEmpty(),
+            enter = expandVertically(sizeSpec, expandFrom = Alignment.Top) + fadeIn(fadeInSpec),
+            exit = shrinkVertically(sizeSpec, shrinkTowards = Alignment.Top) + fadeOut(fadeOutSpec),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                if (turn != null) {
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface2)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    NavLaneGuideRow(
+                        lanes = lanes,
+                        embedded = true,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavRecenterPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val tint = colors.accent
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .slmFloatingCard(shape = SlmShapes.pill, strongBorder = true)
+            .semantics { contentDescription = "回到车标跟随" }
+            .slmPressable(
+                role = Role.Button,
+                onClickLabel = "回到车标跟随",
+                onClick = onClick,
+            )
+            .padding(horizontal = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Spacer(
+            modifier = Modifier
+                .size(18.dp)
+                .drawWithCache {
+                    val r = size.minDimension / 2f
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val strokeW = 1.9.dp.toPx()
+                    val stroke = Stroke(strokeW)
+                    val ticks = listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f).map { (dx, dy) ->
+                        Offset(c.x + dx * r * 0.62f, c.y + dy * r * 0.62f) to
+                            Offset(c.x + dx * r * 0.98f, c.y + dy * r * 0.98f)
+                    }
+                    onDrawBehind {
+                        drawCircle(color = tint, radius = r * 0.42f, center = c, style = stroke)
+                        drawCircle(color = tint, radius = r * 0.12f, center = c)
+                        ticks.forEach { (start, end) ->
+                            drawLine(
+                                color = tint,
+                                start = start,
+                                end = end,
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                },
+        )
+        Text(
+            text = "回正",
+            color = colors.text,
+            style = SlmTypography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -197,7 +332,7 @@ private fun EtaStrip(
     eta: NavEta?,
     fullView: Boolean,
     onToggleFullView: () -> Unit,
-    onExit: () -> Unit,
+    onRequestExit: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
@@ -241,8 +376,8 @@ private fun EtaStrip(
                 text = if (eta != null) formatNavEtaDuration(eta.remainingSec) else "--",
                 color = colors.text,
                 style = SlmTypeTokens.tabular.copy(
-                    fontSize = 19.sp,
-                    lineHeight = 23.sp,
+                    fontSize = 21.sp,
+                    lineHeight = 25.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 maxLines = 1,
@@ -256,7 +391,7 @@ private fun EtaStrip(
                 },
                 color = colors.muted,
                 style = SlmTypeTokens.tabular.copy(
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     lineHeight = 17.sp,
                 ),
                 maxLines = 1,
@@ -289,21 +424,23 @@ private fun EtaStrip(
                     softWrap = false,
                 )
             }
+            // Destructive styling clearly separates Exit from Overview during one-handed driving.
             Box(
                 modifier = Modifier
                     .heightIn(min = SlmSpace.touchMin)
                     .clip(SlmShapes.md)
-                    .background(colors.surface2)
+                    .background(colors.redDim)
+                    .border(0.5.dp, colors.red.copy(alpha = 0.32f), SlmShapes.md)
                     .slmPressable(
                         onClickLabel = "退出导航",
-                        onClick = onExit,
+                        onClick = onRequestExit,
                     )
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "退出",
-                    color = colors.text,
+                    color = colors.red,
                     style = SlmTypography.labelLarge,
                     maxLines = 1,
                     softWrap = false,
@@ -318,9 +455,13 @@ fun NavHud(
     nav: NavUiState,
     onExit: () -> Unit,
     onToggleFullView: () -> Unit,
+    navDetached: Boolean = false,
+    onNavRecenter: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
+    var showExitConfirm by remember { mutableStateOf(false) }
+
     Box(modifier.fillMaxSize()) {
         NavAnimated(
             visible = nav.reroute || nav.arrived,
@@ -328,7 +469,7 @@ fun NavHud(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 14.dp, start = 14.dp, end = 14.dp),
+                .padding(top = 6.dp, start = 12.dp, end = 12.dp),
         ) {
             val accent = if (nav.arrived) colors.green else colors.amber
             Box(
@@ -336,38 +477,33 @@ fun NavHud(
                     .fillMaxWidth()
                     .slmFloatingCard(shape = SlmShapes.md, strongBorder = false)
                     .border(0.5.dp, accent.copy(alpha = 0.55f), SlmShapes.md)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = if (nav.arrived) "已到达目的地" else "偏航 · 正在重新规划路线…",
                     color = accent,
-                    style = SlmTypography.labelLarge,
+                    style = SlmTypography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        // Turn card and lane row share a column with symmetric horizontal margins so long
-        // road names and wide multi-lane junctions never clip past the right screen edge.
-        Column(
-            Modifier
-                .align(Alignment.TopStart)
+        // Unified full-width top guidance card (maneuver + embedded lane tray).
+        NavAnimated(
+            visible = (nav.turn != null || nav.lanes.isNotEmpty()) && !nav.reroute && !nav.arrived,
+            fromTop = true,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 14.dp, start = 14.dp, end = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(top = 6.dp, start = 12.dp, end = 12.dp),
         ) {
-            NavAnimated(visible = nav.turn != null && !nav.reroute && !nav.arrived, fromTop = true) {
-                nav.turn?.let { TurnCard(it) }
-            }
-            NavAnimated(visible = nav.lanes.isNotEmpty() && !nav.reroute && !nav.arrived, fromTop = true) {
-                NavLaneGuideRow(lanes = nav.lanes)
-            }
+            UnifiedNavGuideCard(turn = nav.turn, lanes = nav.lanes)
         }
 
         // Bottom HUD stack measured as a single Column instead of hardcoded bottom offsets:
-        // guarantees a crisp gap between the speed card and EtaStrip across all font scales
-        // and densities, and keeps alert capsules clear of both the speed card and ETA bar.
+        // guarantees a crisp gap between the speed/recenter row and EtaStrip across all font
+        // scales and densities, and keeps alert capsules clear of both rows.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -402,38 +538,86 @@ fun NavHud(
             }
 
             Row(
-                modifier = Modifier.padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(
-                    Modifier
-                        .widthIn(min = 66.dp)
+                val limit = nav.speedLimit?.takeIf { it > 0 }
+                val overLimit = limit != null && nav.speedKmh > limit
+                Row(
+                    modifier = Modifier
                         .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = nav.speedKmh.toString(),
-                        color = colors.text,
-                        style = SlmTypeTokens.heroNumber(34.sp, FontWeight.Light),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        text = "KM/H",
-                        color = colors.muted,
-                        style = SlmTypography.labelSmall.copy(letterSpacing = 1.5.sp),
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(top = 2.dp, start = 0.75.dp),
-                    )
+                    Column(
+                        modifier = Modifier.widthIn(min = 50.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = nav.speedKmh.toString(),
+                            color = if (overLimit) colors.red else colors.text,
+                            style = SlmTypeTokens.heroNumber(38.sp, FontWeight.Medium),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = "KM/H",
+                            color = colors.muted,
+                            style = SlmTypography.labelSmall.copy(letterSpacing = 1.4.sp),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(top = 2.dp, start = 0.7.dp),
+                        )
+                    }
+                    if (limit != null) {
+                        MiniLimitSign(limit, size = 42.dp)
+                    }
                 }
-                MiniLimitSign(nav.speedLimit, size = 38.dp)
+
+                NavAnimated(
+                    visible = shouldShowNavRecenter(navDetached, nav.fullView),
+                    fromTop = false,
+                ) {
+                    NavRecenterPill(onClick = onNavRecenter)
+                }
             }
 
             Spacer(Modifier.height(10.dp))
-            EtaStrip(nav.eta, nav.fullView, onToggleFullView, onExit)
+            EtaStrip(
+                eta = nav.eta,
+                fullView = nav.fullView,
+                onToggleFullView = onToggleFullView,
+                onRequestExit = {
+                    if (nav.arrived) {
+                        onExit()
+                    } else {
+                        showExitConfirm = true
+                    }
+                },
+            )
+        }
+    }
+
+    if (showExitConfirm) {
+        SlmDialog(
+            title = "退出导航？",
+            onDismiss = { showExitConfirm = false },
+            confirmLabel = "退出",
+            confirmDestructive = true,
+            onConfirm = {
+                showExitConfirm = false
+                onExit()
+            },
+        ) {
+            Text(
+                text = "将结束当前路线引导并返回地图浏览。",
+                color = colors.muted,
+                style = SlmTypography.bodyMedium,
+            )
         }
     }
 }

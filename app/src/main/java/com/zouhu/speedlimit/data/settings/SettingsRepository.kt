@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,10 @@ data class AppSettings(
     /** Android map/navi/search AK. Applied on the next app start. */
     val mapAk: String = "",
     val debugLog: Boolean = false,
+    /** Real-time traffic overlay on the expanded browse map; off by default. */
+    val mapTrafficEnabled: Boolean = false,
+    /** Navigation camera height preset: "auto" | "high" | "standard" | "close". */
+    val navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     /**
      * Global appearance mode: "system" | "light" | "dark".
      *
@@ -97,6 +102,8 @@ class SettingsRepository(context: Context) {
         val TOKEN = stringPreferencesKey("gateway_token")
         val LEGACY_DIRECT_AK = stringPreferencesKey("direct_ak")
         val LOG = booleanPreferencesKey("log")
+        val MAP_TRAFFIC = booleanPreferencesKey("map_traffic")
+        val NAV_CAMERA_HEIGHT = stringPreferencesKey("nav_camera_height")
         val DAY_NIGHT = stringPreferencesKey("map_day_night")
         val APPEARANCE = stringPreferencesKey("appearance_mode")
     }
@@ -127,6 +134,8 @@ class SettingsRepository(context: Context) {
             mimoKey = secret.mimoKey.ifBlank { com.zouhu.speedlimit.BuildConfig.MIMO_API_KEY },
             mapAk = secret.mapAk.ifBlank { com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK },
             debugLog = p[Keys.LOG] ?: false,
+            mapTrafficEnabled = p[Keys.MAP_TRAFFIC] ?: false,
+            navCameraHeight = NavCameraConfig.normalize(p[Keys.NAV_CAMERA_HEIGHT]),
             appearanceMode = ThemePolicy.normalize(p[Keys.APPEARANCE] ?: p[Keys.DAY_NIGHT]),
         )
     }.onEach { latest = it }
@@ -223,6 +232,12 @@ class SettingsRepository(context: Context) {
     }
 
     suspend fun setDebugLog(v: Boolean) { ds.edit { it[Keys.LOG] = v } }
+    suspend fun setMapTrafficEnabled(v: Boolean) { ds.edit { it[Keys.MAP_TRAFFIC] = v } }
+    suspend fun setNavCameraHeight(v: String) {
+        val normalized = NavCameraConfig.normalize(v)
+        require(normalized in NavCameraConfig.VALID_MODES)
+        ds.edit { it[Keys.NAV_CAMERA_HEIGHT] = normalized }
+    }
     suspend fun setAppearanceMode(v: String) {
         val normalized = ThemePolicy.normalize(v)
         require(normalized in ThemePolicy.VALID_MODES)

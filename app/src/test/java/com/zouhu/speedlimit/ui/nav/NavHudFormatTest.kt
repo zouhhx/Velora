@@ -1,9 +1,19 @@
 package com.zouhu.speedlimit.ui.nav
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavHudFormatTest {
+
+    @Test
+    fun navRecenterButtonShowsOnlyWhenDetachedOutsideOverview() {
+        assertFalse(shouldShowNavRecenter(navDetached = false, fullView = false))
+        assertTrue(shouldShowNavRecenter(navDetached = true, fullView = false))
+        assertFalse(shouldShowNavRecenter(navDetached = false, fullView = true))
+        assertFalse(shouldShowNavRecenter(navDetached = true, fullView = true))
+    }
 
     @Test
     fun turnDistanceUsesMetersBelowOneKilometerAndKilometersAbove() {

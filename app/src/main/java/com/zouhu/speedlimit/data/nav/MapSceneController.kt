@@ -371,7 +371,65 @@ object MapSceneController {
     fun isInGuideFullView(): Boolean =
         currentGuideGlassState()?.equals("Fullview", ignoreCase = true) == true
 
-    fun pinNaviView() {
+    /**
+     * Apply the user's navigation camera height preference to Baidu's guidance engine.
+     *
+     * - `fixedZoom == null` (Auto): disables fixed-level locking and enables Baidu's dynamic
+     *   speed/junction auto-scale (`setAutoScale(true, 0)`).
+     * - `fixedZoom != null` (High / Standard / Close): disables dynamic auto-scale and locks
+     *   the native guidance zoom via `IBNProfessionalNaviSetting.setFixedLevel(fixedZoom)`
+     *   (which internally enables `setFixedLevelEnable(true)`), with `BNMapController.setLevel`
+     *   as a read-back fallback in case the shared-engine view did not immediately adopt it.
+     */
+    fun applyNaviCameraHeight(fixedZoom: Float?): Boolean {
+        val c = controller() ?: return false
+        val setting = runCatching { BaiduNaviManagerFactory.getProfessionalNaviSettingManager() }
+            .getOrNull()
+        val levelBefore = runCatching { c.mapLevel }.getOrNull()
+        val applied = if (fixedZoom == null) {
+            val fixedOff = if (setting != null) {
+                runCatching { setting.setFixedLevelEnable(false) }
+                    .onFailure { NavTrace.log("SCENE", "setFixedLevelEnable(false) threw ${it.javaClass.simpleName}") }
+                    .getOrDefault(false)
+            } else false
+            val autoOn = if (setting != null) {
+                runCatching { setting.setAutoScale(true, 0) }
+                    .onFailure { NavTrace.log("SCENE", "setAutoScale(true) threw ${it.javaClass.simpleName}") }
+                    .isSuccess
+            } else false
+            NavTrace.log(
+                "SCENE",
+                "cameraHeight mode=auto fixedOff=$fixedOff autoOn=$autoOn level=$levelBefore",
+            )
+            fixedOff || autoOn
+        } else {
+            val autoOff = if (setting != null) {
+                runCatching { setting.setAutoScale(false, 0) }
+                    .onFailure { NavTrace.log("SCENE", "setAutoScale(false) threw ${it.javaClass.simpleName}") }
+                    .isSuccess
+            } else false
+            val fixedOk = if (setting != null) {
+                runCatching { setting.setFixedLevel(fixedZoom) }
+                    .onFailure { NavTrace.log("SCENE", "setFixedLevel($fixedZoom) threw ${it.javaClass.simpleName}") }
+                    .getOrDefault(false)
+            } else false
+            var levelAfter = runCatching { c.mapLevel }.getOrNull()
+            var fallbackSet = false
+            if (!fixedOk || levelAfter == null || kotlin.math.abs(levelAfter - fixedZoom) > 0.25f) {
+                fallbackSet = runCatching { c.setLevel(fixedZoom) }.isSuccess
+                levelAfter = runCatching { c.mapLevel }.getOrNull()
+            }
+            NavTrace.log(
+                "SCENE",
+                "cameraHeight mode=fixed target=$fixedZoom autoOff=$autoOff fixedOk=$fixedOk " +
+                    "fallback=$fallbackSet level=$levelBefore->$levelAfter",
+            )
+            fixedOk || fallbackSet
+        }
+        return applied
+    }
+
+    fun pinNaviView(fixedZoom: Float? = null) {
         controller() ?: return
         val setting = runCatching { BaiduNaviManagerFactory.getProfessionalNaviSettingManager() }
             .getOrNull()
@@ -379,16 +437,8 @@ object MapSceneController {
             runCatching { "${setting.isAutoScale(0)}/${setting.isAutoScale(1)}" }.getOrElse { "n/a" }
         } else "n/a"
         setOverviewAutoZoomInterrupted(true)
-        // Keep auto-scale ENABLED during driving so Baidu maintains its lane-level zoom
-        // (~19-20) and bottom-center car offset. Turning setAutoScale(false, 0) off used
-        // to persist in SDK prefs and prevent the engine from zooming back into lane detail.
-        // User pan/pinch pauses car-lock via BNRouteGuider.setBrowseStatus(true) instead.
-        val autoOn = if (setting != null) {
-            runCatching { setting.setAutoScale(true, 0) }
-                .onFailure { NavTrace.log("SCENE", "setAutoScale(true) threw ${it.javaClass.simpleName}") }
-                .isSuccess
-        } else false
-        NavTrace.log("SCENE", "pin autoBefore=$autoBefore autoScaleOn=$autoOn")
+        val ok = applyNaviCameraHeight(fixedZoom)
+        NavTrace.log("SCENE", "pin autoBefore=$autoBefore fixedZoom=$fixedZoom applied=$ok")
     }
 
     /** Current guide layer mode: 0 = plain browse map, 3 = route guidance. */

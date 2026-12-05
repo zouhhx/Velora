@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.label
@@ -116,6 +117,8 @@ private val BAIDU_MODES = listOf(
 )
 private val BAIDU_MODE_LABELS = listOf("详细", "简洁", "仅警示", "静音")
 private val MIMO_VOICE_LABELS = VoiceConfig.MIMO_VOICE_OPTIONS.map { it.label }
+private val NAV_CAMERA_HEIGHT_MODES = NavCameraConfig.OPTIONS.map { it.id }
+private val NAV_CAMERA_HEIGHT_LABELS = NavCameraConfig.OPTIONS.map { it.label }
 
 data class SettingsUi(
     val thresholdPct: Int = 10,
@@ -126,6 +129,7 @@ data class SettingsUi(
     val baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED,
     val mimoVoice: String = VoiceConfig.MIMO_VOICE_DEFAULT,
     val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
+    val navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     val serverAkMasked: String = "",
     val serverAkConfigured: Boolean = false,
     val serverSkMasked: String = "",
@@ -148,6 +152,7 @@ fun SettingsScreen(
     onMimoVoice: (String) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onAppearanceMode: (String) -> Unit,
+    onNavCameraHeight: (String) -> Unit = {},
     onOpenDataServices: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -223,6 +228,14 @@ fun SettingsScreen(
                         options = APPEARANCE_LABELS,
                         selectedIndex = APPEARANCE_MODES.indexOf(state.appearanceMode),
                         onSelect = { onAppearanceMode(APPEARANCE_MODES[it]) },
+                    )
+                    SettingsDivider()
+                    SegmentRow(
+                        title = "导航视角高度",
+                        options = NAV_CAMERA_HEIGHT_LABELS,
+                        selectedIndex = NAV_CAMERA_HEIGHT_MODES.indexOf(state.navCameraHeight).coerceAtLeast(0),
+                        onSelect = { onNavCameraHeight(NAV_CAMERA_HEIGHT_MODES[it]) },
+                        hint = "近景可清晰显示地面车道线，高速行驶建议用自动或标准",
                     )
                 }
 
@@ -1006,6 +1019,7 @@ private fun SegmentRow(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    hint: String? = null,
 ) {
     val colors = LocalSlmColors.current
     Column(
@@ -1028,5 +1042,13 @@ private fun SegmentRow(
             selectedIndex = selectedIndex,
             onSelect = onSelect,
         )
+        if (!hint.isNullOrBlank()) {
+            Text(
+                text = hint,
+                color = colors.muted,
+                style = SlmTypography.labelSmall,
+                modifier = Modifier.padding(start = SlmSpace.xs),
+            )
+        }
     }
 }

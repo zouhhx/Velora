@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -46,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,7 +60,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -74,8 +78,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,6 +112,7 @@ import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.data.map.baidu.MapImageCache
 import com.zouhu.speedlimit.data.nav.MapSceneController
+import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
@@ -187,12 +194,22 @@ fun MapLayer(
     navActive: Boolean = false,
     /** True while the navi HUD is showing the whole-route overview (VA-F08). */
     navFullView: Boolean = false,
+    /** Persisted navigation camera height mode ("auto" | "high" | "standard" | "close"). */
+    navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     /** Invoked once the 3D glide-in animation finishes when exiting overview. */
     onFinishExitFullView: () -> Unit = {},
+    /** Invoked immediately when the user touches/pans/pinches the map during guidance. */
+    onNavUserGesture: () -> Unit = {},
     /** Whether the Baidu base map should render in dark theme (theme 21) vs day (theme 1). */
     darkMap: Boolean = LocalSlmDarkTheme.current,
+    /** Live traffic overlay for the expanded browse map; always off on the home corner map. */
+    trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
+    /** Incremented by the nav HUD's conditional recenter button to return smoothly to car-follow. */
+    navRecenterKey: Int = 0,
+    /** Emits true while the user has panned/pinched away from nav car-follow (outside overview). */
+    onNavBrowseChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
@@ -322,10 +339,15 @@ fun MapLayer(
                 resetKey = resetKey,
                 navActive = navActive,
                 navFullView = navFullView,
+                navCameraHeight = navCameraHeight,
                 onFinishExitFullView = onFinishExitFullView,
+                onNavUserGesture = onNavUserGesture,
                 darkMap = darkMap,
+                trafficEnabled = trafficEnabled,
                 recenterKey = recenterKey,
                 recenterZoomReset = recenterZoomReset,
+                navRecenterKey = navRecenterKey,
+                onNavBrowseChanged = onNavBrowseChanged,
                 modifier = Modifier.fillMaxSize(),
             )
             // Same edge treatment as before, but cloned from a snapshot of the live
@@ -479,10 +501,15 @@ private fun LiveBaiduMap(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     onFinishExitFullView: () -> Unit = {},
+    onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
+    trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
+    navRecenterKey: Int = 0,
+    onNavBrowseChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -495,11 +522,15 @@ private fun LiveBaiduMap(
     val currentOnSnapshotInvalidate by rememberUpdatedState(onSnapshotInvalidate)
     val currentOnRevealed by rememberUpdatedState(onRevealed)
     val currentOnFinishExitFullView by rememberUpdatedState(onFinishExitFullView)
+    val currentOnNavUserGesture by rememberUpdatedState(onNavUserGesture)
+    val currentOnNavBrowseChanged by rememberUpdatedState(onNavBrowseChanged)
     val fullViewNow by rememberUpdatedState(navFullView)
+    val navCameraHeightNow by rememberUpdatedState(navCameraHeight)
     val navActiveNow by rememberUpdatedState(navActive)
     val detailNow by rememberUpdatedState(detail)
     val previewNow by rememberUpdatedState(preview)
     val darkMapNow by rememberUpdatedState(darkMap)
+    val trafficEnabledNow by rememberUpdatedState(trafficEnabled)
     val routeNow by rememberUpdatedState(route)
     val latNow by rememberUpdatedState(latitude)
     val lngNow by rememberUpdatedState(longitude)
@@ -533,17 +564,36 @@ private fun LiveBaiduMap(
     val multiTouchActive = remember { booleanArrayOf(false) }
     val selfPan = remember { booleanArrayOf(false) }
     val navBrowseUnlocked = remember { booleanArrayOf(false) }
+    val lastReportedDetached = remember { booleanArrayOf(false) }
     val downTarget = remember { arrayOfNulls<LatLng>(1) }
     val savedDrivingStatus = remember { arrayOfNulls<MapStatus>(1) }
     val savedNativeDrivingStatus = remember { arrayOfNulls<NativeMapStatus>(1) }
     val gpsAtOverviewEnter = remember { arrayOfNulls<LatLng>(1) }
+    val gpsAtBrowseUnlock = remember { arrayOfNulls<LatLng>(1) }
     val prevNavFullView = remember { booleanArrayOf(false) }
     val overviewGliding = remember { booleanArrayOf(false) }
     val lastInteractiveApplied = remember { arrayOfNulls<Boolean>(1) }
     val lastRouteRendered = remember { arrayOfNulls<List<NavPoint>>(1) }
+    fun setNavBrowseUnlocked(unlocked: Boolean) {
+        navBrowseUnlocked[0] = unlocked
+        val detached = unlocked && navNow[0] && !fullViewFlag[0]
+        if (lastReportedDetached[0] != detached) {
+            lastReportedDetached[0] = detached
+            currentOnNavBrowseChanged(detached)
+        }
+    }
     fun captureDrivingCamera(view: TextureMapView?) {
         val mapView = view ?: return
-        if (!navActiveNow || fullViewFlag[0] || overviewGliding[0]) return
+        if (!navActiveNow) return
+        if (!NavCameraConfig.shouldCaptureDrivingPose(
+                wasFullView = fullViewFlag[0],
+                wasDetached = navBrowseUnlocked[0],
+                isGliding = overviewGliding[0],
+                hasExistingSnapshot = savedNativeDrivingStatus[0] != null,
+            )
+        ) {
+            return
+        }
         mapView.map.mapStatus?.let { cur ->
             if (cur.overlook < -10f && cur.zoom >= 15f) {
                 savedDrivingStatus[0] = cur
@@ -555,6 +605,7 @@ private fun LiveBaiduMap(
             }
         }
     }
+    var autoNavRecenterTick by remember { mutableIntStateOf(0) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val active = remember { booleanArrayOf(true) }
     var firstFrame by remember { mutableStateOf(false) }
@@ -846,7 +897,9 @@ private fun LiveBaiduMap(
     LaunchedEffect(navActive) {
         if (!navActive) {
             dragGen[0]++
-            navBrowseUnlocked[0] = false
+            navNow[0] = false
+            setNavBrowseUnlocked(false)
+            gpsAtBrowseUnlock[0] = null
             selfPan[0] = false
             multiTouchActive[0] = false
             activePointerId[0] = MotionEvent.INVALID_POINTER_ID
@@ -911,23 +964,32 @@ private fun LiveBaiduMap(
         selfPan[0] = false
         if (navFullView) {
             val wasFullView = prevNavFullView[0]
+            val wasDetached = navBrowseUnlocked[0]
             prevNavFullView[0] = true
-            navBrowseUnlocked[0] = true
+            fullViewFlag[0] = true
+            setNavBrowseUnlocked(true)
             val view = mapHolder[0] ?: return@LaunchedEffect
-            // Snapshot the pristine 3D driving pose before lifting off (skip if we are reversing
-            // mid-flight or already have a driving snapshot while camera is no longer in 3D).
-            if (!wasFullView) {
+            // Snapshot the pristine 3D driving pose before lifting off. Never overwrite an
+            // existing driving snapshot if the user was already detached (e.g. pinched zoom),
+            // reversing mid-flight, or no longer in 3D follow.
+            if (NavCameraConfig.shouldCaptureDrivingPose(
+                    wasFullView = wasFullView,
+                    wasDetached = wasDetached,
+                    isGliding = overviewGliding[0],
+                    hasExistingSnapshot = savedNativeDrivingStatus[0] != null,
+                )
+            ) {
                 if (gpsAtOverviewEnter[0] == null || savedNativeDrivingStatus[0] == null) {
                     gpsAtOverviewEnter[0] = mapTarget(latNow, lngNow)
                 }
                 view.map.mapStatus?.let { cur ->
-                    if (cur.overlook < -10f && cur.zoom >= 15f && !overviewGliding[0]) {
+                    if (cur.overlook < -10f && cur.zoom >= 15f) {
                         savedDrivingStatus[0] = cur
                         gpsAtOverviewEnter[0] = mapTarget(latNow, lngNow)
                     }
                 }
                 view.map.mapTextureView?.controller?.mapStatus?.let { ns ->
-                    if (ns.overlooking < -10.0 && ns.level >= 15f && !overviewGliding[0]) {
+                    if (ns.overlooking < -10.0 && ns.level >= 15f) {
                         savedNativeDrivingStatus[0] = NativeMapStatus(ns)
                         gpsAtOverviewEnter[0] = mapTarget(latNow, lngNow)
                     }
@@ -1008,9 +1070,14 @@ private fun LiveBaiduMap(
                                 endY += (mcCur.latitudeE6 - mcEnter.latitudeE6)
                             }
                         }
+                        val targetZoom = NavCameraConfig.resolveReturnZoom(
+                            mode = navCameraHeightNow,
+                            savedZoom = savedNative.level,
+                        )
                         NavTrace.log(
                             "CAM",
-                            "exit overview native glide z=${startNative.level}->${savedNative.level} " +
+                            "exit overview native glide z=${startNative.level}->$targetZoom " +
+                                "(saved=${savedNative.level} mode=$navCameraHeightNow) " +
                                 "yOff=${startNative.yOffset}->${savedNative.yOffset}",
                         )
                         glideNativeCamera(
@@ -1018,7 +1085,7 @@ private fun LiveBaiduMap(
                             start = startNative,
                             endX = endX,
                             endY = endY,
-                            endZoom = savedNative.level,
+                            endZoom = targetZoom,
                             endOverlook = savedNative.overlooking,
                             endRotate = savedNative.rotation,
                             endXOffset = savedNative.xOffset,
@@ -1052,7 +1119,11 @@ private fun LiveBaiduMap(
                         }
                         if (start != null && startTarget != null && endTarget != null) {
                             val z0 = start.zoom
-                            val z1 = saved?.zoom ?: 19.5f
+                            val z1 = NavCameraConfig.resolveReturnZoom(
+                                mode = navCameraHeightNow,
+                                savedZoom = saved?.zoom,
+                                fallbackZoom = 19.5f,
+                            )
                             val overlook0 = start.overlook
                             val overlook1 = saved?.overlook ?: -45f
                             val r0 = start.rotate
@@ -1100,13 +1171,90 @@ private fun LiveBaiduMap(
                         }
                     }
                 }
-                navBrowseUnlocked[0] = false
+                fullViewFlag[0] = false
+                setNavBrowseUnlocked(false)
                 currentOnFinishExitFullView()
             } else if (navBrowseUnlocked[0]) {
-                navBrowseUnlocked[0] = false
+                fullViewFlag[0] = false
+                setNavBrowseUnlocked(false)
                 MapSceneController.setNavBrowseStatus(false)
             }
         }
+    }
+
+    // User-initiated or 6 s idle recenter during navigation after panning/pinching away from
+    // car-follow. Glides smoothly back to the configured/pristine 3D driving pose (restoring
+    // zoom so stationary pinches never linger and pollute future overview exits) before handing
+    // car-lock cleanly back to Baidu's SDK.
+    LaunchedEffect(navRecenterKey, autoNavRecenterTick) {
+        if ((navRecenterKey == 0 && autoNavRecenterTick == 0) || !navActiveNow || fullViewNow) {
+            return@LaunchedEffect
+        }
+        val gen = ++dragGen[0]
+        selfPan[0] = false
+        setNavBrowseUnlocked(false)
+        val fixedZoom = NavCameraConfig.fixedZoomFor(navCameraHeightNow)
+        val view = mapHolder[0]
+        var targetZoom = fixedZoom
+        if (view != null) {
+            val ctrl = view.map.mapTextureView?.controller
+            val startNative = ctrl?.mapStatus?.let { NativeMapStatus(it) }
+            val savedNative = savedNativeDrivingStatus[0]
+            if (ctrl != null && startNative != null && savedNative != null) {
+                var endX = savedNative.centerPtX
+                var endY = savedNative.centerPtY
+                val curGps = mapTarget(latNow, lngNow)
+                val unlockGps = gpsAtBrowseUnlock[0]
+                if (curGps != null && unlockGps != null) {
+                    runCatching {
+                        val mcCur = com.baidu.mapapi.model.CoordUtil.ll2mc(curGps)
+                        val mcUnlock = com.baidu.mapapi.model.CoordUtil.ll2mc(unlockGps)
+                        endX += (mcCur.longitudeE6 - mcUnlock.longitudeE6)
+                        endY += (mcCur.latitudeE6 - mcUnlock.latitudeE6)
+                    }
+                }
+                val endZoom = NavCameraConfig.resolveReturnZoom(
+                    mode = navCameraHeightNow,
+                    savedZoom = savedNative.level,
+                )
+                targetZoom = endZoom
+                glideNativeCamera(
+                    ctrl = ctrl,
+                    start = startNative,
+                    endX = endX,
+                    endY = endY,
+                    endZoom = endZoom,
+                    endOverlook = savedNative.overlooking,
+                    endRotate = savedNative.rotation,
+                    endXOffset = savedNative.xOffset,
+                    endYOffset = savedNative.yOffset,
+                    endXScreenOffset = savedNative.xScreenOffset,
+                    endYScreenOffset = savedNative.yScreenOffset,
+                    entering3D = true,
+                    reducedMotion = reducedMotionNow,
+                    glidingFlag = overviewGliding,
+                    durationMs = 340,
+                    shouldContinue = { gen == dragGen[0] && navActiveNow && !fullViewNow },
+                )
+                if (gen != dragGen[0] || !navActiveNow || fullViewNow) return@LaunchedEffect
+            }
+        }
+        MapSceneController.setNavBrowseStatus(false)
+        MapSceneController.applyNaviCameraHeight(fixedZoom)
+        NavTrace.log(
+            "CAM",
+            "nav recenter key=$navRecenterKey auto=$autoNavRecenterTick targetZoom=$targetZoom " +
+                "mode=$navCameraHeightNow (browseStatus=false)",
+        )
+    }
+
+    // Live traffic layer for the expanded browse map only; always off on the home corner map,
+    // preview map, and delegated to Baidu's engine while navigation is active.
+    LaunchedEffect(trafficEnabled, detail, navActive, preview, firstFrame) {
+        if (navActive) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        val showTraffic = trafficEnabled && detail && !preview
+        runCatching { view.map.setTrafficEnabled(showTraffic) }
     }
 
     // User-initiated re-center: resets to the default driving zoom & car center.
@@ -1170,7 +1318,7 @@ private fun LiveBaiduMap(
             // The navi scene has its own POI/traffic toggles; MapType alone does not
             // restore the browse map's base POIs.
             view.map.showMapPoi(true)
-            view.map.setTrafficEnabled(false)
+            view.map.setTrafficEnabled(trafficEnabledNow && detailNow && !previewNow)
             val zoom = if (detail) detailZoom else HOME_MAP_ZOOM
             val builder = MapStatus.Builder()
                 .zoom(zoom)
@@ -1210,11 +1358,22 @@ private fun LiveBaiduMap(
                 val gen = ++dragGen[0]
                 mainHandler.postDelayed({
                     if (gen != dragGen[0] || !navNow[0] || fullViewFlag[0]) return@postDelayed
-                    navBrowseUnlocked[0] = false
-                    selfPan[0] = false
-                    MapSceneController.setNavBrowseStatus(false)
-                    NavTrace.log("CAM", "auto recenter after gesture (browseStatus=false)")
+                    autoNavRecenterTick += 1
                 }, NAV_DRAG_RECENTER_MS)
+            }
+            // Unlock C++ car-lock for user pan/pinch while verifying real native browse status
+            // so a background SDK re-lock can never leave `navBrowseUnlocked` out of sync.
+            fun ensureNavBrowseUnlocked(mapView: TextureMapView) {
+                currentOnNavUserGesture()
+                val nativeBrowse = MapSceneController.isNavBrowseStatus()
+                if (!navBrowseUnlocked[0]) {
+                    captureDrivingCamera(mapView)
+                    gpsAtBrowseUnlock[0] = mapTarget(latNow, lngNow)
+                    setNavBrowseUnlocked(true)
+                }
+                if (nativeBrowse != true) {
+                    MapSceneController.setNavBrowseStatus(true)
+                }
             }
             val guard = object : FrameLayout(ctx) {
                 override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -1223,6 +1382,9 @@ private fun LiveBaiduMap(
                         when (ev.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
                                 dragGen[0]++
+                                if (navNow[0] && !fullViewFlag[0]) {
+                                    currentOnNavUserGesture()
+                                }
                                 activePointerId[0] = ev.getPointerId(0)
                                 multiTouchActive[0] = false
                                 dragX[0] = ev.x
@@ -1257,9 +1419,8 @@ private fun LiveBaiduMap(
                                 dragGen[0]++
                                 multiTouchActive[0] = true
                                 selfPan[0] = false
-                                if (navNow[0] && !navBrowseUnlocked[0]) {
-                                    navBrowseUnlocked[0] = true
-                                    MapSceneController.setNavBrowseStatus(true)
+                                if (navNow[0]) {
+                                    ensureNavBrowseUnlocked(mapView)
                                 }
                             }
                             MotionEvent.ACTION_POINTER_UP -> {
@@ -1283,12 +1444,7 @@ private fun LiveBaiduMap(
                                     val dx = curX - dragX[0]
                                     val dy = curY - dragY[0]
                                     if (!selfPan[0] && kotlin.math.hypot(dx, dy) > PAN_SLOP_PX) {
-                                        if (!navBrowseUnlocked[0]) {
-                                            // Unlock the C++ guidance car-lock before panning so
-                                            // the engine stops snapping the camera back every frame.
-                                            navBrowseUnlocked[0] = true
-                                            MapSceneController.setNavBrowseStatus(true)
-                                        }
+                                        ensureNavBrowseUnlocked(mapView)
                                         // Let TextureMapView process this move first, then check
                                         // whether the native engine actually moved the camera.
                                         val before = mapView.map.mapStatus?.target
@@ -1416,7 +1572,7 @@ private fun LiveBaiduMap(
                 map.apply {
                     setMapType(BaiduMap.MAP_TYPE_NORMAL)
                     MapSceneController.applyMapTheme(mapView, darkMapNow)
-                    setTrafficEnabled(false)
+                    setTrafficEnabled(trafficEnabledNow && detailNow && !previewNow)
                     setBuildingsEnabled(false)
                     uiSettings.isCompassEnabled = false
                     uiSettings.isOverlookingGesturesEnabled = false
@@ -1623,6 +1779,7 @@ private suspend fun glideNativeCamera(
     entering3D: Boolean,
     reducedMotion: Boolean,
     glidingFlag: BooleanArray,
+    durationMs: Int = NAV_OVERVIEW_ANIM_MS,
     shouldContinue: () -> Boolean,
 ) {
     if (reducedMotion) {
@@ -1663,7 +1820,7 @@ private suspend fun glideNativeCamera(
         anim.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = NAV_OVERVIEW_ANIM_MS,
+                durationMillis = durationMs,
                 easing = NavOverviewEasing,
             ),
         ) {
@@ -1767,6 +1924,8 @@ fun MapChrome(
     limit: Int?,
     trafficLight: TrafficLightInfo?,
     showSpeed: Boolean,
+    trafficEnabled: Boolean,
+    onToggleTraffic: () -> Unit,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -1880,16 +2039,92 @@ fun MapChrome(
                     .padding(end = SlmSpace.screenH, bottom = 18.dp),
             )
         } else {
-            // One-tap "back to my position". Lives opposite the speed card so it never
-            // collides with the collapse-on-tap readout.
-            LocateButton(
-                onClick = onRecenter,
+            // Bottom-right utility stack: lightweight traffic toggle above one-tap recenter.
+            // Lives opposite the speed card and never appears on the home corner map.
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     .padding(end = SlmSpace.screenH, bottom = 18.dp),
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TrafficToggleButton(
+                    enabled = trafficEnabled,
+                    onClick = onToggleTraffic,
+                )
+                LocateButton(onClick = onRecenter)
+            }
         }
+    }
+}
+
+@Composable
+private fun TrafficToggleButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
+    val borderColor by animateColorAsState(
+        targetValue = if (enabled) colors.accent else colors.hairlineStrong,
+        animationSpec = colorSpec,
+        label = "trafficBtnBorder",
+    )
+    val housingTint by animateColorAsState(
+        targetValue = if (enabled) colors.accent else colors.muted,
+        animationSpec = colorSpec,
+        label = "trafficBtnHousing",
+    )
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .slmFloatingCard(shape = CircleShape, strongBorder = true)
+            .background(if (enabled) colors.accentDim else Color.Transparent, CircleShape)
+            .border(if (enabled) 1.dp else 0.5.dp, borderColor, CircleShape)
+            .semantics {
+                contentDescription = "实时路况"
+                stateDescription = if (enabled) "开" else "关"
+            }
+            .slmPressable(
+                role = Role.Switch,
+                onClickLabel = if (enabled) "关闭实时路况" else "开启实时路况",
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val redDot = if (enabled) colors.red else colors.muted.copy(alpha = 0.72f)
+        val amberDot = if (enabled) colors.amber else colors.muted.copy(alpha = 0.72f)
+        val greenDot = if (enabled) colors.green else colors.muted.copy(alpha = 0.72f)
+        Spacer(
+            modifier = Modifier
+                .size(20.dp)
+                .drawWithCache {
+                    val strokeW = 1.8.dp.toPx()
+                    val stroke = Stroke(width = strokeW)
+                    val boxW = size.width * 0.52f
+                    val boxH = size.height * 0.90f
+                    val left = (size.width - boxW) / 2f
+                    val top = (size.height - boxH) / 2f
+                    val corner = CornerRadius(boxW * 0.42f, boxW * 0.42f)
+                    val cx = size.width / 2f
+                    val dotR = size.width * 0.105f
+                    onDrawBehind {
+                        drawRoundRect(
+                            color = housingTint,
+                            topLeft = Offset(left, top),
+                            size = Size(boxW, boxH),
+                            cornerRadius = corner,
+                            style = stroke,
+                        )
+                        drawCircle(color = redDot, radius = dotR, center = Offset(cx, top + boxH * 0.25f))
+                        drawCircle(color = amberDot, radius = dotR, center = Offset(cx, top + boxH * 0.50f))
+                        drawCircle(color = greenDot, radius = dotR, center = Offset(cx, top + boxH * 0.75f))
+                    }
+                },
+        )
     }
 }
 

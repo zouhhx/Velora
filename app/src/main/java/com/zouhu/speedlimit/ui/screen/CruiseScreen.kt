@@ -126,6 +126,9 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     }
     // Bumped by the full-screen 归中 button to return the camera to the car at default driving zoom.
     var recenterKey by remember { mutableStateOf(0) }
+    // Conditional navigation recenter state: shown only after manual pan/pinch away from car-follow.
+    var navDetached by remember { mutableStateOf(false) }
+    var navRecenterKey by remember { mutableStateOf(0) }
     val mapProgress = remember { Animatable(0f) }
 
     // Navigation lives inside the expanded map page (no separate nav screen).
@@ -235,6 +238,9 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             baiduMode = cruise.baiduVoiceMode,
         )
     }
+    LaunchedEffect(cruise.navCameraHeight) {
+        navSource.setCameraHeightMode(cruise.navCameraHeight)
+    }
     // Keep status/navigation bar icon contrast aligned when night anti-glare darkens
     // the navigation map over a light global app theme.
     val statusBarDark = if (mapExpanded) resolvedTheme.mapDark else resolvedTheme.appDark
@@ -301,10 +307,15 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             resetKey = sceneRevision,
             navActive = navActive,
             navFullView = nav.fullView,
+            navCameraHeight = cruise.navCameraHeight,
             onFinishExitFullView = { navSource.finishExitFullViewHandover() },
+            onNavUserGesture = { navSource.onUserNavGestureStarted() },
             darkMap = resolvedTheme.mapDark,
+            trafficEnabled = cruise.mapTrafficEnabled,
             recenterKey = recenterKey,
             recenterZoomReset = true,
+            navRecenterKey = navRecenterKey,
+            onNavBrowseChanged = { navDetached = it },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -362,6 +373,14 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
                 },
                 onRecenter = {
                     recenterKey += 1
+                },
+                trafficEnabled = cruise.mapTrafficEnabled,
+                onToggleTraffic = {
+                    viewModel.setMapTrafficEnabled(!cruise.mapTrafficEnabled)
+                },
+                navDetached = navDetached,
+                onNavRecenter = {
+                    navRecenterKey += 1
                 },
                 navSource = navSource,
                 nav = nav,
@@ -498,10 +517,15 @@ private fun MapTransitionLayer(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    navCameraHeight: String = com.zouhu.speedlimit.data.nav.NavCameraConfig.MODE_AUTO,
     onFinishExitFullView: () -> Unit = {},
+    onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
+    trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
+    navRecenterKey: Int = 0,
+    onNavBrowseChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val homeScale = if (landscape) 1f else 0.38f
@@ -567,10 +591,15 @@ private fun MapTransitionLayer(
             resetKey = resetKey,
             navActive = navActive,
             navFullView = navFullView,
+            navCameraHeight = navCameraHeight,
             onFinishExitFullView = onFinishExitFullView,
+            onNavUserGesture = onNavUserGesture,
             darkMap = darkMap,
+            trafficEnabled = trafficEnabled,
             recenterKey = recenterKey,
             recenterZoomReset = recenterZoomReset,
+            navRecenterKey = navRecenterKey,
+            onNavBrowseChanged = onNavBrowseChanged,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -649,10 +678,15 @@ private fun MapLayerHost(
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
+    navCameraHeight: String = com.zouhu.speedlimit.data.nav.NavCameraConfig.MODE_AUTO,
     onFinishExitFullView: () -> Unit = {},
+    onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
+    trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
+    navRecenterKey: Int = 0,
+    onNavBrowseChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val initialTarget = remember(viewModel) {
@@ -681,10 +715,15 @@ private fun MapLayerHost(
         resetKey = resetKey,
         navActive = navActive,
         navFullView = navFullView,
+        navCameraHeight = navCameraHeight,
         onFinishExitFullView = onFinishExitFullView,
+        onNavUserGesture = onNavUserGesture,
         darkMap = darkMap,
+        trafficEnabled = trafficEnabled,
         recenterKey = recenterKey,
         recenterZoomReset = recenterZoomReset,
+        navRecenterKey = navRecenterKey,
+        onNavBrowseChanged = onNavBrowseChanged,
         modifier = modifier.fillMaxSize(),
     )
 }
@@ -702,6 +741,10 @@ private fun MapChromeHost(
     onStartNav: () -> Unit,
     onCloseSearch: () -> Unit,
     onRecenter: () -> Unit,
+    trafficEnabled: Boolean,
+    onToggleTraffic: () -> Unit,
+    navDetached: Boolean,
+    onNavRecenter: () -> Unit,
     navSource: BaiduNavSource,
     nav: NavUiState,
     navActive: Boolean,
@@ -761,6 +804,8 @@ private fun MapChromeHost(
                 limit = status.limit,
                 trafficLight = status.trafficLight,
                 showSpeed = cruise.showSpeed,
+                trafficEnabled = trafficEnabled,
+                onToggleTraffic = onToggleTraffic,
                 onClose = onClose,
                 onOpenSettings = onOpenSettings,
                 onOpenSearch = onOpenSearch,
@@ -786,6 +831,8 @@ private fun MapChromeHost(
                             navSource.setFullView(true)
                         }
                     },
+                    navDetached = navDetached,
+                    onNavRecenter = onNavRecenter,
                 )
             }
         }
