@@ -1,10 +1,10 @@
 # BUG_TRACKER.md — 已知问题、限制与验证状态
 
-> 基线：`main` 最新代码提交 **`6ccbf0c`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 基线：`main` 最新代码提交 **`00f59f7`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd`）。
 > 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机或真实道路路测；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
-## 0.1 当前权威状态（2026-12-06，代码提交 `6ccbf0c`）
+## 0.1 当前权威状态（2026-12-06，代码提交 `00f59f7`）
 
-> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§40 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
+> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§41 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
 
 | 项 | 当前状态 |
 |---|---|
@@ -20,6 +20,7 @@
 | NAV-19 导航态无电子眼/区间测速及超速提醒未对齐主页 | ✅(UI/交互真机演示复测) / 🟡(真实道路待路测)（`a19f41f`，2026-12-06）：字节码证实 `onCameraInfoChanged` 需 `mAp & 4`（当前 AK 为 `0`）；已打通 `MergedBaiduProvider` 800m 电子眼/区间至 `NavAlertResolver`（+8 单测）与 `NavHud`（顶部内嵌提醒栏 + 左下角竖向三卡 + 触摸穿透全屏四边红光 + 共享阈值/提示音）。UI 排版/动效/交互已通过 Debug 演示页真机复测；真实道路 HTTP 巡航链路**待真实道路路测验证** |
 | CRUISE-06 HTTP 巡航码值 53 误标测速、丢星恢复空等 30s 及已过电子眼 30s 窗口残留 | 🟡 **代码与单测通过、待真实道路路测验证（`a19f41f`，2026-12-06）**：`Enums` 移除 `53`；`BaiduCruiseProvider` 补回 `requestPolicy.resetSession()`；新增 `PassedCameraTracker` 保守本地过点淘汰（+9 单测），尚未实车经过测速点验证 |
 | UI-03 主页左侧限速牌圆环裁切、多胶囊顶起主表侵占小地图、组合车道细线双干与底部悬空 | ✅ **已通过真机演示复测（`a19f41f`，2026-12-06）**：`GaugeWithSign` 补对称安全边距并改为 160 满表动态沿弧定位；竖屏主 `SpeedGauge` 固定锚定不动；`LaneGuide` 统一 `UTURN_COMBO` 单主干全等粗线宽；底部胶囊改为贴底三档自适应缩放（极端并发下区间均速与多方向红绿灯并排，+2 单测） |
+| UI-04 冷启动后首次展开右上角小地图轻微掉帧（体感 ~60fps，二次起流畅） | ✅ **已通过真机冷启动实测（B19 `00f59f7`，2026-12-06）**：`BaiduNavSource` 拆分零 I/O `bindHost` 并将 `BaiduNaviManager.init()` 延后至展开弹簧落稳后触发；首页空闲 750ms 后离布局预热 `MapChrome`；`CruiseScreen` 根部收窄至 6 字段 `CruiseShellSettings` 并收敛状态栏 IPC；`MapScreen` 增补 `setTrafficEnabled`/`marker.position`/`lastAppliedDarkMap` 冗余 JNI 守卫（+4 单测） |
 | NAV-13 进导航后视角/比例尺顿挫跳变 | 🟡 **代码已改、待真机复验（`5c8d497`）**：移除启动期冗余相机写入与重复主题刷新，将 `setAutoScale(true, 0)` 与 `setInterruptOverviewAutoZoom(true)` 前置到 `onCreate` 前配置 |
 | NAV-14 真实左右转图标与语音同时误判“直行” | 🟡 **字节码定位根因，代码 + 单测通过、待真机路试（`5c8d497`）**：`carnavi:9.0.2` 运行时 `turnIconName` 为 `turn_*.png`，旧解析器未剥离 `turn_`/`.png` 导致兜底 `STRAIGHT`；已补齐全部 96 种映射 |
 | NAV-15 起步 >500m 播报距离失真（600m 误报 1000m） | 🟡 **代码 + 单测通过、待真机路试（`5c8d497`）**：`NavVoiceText` 550–1000m 改就近百米四舍五入并按 `cue.key` 去重，501–549m 并入 500 桶；500m 内节点不变 |
@@ -231,7 +232,7 @@
 
 ### ENG-01 版本控制/基线
 
-- 当前分支 `main`（最新代码提交 **`6ccbf0c`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
+- 当前分支 `main`（最新代码提交 **`00f59f7`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
 - 状态：✅ 2.9.2 起已纳入规范 Git 提交（历史未提交风险已消除）。
 
 ### ENG-02 APK 含密钥

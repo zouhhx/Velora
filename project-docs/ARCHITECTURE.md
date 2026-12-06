@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：`main` 最新代码提交 **`6ccbf0c`**（2026-12-06，基于发行 tag `v2.9.5` / 37）。
+> 基线：`main` 最新代码提交 **`00f59f7`**（2026-12-06，基于发行 tag `v2.9.5` / 37）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -123,8 +123,8 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 `MapScreen.kt`：
 
-- `MapLayer` 对外组件；`LiveBaiduMap` 持有 `TextureMapView`（`BaiduMapSdk.available` 时）或静态/占位降级；
-- 主页角落与展开地图是**同一个 View**：`CruiseScreen.MapTransitionLayer` 用 `scaleX/scaleY + graphicsLayer` 做 620ms 过渡，不重建；
+- `MapLayer` 对外组件；`LiveBaiduMap` 持有 `TextureMapView`（`BaiduMapSdk.available` 时）或静态/占位降级；对 `setTrafficEnabled`、`marker.position` 与 `lastAppliedDarkMap` 保持变更守卫避免首帧冗余 JNI；
+- 主页角落与展开地图是**同一个 View**：`CruiseScreen.MapTransitionLayer` 用 `scaleX/scaleY + graphicsLayer` 做 580ms 临界阻尼弹簧过渡，不重建；`CruiseScreen` 根部仅订阅低频 6 字段 `CruiseShellSettings` 避免 1Hz 遥测整树重组；`MapChromeHost` 在首页冷启动空闲 750ms 后离布局（`layout(0, 0) {}` + `clearAndSetSemantics` + `emptyFlow()`）预热，展开切换为纯 GPU `graphicsLayer { alpha }` 淡入；`BaiduNavSource` 在 `CruiseScreen` 启动时先零 I/O `bindHost`，重型 `attach()` / `BaiduNaviManager.init()` 延后至展开弹簧落稳（`shouldTriggerNaviInit`）或显式进入搜索/导航时触发；
 - `HOME_MAP_ZOOM=18f`；`detailMapZoom(homeScale)=18+log2(0.38)≈16.60`；横屏 `homeScale=1f`；
 - 相机与手势：
   - 巡航/浏览/搜索预览：`BaiduMap.setMapStatus`；

@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：`main` 最新代码提交 **`6ccbf0c`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
+> 基线：`main` 最新代码提交 **`00f59f7`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `archive/DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -393,3 +393,9 @@
 - **定位生命周期共享原则**：`LocationRepository` 统一采用 `LocationOwnerGate`（`acquire`/`release`），`CruiseService`（`OWNER_SERVICE`）与 `AccelActivity`（`OWNER_ACCEL`）各自独立持有/释放，禁止直接全局 `stop()` 误伤其他存活调用方；零百测速样本判定 `isUsableAccelSample` 必须与 `LocationQuality.canShowSpeed` 保持一致（要求卫星数 ≥4 或可靠 GPS/GNSS 来源）。
 - **TTS 离主线程与临时文件卫生（M10/M11）**：`TtsPlayer` 禁止在 Main 线程调用 `MediaPlayer.prepare()`；所有临时 WAV 采用 `velora-tts-$gen-$seq.wav` 独立序号命名，切回主线程与并发 `stop()` 必须确保异常/取消路径释放 `MediaPlayer` 并删除临时文件。
 - **Horizon 红绿灯 1Hz 轮询去冻结（H2）**：`BaiduHorizonProvider` 的 1Hz/10s 轮询切档必须经 `hasNearbyTrafficLight` 基于实时 `offset`/GPS 距离与新鲜度窗口（20s/30s/5s）判定，禁止直接依赖可能冻结的 WebSocket `distanceToPos`。
+
+### 12.11 B19 冷启动首次展开小地图性能边界（`00f59f7`，2026-12-06 真机实测通过）
+
+- **禁止在首次展开弹簧窗口内触发百度导航 SDK 初始化**：`BaiduNavSource` 在 `CruiseScreen` 启动时先调用零 I/O 的 `bindHost(activity)` 绑定宿主；重型 `attach()` / `BaiduNaviManager.init()` 必须由 `shouldTriggerNaviInit` 门控至 580ms 展开动画落稳（`mapSettled == true`）或用户显式进入搜索/导航时再触发。
+- **`MapChrome` 离布局预热与根部遥测隔离**：冷启动 750ms 空闲后离布局预热 `MapChrome`（隐藏态必须同时保持 `layout(0, 0) {}`、`clearAndSetSemantics {}` 与 `emptyFlow()`，零触摸拦截且秒点可立即挂载）；`CruiseScreen` 根部仅订阅低频 `CruiseShellSettings`，禁止在根部直接 `collectAsStateWithLifecycle()` 全量 1Hz `CruiseUiState`。
+- **展开首帧原生 JNI 去重**：`MapScreen` 对 `setTrafficEnabled`、`marker.position` 与 `lastAppliedDarkMap` 维持变更守卫，避免展开首帧或冷启动期向百度原生 GL 引擎下发重复 JNI。

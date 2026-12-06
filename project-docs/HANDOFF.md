@@ -1,8 +1,8 @@
 # HANDOFF.md — Velora 开发交接基线（post-v2.9.5，含 UI 重构阶段 0–4）
 
-> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`6ccbf0c`**（2026-12-06，完成批次 B18 历史审计高危项精准加固：SecretStore 瞬时异常保盘与延迟合并、BaiduNavSource 算路回调异常护栏与 `_state` 原子更新、TtsPlayer 离主线程 `prepare()` 与孤儿 WAV 清理、BaiduHorizonProvider 红绿灯 1Hz 实时距离与新鲜度门控、CruiseUiState 明文密钥脱敏、零百定位引用计数与 FUSED 卫星数对齐；室内冒烟复测已通过，尚未打新版本 tag）。
-> 产物：最新调试包 `app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`80F8EB4159FF315B877034AFFF4AC4AAC66F11020742C38EBF12374461D15C3A`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
-> 自动化：JVM **304 / 302 passed / 0 failures / 2 live skipped**（59 suites，含 `testDebug`）；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
+> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`00f59f7`**（2026-12-06，完成批次 B19 冷启动首次展开右上角小地图轻微掉帧优化：延迟百度导航 SDK 初始化至展开落稳、首页空闲后离布局预热 `MapChrome`、`CruiseScreen` 根部 1Hz 遥测重组与系统栏 IPC 隔离、`MapScreen` 展开首帧冗余 JNI 守卫；真机冷启动首次展开实测流畅通过，尚未打新版本 tag）。
+> 产物：最新调试包 `app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`359BFE4157D898711FFF6C0DC780D019E46121A2146A59B3C7143F94B0A8DB85`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
+> 自动化：JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites，含 `testDebug`）；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
 
 ---
@@ -30,20 +30,20 @@
 
 ## 1. 一句话现状
 
-在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**、**导航路试问题集中修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 5 音色扩展**、**UI/UX 阶段 0–4 与动效性能系统性重构**（`a4f4f9f`）、**导航目的地搜索全面重构与路线预览终点圆点标记**（`e2106a9`）、**零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置**（`b81fd2b`）、**导航态电子眼/区间测速/超速提醒对齐主页、HTTP 巡航缺陷修复与过点淘汰、主页 160 满表动态限速牌与三档贴底自适应排版、Debug 专属导航/巡航双演示页**（`a19f41f`），以及最新一轮 **B18 历史审计高危项精准加固**（`6ccbf0c`：密钥容错保盘、算路回调护栏与原子状态、TTS 离主线程准备与孤儿清理、红绿灯 1Hz 实时距离门控、`CruiseUiState` 脱敏、零百定位引用计数与 FUSED 对齐，室内冒烟复测已通过）。全部代码已合入 `main`（`6ccbf0c`），自动化测试 304 条（302 通过 / 2 真网跳过 / 0 失败）。
+在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**、**导航路试问题集中修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 5 音色扩展**、**UI/UX 阶段 0–4 与动效性能系统性重构**（`a4f4f9f`）、**导航目的地搜索全面重构与路线预览终点圆点标记**（`e2106a9`）、**零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置**（`b81fd2b`）、**导航态电子眼/区间测速/超速提醒对齐主页、HTTP 巡航缺陷修复与过点淘汰、主页 160 满表动态限速牌与三档贴底自适应排版、Debug 专属导航/巡航双演示页**（`a19f41f`）、**B18 历史审计高危项精准加固**（`6ccbf0c`，室内冒烟复测通过），以及最新一轮 **B19 冷启动首次展开右上角小地图轻微掉帧优化**（`00f59f7`，真机冷启动首次展开实测流畅无卡顿通过）。全部代码已合入 `main`（`00f59f7`），自动化测试 308 条（306 通过 / 2 真网跳过 / 0 失败）。
 
 ## 2. 当前事实快照
 
 | 项 | 值 |
 |---|---|
-| 当前分支 / 最新代码提交 | `main` / **`6ccbf0c`**（2026-12-06，B18 历史审计高危项精准加固：SecretStore / BaiduNavSource / TtsPlayer / Horizon 1Hz / CruiseUiState / 零百定位） |
+| 当前分支 / 最新代码提交 | `main` / **`00f59f7`**（2026-12-06，B19 冷启动首次展开小地图性能优化：延迟导航初始化 / `MapChrome` 预热 / 根部遥测隔离 / 冗余 JNI 守卫） |
 | 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；post-v2.9.5 尚未打新 tag |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入） |
-| 最新测试 APK | `app/build/outputs/apk/debug/app-debug.apk`（SHA-256 `80F8EB41...5C3A`，含 `local.properties` 凭据，**不外发**；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖） |
-| 自动化验证 | JVM **304 / 302 passed / 0 failures / 2 live skipped**（59 suites）；`assembleDebug` 通过 |
+| 最新测试 APK | `app/build/outputs/apk/debug/app-debug.apk`（SHA-256 `359BFE41...DB85`，含 `local.properties` 凭据，**不外发**；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖） |
+| 自动化验证 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites）；`assembleDebug` 通过 |
 | instrumentation | 4/4（2.9.4 SM-S9210 历史记录；UI 重构阶段未重跑） |
 
-## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§40）
+## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§41）
 
 1. **README 完善与历史脱敏**（`3f18d96`..`7c0fa00`）：完善根目录 `README.md`，脱敏身份信息并记录 Git 历史重写。
 2. **全量四模块 Bug 审计与 6 批修复**（`09d23d3`..`0b18a2c`）：
@@ -83,6 +83,10 @@
    - **红绿灯 1Hz 轮询去冻结（H2）**：`BaiduHorizonProvider` 抽离 `hasNearbyTrafficLight`，按实时 `offset` 差值与 GPS Haversine 距离结合 20s/30s/5s 新鲜度窗口门控 1Hz 轮询（`NearbyTrafficLightPollTest` +5）。
    - **UI 状态脱敏（H5）**：`CruiseUiState` 移除未使用的 `directAk`/`serverSk`/`mimoKey`，`toString()` 经 `SecretRedaction.mask` 脱敏 `mapAk`（`CruiseUiStateRedactionTest` +2）。
    - **零百定位引用计数与 FUSED 判定对齐**：`LocationRepository` 引入 `LocationOwnerGate`（`acquire`/`release`，`CruiseService` 与 `AccelActivity` 独立持有/释放）；`AccelViewModel.isUsableAccelSample` 对齐 `LocationQuality.canShowSpeed`（接受平台 GNSS 卫星数 ≥4 的 FUSED 样本并拒绝卫星数 <4 的弱信号样本，`LocationOwnerGateTest` +4、`AccelSampleGateTest` +5，全量 304 条）。
+11. **B19 冷启动首次展开右上角小地图轻微掉帧优化（✅ 真机冷启动实测流畅通过）**（`00f59f7`，2026-12-06）：
+   - **移出展开窗的导航 SDK 重初始化**：`BaiduNavSource` 拆分零 I/O 的 `bindHost(activity)`，通过 `shouldTriggerNaviInit` 将 `BaiduNaviManager.init()`（磁盘 `mkdirs` + 19 MB `libapp_BaiduNaviApplib.so` 加载 + `BNMapController` 初始化）延后至 580ms 展开弹簧落稳（`mapSettled == true`）后再触发（抢点「搜索目的地」时即时触发，不阻塞算路）。
+   - **首页空闲预热 `MapChrome`**：冷启动 750ms 后以 `layout(0, 0) {}` + `clearAndSetSemantics {}` + `emptyFlow()` 预组合 `MapChrome`（零触摸拦截、零过度绘制、零首页后台开销；冷启动秒点时立刻挂载不等待），展开切换为纯 GPU `graphicsLayer { alpha }` 淡入。
+   - **隔离根部 1Hz 遥测重组与冗余 JNI**：`CruiseScreen` 根部改订 6 字段 `CruiseShellSettings`，状态栏深浅色改 `LaunchedEffect(statusBarDark)`；`MapScreen` 为 `setTrafficEnabled`、`marker.position` 与 `lastAppliedDarkMap` 增加变更守卫（`MapExpandPolicyTest` +4，全量 308 条）。
 
 ## 4. 下一会话待办与真机实测清单（TODO）
 
