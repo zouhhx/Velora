@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zouhu.speedlimit.data.location.LocationQuality
 import com.zouhu.speedlimit.data.location.LocationRepository
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.model.GpsSample
@@ -492,9 +493,7 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onLocation(sample: GpsSample) {
-        if (!sample.hasFix || !sample.hasSpeed || sample.elapsedRealtimeNanos <= 0L) return
-        // Only trust real GNSS/Doppler speed (or FUSED carrying borrowed GNSS speed).
-        if (sample.source != LocationSource.GPS && !sample.speedFromGnss) return
+        if (!isUsableAccelSample(sample)) return
         if (lastFixNanos > 0L && sample.elapsedRealtimeNanos <= lastFixNanos) return
 
         val fix = GnssFix(
@@ -649,5 +648,25 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         storeExecutor.execute { runCatching { store.close() } }
         storeExecutor.shutdown()
         super.onCleared()
+    }
+}
+
+/**
+ * Pure GNSS speed gate for zero-to-100 timing aligned with [LocationQuality.canShowSpeed].
+ *
+ * Accepts native GPS (when satellite count is absent or >= 4) and FUSED fixes that carry either
+ * borrowed GNSS speed (`speedFromGnss`) OR a real platform GNSS satellite count (>= 4), while
+ * still rejecting indoor/unbacked FUSED fixes and mocked locations.
+ */
+internal fun isUsableAccelSample(sample: GpsSample): Boolean {
+    if (!sample.hasFix || !sample.hasSpeed || sample.elapsedRealtimeNanos <= 0L) return false
+    if (sample.isMock) return false
+    if (sample.hasSatelliteCount && sample.satelliteCount < LocationQuality.MIN_SPEED_SATELLITES) {
+        return false
+    }
+    return when (sample.source) {
+        LocationSource.GPS -> true
+        LocationSource.FUSED -> sample.speedFromGnss || sample.hasSatelliteCount
+        else -> false
     }
 }

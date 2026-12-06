@@ -64,7 +64,7 @@ class CruiseService : Service() {
             val locationRepo = AppGraph.locationRepository(this)
             AppGraph.attachService(this)
             attached = true
-            locationRepo.start()
+            locationRepo.acquire(com.zouhu.speedlimit.data.location.LocationRepository.OWNER_SERVICE)
             locationJob = scope.launch {
                 // Provider updates follow new samples only, so a status expiry cannot
                 // duplicate the same GPS point into the detection track.
@@ -111,7 +111,9 @@ class CruiseService : Service() {
         scope.cancel()
         if (attached) {
             attached = false
-            AppGraph.locationRepository(this).stop()
+            AppGraph.locationRepository(this).release(
+                com.zouhu.speedlimit.data.location.LocationRepository.OWNER_SERVICE,
+            )
             AppGraph.detachService()
         }
         super.onDestroy()

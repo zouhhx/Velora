@@ -11,6 +11,7 @@ import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.data.settings.AppSettings
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.engine.CruiseEnforcementSnapshot
@@ -80,18 +81,18 @@ data class CruiseUiState(
     val locationAccuracyM: Float = 0f,
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
-    val directAk: String = "",
-    /** Optional server SK; never displayed raw. */
-    val serverSk: String = "",
-    /** TTS key for the masked Settings row. */
-    val mimoKey: String = "",
-    /** Map/navi/search AK; static-image fallback must not borrow the server AK. */
+    /** Map/navi/search AK for static-image fallback only; redacted in [toString]. */
     val mapAk: String = "",
     /** Optional Baidu services health for a gentle Settings status. */
     val serviceStatus: ServiceStatus = ServiceStatus(),
     /** Live cruise enforcement snapshot (Horizon priority + HTTP fallback) shared with NavHud. */
     val navEnforcement: CruiseEnforcementSnapshot = CruiseEnforcementSnapshot(),
-)
+) {
+    override fun toString(): String =
+        "CruiseUiState(speedKmh=$speedKmh, limit=$limit, overSpeed=$overSpeed, " +
+            "cameraAhead=$cameraAhead, tier=$locationTier, showSpeed=$showSpeed, " +
+            "mapAk=${SecretRedaction.mask(mapAk)})"
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CruiseViewModel(app: Application) : AndroidViewModel(app) {
@@ -275,9 +276,6 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             locationAccuracyM = status.accuracyM ?: 0f,
             latitude = gps.latitude,
             longitude = gps.longitude,
-            directAk = settings.directAk,
-            serverSk = settings.serverSk,
-            mimoKey = settings.mimoKey,
             mapAk = settings.mapAk,
             serviceStatus = serviceStatus,
             navEnforcement = navEnforcement,

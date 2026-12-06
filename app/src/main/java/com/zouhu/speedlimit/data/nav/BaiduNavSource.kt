@@ -621,46 +621,64 @@ class BaiduNavSource : NavSource {
         _routeTabs.value = emptyList()
         routePaths = emptyList()
         _selectedRouteIndex.value = 0
-        _state.value = _state.value.copy(route = emptyList())
+        _state.update { it.copy(route = emptyList()) }
         _status.value = "算路中…"
         val handler = object : Handler(Looper.getMainLooper()) {
+            private var resultDelivered = false
+
             override fun handleMessage(msg: Message) {
-                if (!planOwner.isCurrent(generation)) {
-                    NavTrace.log("ROUTE", "drop stale plan message what=${msg.what}")
-                    return
-                }
-                when (msg.what) {
-                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_SUCCESS -> {
-                        NavTrace.log("ROUTE", "SUCCESS")
-                        if (captureRoute()) {
-                            _status.value =
-                                "算路成功 ${routePaths.firstOrNull()?.size ?: 0}点 · ${_routeTabs.value.size}条"
-                        } else {
-                            _status.value = "算路成功，等待路线数据…"
-                            scheduleCapture(generation)
+                runGuardedRouteCallback(
+                    isCurrent = { planOwner.isCurrent(generation) },
+                    onStale = { NavTrace.log("ROUTE", "drop stale plan message what=${msg.what}") },
+                    block = {
+                        when (msg.what) {
+                            IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_SUCCESS -> {
+                                NavTrace.log("ROUTE", "SUCCESS")
+                                if (captureRoute()) {
+                                    _status.value =
+                                        "算路成功 ${routePaths.firstOrNull()?.size ?: 0}点 · ${_routeTabs.value.size}条"
+                                } else {
+                                    _status.value = "算路成功，等待路线数据…"
+                                    scheduleCapture(generation)
+                                }
+                                routeReady = true
+                                resultDelivered = true
+                                onResult(true)
+                            }
+
+                            IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_TO_NAVI -> {
+                                NavTrace.log("ROUTE", "TO_NAVI (observed, not a hard gate)")
+                                // Route geometry sometimes becomes complete only at TO_NAVI.
+                                captureRoute()
+                                routeReady = true
+                            }
+
+                            IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_FAILED,
+                            IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_CANCELED,
+                            -> {
+                                NavTrace.log("ROUTE", "FAILED/CANCELED what=${msg.what}")
+                                _status.value = "算路失败 msg=${msg.what}"
+                                routeReady = false
+                                planHandler = null
+                                cancelCaptureRetry()
+                                resultDelivered = true
+                                onResult(false)
+                            }
                         }
-                        routeReady = true
-                        onResult(true)
-                    }
-
-                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_TO_NAVI -> {
-                        NavTrace.log("ROUTE", "TO_NAVI (observed, not a hard gate)")
-                        // Route geometry sometimes becomes complete only at TO_NAVI.
-                        captureRoute()
-                        routeReady = true
-                    }
-
-                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_FAILED,
-                    IBNRoutePlanManager.MSG_NAVI_ROUTE_PLAN_CANCELED,
-                    -> {
-                        NavTrace.log("ROUTE", "FAILED/CANCELED what=${msg.what}")
-                        _status.value = "算路失败 msg=${msg.what}"
-                        routeReady = false
-                        planHandler = null
-                        cancelCaptureRetry()
-                        onResult(false)
-                    }
-                }
+                    },
+                    onFailure = { t, stillCurrent ->
+                        Log.e(TAG, "route plan handleMessage threw", t)
+                        NavTrace.log("ROUTE", "handleMessage threw ${t.javaClass.simpleName}: ${t.message}")
+                        if (stillCurrent && !resultDelivered) {
+                            routeReady = false
+                            planHandler = null
+                            cancelCaptureRetry()
+                            _status.value = "算路异常"
+                            resultDelivered = true
+                            runCatching { onResult(false) }
+                        }
+                    },
+                )
             }
         }
         planHandler = handler
@@ -732,7 +750,14 @@ class BaiduNavSource : NavSource {
     private fun scheduleCapture(generation: Int) {
         cancelCaptureRetry()
         val retry = Runnable {
-            if (planOwner.isCurrent(generation)) captureRoute()
+            runGuardedRouteCallback(
+                isCurrent = { planOwner.isCurrent(generation) },
+                block = { captureRoute() },
+                onFailure = { t, _ ->
+                    Log.e(TAG, "captureRoute retry threw", t)
+                    NavTrace.log("ROUTE", "captureRoute retry threw ${t.javaClass.simpleName}: ${t.message}")
+                },
+            )
         }
         captureRetry = retry
         mainHandler.postDelayed(retry, 700)
@@ -769,7 +794,7 @@ class BaiduNavSource : NavSource {
         NavTrace.log("ROUTE", "selectRoute index=$index tabs=${_routeTabs.value.size} guideActive=$guideActive")
         _selectedRouteIndex.value = index
         routePaths.getOrNull(index)?.let { points ->
-            _state.value = _state.value.copy(route = points)
+            _state.update { it.copy(route = points) }
         }
         _status.value = "已选择路线 ${index + 1}"
         if (guideActive) {
@@ -783,16 +808,22 @@ class BaiduNavSource : NavSource {
         val listener = object : IBNRoutePlanManager.SelectRouteListener {
             override fun onSelectComplete() {
                 mainHandler.post {
-                    // A later tap may already have selected another tab; never let the
-                    // slower callback overwrite the newer choice (VA-N05).
-                    if (_selectedRouteIndex.value != index) {
-                        NavTrace.log("ROUTE", "drop stale select callback index=$index")
-                        return@post
-                    }
-                    routePaths.getOrNull(index)?.let { points ->
-                        _state.value = _state.value.copy(route = points)
-                    }
-                    _status.value = "已选择路线 ${index + 1}"
+                    runGuardedRouteCallback(
+                        // A later tap may already have selected another tab; never let the
+                        // slower callback overwrite the newer choice (VA-N05).
+                        isCurrent = { _selectedRouteIndex.value == index },
+                        onStale = { NavTrace.log("ROUTE", "drop stale select callback index=$index") },
+                        block = {
+                            routePaths.getOrNull(index)?.let { points ->
+                                _state.update { it.copy(route = points) }
+                            }
+                            _status.value = "已选择路线 ${index + 1}"
+                        },
+                        onFailure = { t, _ ->
+                            Log.e(TAG, "selectRoute callback threw", t)
+                            NavTrace.log("ROUTE", "selectRoute callback threw ${t.javaClass.simpleName}")
+                        },
+                    )
                 }
             }
         }
@@ -808,10 +839,16 @@ class BaiduNavSource : NavSource {
         val info = runCatching { BaiduNaviManagerFactory.getRoutePlanManager().getRoutePlanInfo() }
             .getOrNull() ?: return false
         val paths = info.routeInfoLatLngLists.orEmpty()
-            .map { path -> path.orEmpty().flatten().map { NavPoint(it.latitude, it.longitude) } }
+            .map { path ->
+                path.orEmpty()
+                    .filterNotNull()
+                    .flatten()
+                    .filterNotNull()
+                    .map { NavPoint(it.latitude, it.longitude) }
+            }
             .filter { it.size >= 2 }
         if (paths.isNotEmpty()) routePaths = paths
-        val tabs = info.routeTabInfos.orEmpty().mapIndexed { index, tab ->
+        val tabs = info.routeTabInfos.orEmpty().filterNotNull().mapIndexed { index, tab ->
             RouteTab(
                 label = tab.pusLabelName?.takeIf { it.isNotBlank() } ?: "路线 ${index + 1}",
                 lengthM = tab.length.toInt(),
@@ -827,7 +864,7 @@ class BaiduNavSource : NavSource {
         val index = _selectedRouteIndex.value.coerceIn(0, (routePaths.size - 1).coerceAtLeast(0))
         val points = routePaths.getOrNull(index).orEmpty()
         if (points.isNotEmpty()) {
-            _state.value = _state.value.copy(route = points)
+            _state.update { it.copy(route = points) }
             return true
         }
         return false
@@ -961,12 +998,14 @@ class BaiduNavSource : NavSource {
                 manager.setNaviListener(naviListener)
                 manager.setTrafficLightListener(trafficLightListener)
             }.onFailure { Log.w(TAG, "guide listener attach failed: ${it.message}") }
-            _state.value = _state.value.copy(
-                navState = NavState.CRUISE,
-                route = routePaths.getOrNull(_selectedRouteIndex.value).orEmpty(),
-                arrived = false,
-                reroute = false,
-            )
+            _state.update {
+                it.copy(
+                    navState = NavState.CRUISE,
+                    route = routePaths.getOrNull(_selectedRouteIndex.value).orEmpty(),
+                    arrived = false,
+                    reroute = false,
+                )
+            }
             startWhenLaidOut(view, manager, 0)
             return true
         } catch (t: Throwable) {
@@ -1560,6 +1599,28 @@ internal fun redactAuthMessage(msg: String?): String {
         m.groupValues[1] + "***" + m.groupValues[2]
     }
     return SecretRedaction.redact(jsonSafe)
+}
+
+/**
+ * Pure callback guard for route-plan / route-select handlers so an unexpected SDK exception
+ * never crashes the Main looper and stale generations are silently dropped without invoking
+ * failure recovery.
+ */
+internal inline fun runGuardedRouteCallback(
+    isCurrent: () -> Boolean,
+    onStale: () -> Unit = {},
+    block: () -> Unit,
+    onFailure: (error: Throwable, stillCurrent: Boolean) -> Unit,
+) {
+    try {
+        if (!isCurrent()) {
+            onStale()
+            return
+        }
+        block()
+    } catch (t: Throwable) {
+        onFailure(t, isCurrent())
+    }
 }
 
 

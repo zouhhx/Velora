@@ -86,8 +86,10 @@ class BaiduHorizonProvider(
     private val cameras = LinkedHashMap<String, HorizonCamera>()
     private var laneArrows: List<HorizonLaneArrow> = emptyList()
     private var trafficLights: List<HorizonTrafficLight> = emptyList()
+    private var trafficLightsAt = 0L
     private var lightClockSkewMs = 0L
     private var lampLight: TrafficLightInfo? = null
+    private var lampLightAt = 0L
     private var lampJob: kotlinx.coroutines.Job? = null
     private val lampClient by lazy { LampDynamicClient(ak) }
     private var authPausedUntil = 0L
@@ -156,13 +158,21 @@ class BaiduHorizonProvider(
     }
 
     /**
-     * Dynamic lamp queries are only useful near an intersection. Without a known
-     * light, poll at 10 s for discovery; once a light is within 200 m, use 1 s for
-     * the countdown. This keeps a parked car from spending the daily quota.
+     * Dynamic lamp queries are only useful near an intersection. Without a known fresh
+     * light within 200 m (computed from live offset/GPS, never a frozen server snapshot),
+     * poll at 10 s for discovery; once approaching within 200 m, use 1 s for countdown.
      */
     private fun hasNearbyLight(): Boolean = synchronized(lock) {
-        trafficLights.any { it.distanceToPos in 0.0..200.0 } ||
-            (lampLight?.distanceM ?: Double.MAX_VALUE) <= 200.0
+        hasNearbyTrafficLight(
+            position = position,
+            positionAtMs = positionAt,
+            trafficLights = trafficLights,
+            trafficLightsAtMs = trafficLightsAt,
+            lampLight = lampLight,
+            lampLightAtMs = lampLightAt,
+            latestGps = latest,
+            nowMs = clock(),
+        )
     }
 
     private fun lampPollIntervalMs(): Long = if (hasNearbyLight()) 1_000L else 10_000L
@@ -181,6 +191,7 @@ class BaiduHorizonProvider(
             synchronized(lock) {
                 if (!running || session != sessionGeneration) return
                 lampLight = null
+                lampLightAt = 0L
                 rebuildLocked()
             }
             return
@@ -218,6 +229,7 @@ class BaiduHorizonProvider(
                     },
                 )
             }
+            lampLightAt = if (lampLight != null) now else 0L
             rebuildLocked()
             when {
                 failure == ServiceFailureKind.AUTH || failure == ServiceFailureKind.QUOTA -> {
@@ -492,6 +504,7 @@ class BaiduHorizonProvider(
     private fun onTrafficLightsLocked(event: HorizonEvent.TrafficLights) {
         if (!ensureVersionLocked(event.version)) return
         trafficLights = event.lights
+        trafficLightsAt = clock()
         Log.i(TAG, "trafficLights=${event.lights.size}")
         // Map the server clock onto the local clock so a skewed phone clock does
         // not shift the lamp phase/countdown. Keep the last calibration if this
@@ -509,6 +522,7 @@ class BaiduHorizonProvider(
             cameras.clear()
             laneArrows = emptyList()
             trafficLights = emptyList()
+            trafficLightsAt = 0L
             lightClockSkewMs = 0L
         }
         return true
@@ -543,8 +557,10 @@ class BaiduHorizonProvider(
         cameras.clear()
         laneArrows = emptyList()
         trafficLights = emptyList()
+        trafficLightsAt = 0L
         lightClockSkewMs = 0L
         lampLight = null
+        lampLightAt = 0L
         road.value = RoadData()
     }
 
@@ -696,6 +712,57 @@ class BaiduHorizonProvider(
         const val LIGHT_ALERT_RANGE_M = 300.0
         const val LIGHT_SAME_INTERSECTION_M = 8.0
         const val LANE_ALERT_RANGE_M = 500.0
+    }
+}
+
+internal const val NEARBY_LAMP_POLL_RANGE_M = 200.0
+internal const val WS_LIGHT_FRESH_MAX_MS = 30_000L
+internal const val LAMP_LIGHT_FRESH_MAX_MS = 20_000L
+internal const val HORIZON_POS_FRESH_MAX_MS = 5_000L
+
+/**
+ * Pure predicate controlling whether dynamic lamp polling should run at 1 Hz instead of 10 s.
+ * Evaluates live distance from current position/GPS and enforces freshness windows so a stale
+ * WebSocket `distanceToPos` snapshot can never pin lamp polling at 1 Hz after driving away.
+ */
+internal fun hasNearbyTrafficLight(
+    position: HorizonPosition?,
+    positionAtMs: Long,
+    trafficLights: List<HorizonTrafficLight>,
+    trafficLightsAtMs: Long,
+    lampLight: TrafficLightInfo?,
+    lampLightAtMs: Long,
+    latestGps: GpsSample?,
+    nowMs: Long,
+): Boolean {
+    val lampFresh = lampLight != null &&
+        lampLightAtMs > 0L &&
+        (nowMs - lampLightAtMs) in 0L..LAMP_LIGHT_FRESH_MAX_MS &&
+        lampLight.distanceM in 0.0..NEARBY_LAMP_POLL_RANGE_M
+    if (lampFresh) return true
+
+    val wsFresh = trafficLights.isNotEmpty() &&
+        trafficLightsAtMs > 0L &&
+        (nowMs - trafficLightsAtMs) in 0L..WS_LIGHT_FRESH_MAX_MS
+    if (!wsFresh) return false
+
+    val posFresh = position != null &&
+        positionAtMs > 0L &&
+        (nowMs - positionAtMs) in 0L..HORIZON_POS_FRESH_MAX_MS
+
+    val bd09Car = latestGps?.takeIf { it.hasFix }?.let {
+        CoordUtil.wgs84ToBd09(it.latitude, it.longitude)
+    }
+
+    return trafficLights.any { light ->
+        val liveDistance = when {
+            posFresh && light.pathId == position!!.pathId -> light.offset - position.offset
+            light.loc != null && light.loc.size >= 2 && bd09Car != null ->
+                BaiduMappers.haversine(bd09Car.first, bd09Car.second, light.loc[1], light.loc[0])
+            posFresh -> light.distanceToPos
+            else -> Double.NaN
+        }
+        liveDistance.isFinite() && liveDistance in 0.0..NEARBY_LAMP_POLL_RANGE_M
     }
 }
 

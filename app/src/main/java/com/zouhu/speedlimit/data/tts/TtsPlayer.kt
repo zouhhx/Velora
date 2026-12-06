@@ -20,6 +20,30 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/** Pure JVM cache hygiene helper for temporary TTS WAV files. */
+internal object TtsCacheCleaner {
+    const val FILE_PREFIX = "velora-tts-"
+    const val FILE_SUFFIX = ".wav"
+
+    fun fileName(generation: Int, sequence: Long): String = "$FILE_PREFIX$generation-$sequence$FILE_SUFFIX"
+
+    fun pruneOrphans(cacheDir: File, keepFile: File? = null): Int {
+        val files = cacheDir.listFiles { file ->
+            file.isFile &&
+                file.name.startsWith(FILE_PREFIX) &&
+                file.name.endsWith(FILE_SUFFIX)
+        } ?: return 0
+        var deleted = 0
+        for (file in files) {
+            if (keepFile != null && file.absolutePath == keepFile.absolutePath) continue
+            if (runCatching { file.delete() }.getOrDefault(false)) deleted++
+        }
+        return deleted
+    }
+}
 
 /**
  * Navigation voice: phone talks directly to Xiaomi MiMo TTS (no gateway).
@@ -39,6 +63,9 @@ class TtsPlayer(
         .build()
     private val playerLock = Any()
     private var player: MediaPlayer? = null
+    private var activeFile: File? = null
+    private val fileSeq = AtomicLong(0L)
+    private val cacheCleaned = AtomicBoolean(false)
     @Volatile
     private var lastText: String? = null
     private var activeCompletion: CancellableContinuation<Boolean>? = null
@@ -91,6 +118,10 @@ class TtsPlayer(
     ): Boolean {
         val gen = generation
         val bytes = withContext(Dispatchers.IO) {
+            if (cacheCleaned.compareAndSet(false, true)) {
+                val keep = synchronized(playerLock) { activeFile }
+                TtsCacheCleaner.pruneOrphans(context.cacheDir, keepFile = keep)
+            }
             if (gen != generation) return@withContext null
             runCatching { directWav(text, gen) }
                 .onFailure { Log.w(TAG, "tts failed: ${it.javaClass.simpleName}") }
@@ -98,79 +129,134 @@ class TtsPlayer(
         } ?: return false
         // A navigation may have ended while the request was blocked in execute().
         if (gen != generation) return false
-        val file = File(context.cacheDir, "velora-tts-$gen.wav")
-        val written = withContext(Dispatchers.IO) {
-            runCatching {
+        val seq = fileSeq.incrementAndGet()
+        val file = File(context.cacheDir, TtsCacheCleaner.fileName(gen, seq))
+        val prepared = withContext(Dispatchers.IO) {
+            val written = runCatching {
                 file.writeBytes(bytes)
                 true
             }.onFailure {
                 Log.w(TAG, "tts cache write failed: ${it.javaClass.simpleName}")
             }.getOrDefault(false)
-        }
-        if (!written || gen != generation) {
-            runCatching { file.delete() }
-            return false
-        }
-        return withContext(Dispatchers.Main) {
-            if (gen != generation) {
+            if (!written || gen != generation) {
                 runCatching { file.delete() }
-                return@withContext false
+                return@withContext null
             }
-            if (!awaitCompletion) {
-                val played = startMediaPlayer(file, onFinished = null)
-                if (played && dedupeLastText) lastText = text
-                return@withContext played
-            }
-            suspendCancellableCoroutine { cont ->
-                val prev = synchronized(playerLock) {
-                    activeCompletion.also { activeCompletion = cont }
+            prepareMediaPlayerOffMain(file, gen)
+        } ?: return false
+        var handedOff = false
+        return try {
+            if (gen != generation) return false
+            withContext(Dispatchers.Main) {
+                if (gen != generation) return@withContext false
+                if (!awaitCompletion) {
+                    handedOff = true
+                    val played = startPreparedPlayer(prepared, file, gen, onFinished = null)
+                    if (played && dedupeLastText) lastText = text
+                    return@withContext played
                 }
-                if (prev != null && prev.isActive) prev.resume(false)
-                val started = startMediaPlayer(file) { ok ->
-                    val target = synchronized(playerLock) {
-                        if (activeCompletion === cont) {
-                            activeCompletion = null
-                            cont
-                        } else null
+                suspendCancellableCoroutine { cont ->
+                    val prev = synchronized(playerLock) {
+                        activeCompletion.also { activeCompletion = cont }
                     }
-                    if (target != null && target.isActive) target.resume(ok)
-                }
-                if (!started) {
-                    val target = synchronized(playerLock) {
-                        if (activeCompletion === cont) {
-                            activeCompletion = null
-                            cont
-                        } else null
-                    }
-                    if (target != null && target.isActive) target.resume(false)
-                } else {
-                    if (dedupeLastText) lastText = text
-                    cont.invokeOnCancellation {
-                        val mpToRelease = synchronized(playerLock) {
-                            if (activeCompletion === cont) activeCompletion = null
-                            player.also { player = null }
+                    if (prev != null && prev.isActive) prev.resume(false)
+                    handedOff = true
+                    val started = startPreparedPlayer(prepared, file, gen) { ok ->
+                        val target = synchronized(playerLock) {
+                            if (activeCompletion === cont) {
+                                activeCompletion = null
+                                cont
+                            } else null
                         }
-                        runCatching { mpToRelease?.stop() }
-                        runCatching { mpToRelease?.release() }
-                        runCatching { file.delete() }
+                        if (target != null && target.isActive) target.resume(ok)
+                    }
+                    if (!started) {
+                        val target = synchronized(playerLock) {
+                            if (activeCompletion === cont) {
+                                activeCompletion = null
+                                cont
+                            } else null
+                        }
+                        if (target != null && target.isActive) target.resume(false)
+                    } else {
+                        if (dedupeLastText) lastText = text
+                        cont.invokeOnCancellation {
+                            val (mpToRelease, fileToDelete) = synchronized(playerLock) {
+                                if (activeCompletion === cont) activeCompletion = null
+                                if (player === prepared) {
+                                    val mp = player.also { player = null }
+                                    val f = activeFile.also { activeFile = null }
+                                    mp to f
+                                } else {
+                                    null to null
+                                }
+                            }
+                            runCatching { mpToRelease?.stop() }
+                            runCatching { mpToRelease?.release() }
+                            runCatching { (fileToDelete ?: file).delete() }
+                        }
                     }
                 }
+            }
+        } finally {
+            if (!handedOff) {
+                releasePrepared(prepared, file)
             }
         }
     }
 
-    private fun startMediaPlayer(file: File, onFinished: ((Boolean) -> Unit)?): Boolean {
+    /**
+     * Construct and synchronously prepare MediaPlayer on Dispatchers.IO so file I/O and
+     * MediaServer binder IPC never stall Compose frames on the Main thread.
+     */
+    private fun prepareMediaPlayerOffMain(file: File, gen: Int): MediaPlayer? {
         var mp: MediaPlayer? = null
         return runCatching {
-            val old = synchronized(playerLock) { player.also { player = null } }
-            runCatching { old?.release() }
             val created = MediaPlayer()
             mp = created
             created.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
             created.setDataSource(file.absolutePath)
+            created.prepare()
+            if (gen != generation) {
+                releasePrepared(created, file)
+                null
+            } else {
+                created
+            }
+        }.getOrElse {
+            releasePrepared(mp, file)
+            Log.w(TAG, "tts prepare failed: ${it.message}")
+            null
+        }
+    }
+
+    private fun startPreparedPlayer(
+        created: MediaPlayer,
+        file: File,
+        gen: Int,
+        onFinished: ((Boolean) -> Unit)?,
+    ): Boolean {
+        return runCatching {
+            val (oldPlayer, oldFile) = synchronized(playerLock) {
+                if (gen != generation) {
+                    releasePrepared(created, file)
+                    return false
+                }
+                val mp = player.also { player = null }
+                val f = activeFile.also { activeFile = null }
+                mp to f
+            }
+            runCatching { oldPlayer?.stop() }
+            runCatching { oldPlayer?.release() }
+            if (oldFile != null && oldFile.absolutePath != file.absolutePath) {
+                runCatching { oldFile.delete() }
+            }
             created.setOnCompletionListener { finished ->
                 synchronized(playerLock) {
-                    if (player === finished) player = null
+                    if (player === finished) {
+                        player = null
+                        if (activeFile?.absolutePath == file.absolutePath) activeFile = null
+                    }
                 }
                 runCatching { finished.release() }
                 runCatching { file.delete() }
@@ -178,28 +264,52 @@ class TtsPlayer(
             }
             created.setOnErrorListener { failed, _, _ ->
                 synchronized(playerLock) {
-                    if (player === failed) player = null
+                    if (player === failed) {
+                        player = null
+                        if (activeFile?.absolutePath == file.absolutePath) activeFile = null
+                    }
                 }
                 runCatching { failed.release() }
                 runCatching { file.delete() }
                 onFinished?.invoke(false)
                 true
             }
-            created.prepare()
+            val staleAfterRegister = synchronized(playerLock) {
+                if (gen != generation) {
+                    true
+                } else {
+                    player = created
+                    activeFile = file
+                    false
+                }
+            }
+            if (staleAfterRegister) {
+                releasePrepared(created, file)
+                return false
+            }
             created.start()
-            synchronized(playerLock) { player = created }
             true
         }.getOrElse {
-            runCatching { mp?.release() }
-            runCatching { file.delete() }
+            synchronized(playerLock) {
+                if (player === created) {
+                    player = null
+                    if (activeFile?.absolutePath == file.absolutePath) activeFile = null
+                }
+            }
+            releasePrepared(created, file)
             Log.w(TAG, "tts playback failed: ${it.message}")
             false
         }
     }
 
+    private fun releasePrepared(mp: MediaPlayer?, file: File?) {
+        runCatching { mp?.release() }
+        runCatching { file?.delete() }
+    }
+
     /**
      * Bound to navigation end (VA-N08): cancel the in-flight HTTP call, stop and release
-     * the player, and let the next session speak the same first instruction again.
+     * the player, clean up its temporary WAV file, and let the next session speak again.
      * Coroutine cancellation alone does not interrupt OkHttp's blocking execute().
      */
     override fun stop() {
@@ -208,13 +318,15 @@ class TtsPlayer(
             activeCall.also { activeCall = null }
         }
         runCatching { call?.cancel() }
-        val (mpToRelease, contToCancel) = synchronized(playerLock) {
+        val (mpToRelease, fileToDelete, contToCancel) = synchronized(playerLock) {
             val mp = player.also { player = null }
+            val f = activeFile.also { activeFile = null }
             val cont = activeCompletion.also { activeCompletion = null }
-            mp to cont
+            Triple(mp, f, cont)
         }
         runCatching { mpToRelease?.stop() }
         runCatching { mpToRelease?.release() }
+        runCatching { fileToDelete?.delete() }
         lastText = null
         if (contToCancel != null && contToCancel.isActive) {
             contToCancel.resume(false)

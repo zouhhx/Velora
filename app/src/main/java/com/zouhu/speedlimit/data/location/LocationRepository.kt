@@ -35,6 +35,30 @@ data class LocationStatus(
     val source: LocationSource = LocationSource.UNKNOWN,
 )
 
+/**
+ * Pure owner-set reference counter so independent callers (CruiseService, AccelActivity) can
+ * share one LocationRepository without tearing down each other's GPS listeners or leaking on exit.
+ */
+internal class LocationOwnerGate {
+    private val owners = LinkedHashSet<String>()
+
+    /** Returns true when transitioning from 0 -> 1 active owners. */
+    fun acquire(owner: String): Boolean {
+        val wasEmpty = owners.isEmpty()
+        owners.add(owner)
+        return wasEmpty && owners.isNotEmpty()
+    }
+
+    /** Returns true when transitioning from 1 -> 0 active owners. */
+    fun release(owner: String): Boolean {
+        val removed = owners.remove(owner)
+        return removed && owners.isEmpty()
+    }
+
+    val isActive: Boolean get() = owners.isNotEmpty()
+    val count: Int get() = owners.size
+}
+
 class LocationRepository(context: Context) {
     private val source = MultiSourceLocationSource(context.applicationContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -51,6 +75,7 @@ class LocationRepository(context: Context) {
         get() = SpeedFilter.filter(_latest.value.speedKmh)
 
     private val stateLock = Any()
+    private val ownerGate = LocationOwnerGate()
     private var runGeneration = 0
 
     // A capability that just dropped stays true briefly, so a two-second bridge shadow
@@ -59,8 +84,10 @@ class LocationRepository(context: Context) {
     private var dataHoldUntil = 0L
     private var speedHoldUntil = 0L
 
-    fun start() {
+    /** Register an active owner and start location updates if not already running. */
+    fun acquire(owner: String) {
         synchronized(stateLock) {
+            ownerGate.acquire(owner)
             if (job?.isActive == true) return
             val gen = ++runGeneration
             job = scope.launch {
@@ -79,24 +106,34 @@ class LocationRepository(context: Context) {
         }
     }
 
+    /** Unregister an owner; stops location listeners only once the last owner releases. */
+    fun release(owner: String) {
+        synchronized(stateLock) {
+            if (!ownerGate.release(owner)) return
+            stopLocked()
+        }
+    }
+
+    fun start() = acquire(OWNER_DEFAULT)
+
     /** Coarse→fine upgrade: the running flow adds the listeners it previously skipped. */
     fun refreshPermissions() {
         source.refreshPermissions()
     }
 
-    fun stop() {
-        synchronized(stateLock) {
-            runGeneration++
-            job?.cancel()
-            job = null
-            statusJob?.cancel()
-            statusJob = null
-            _latest.value = GpsSample()
-            mapHoldUntil = 0L
-            dataHoldUntil = 0L
-            speedHoldUntil = 0L
-            _status.value = LocationStatus()
-        }
+    fun stop() = release(OWNER_DEFAULT)
+
+    private fun stopLocked() {
+        runGeneration++
+        job?.cancel()
+        job = null
+        statusJob?.cancel()
+        statusJob = null
+        _latest.value = GpsSample()
+        mapHoldUntil = 0L
+        dataHoldUntil = 0L
+        speedHoldUntil = 0L
+        _status.value = LocationStatus()
     }
 
     private fun tick(gen: Int) {
@@ -136,10 +173,13 @@ class LocationRepository(context: Context) {
         else -> 0L
     }
 
-    private companion object {
-        const val STATUS_TICK_MS = 500L
+    companion object {
+        const val OWNER_DEFAULT = "default"
+        const val OWNER_SERVICE = "cruise_service"
+        const val OWNER_ACCEL = "accel_activity"
+        private const val STATUS_TICK_MS = 500L
 
         /** 2.5 s expressed in elapsedRealtimeNanos. */
-        const val HOLD_NANOS = 2_500_000_000L
+        private const val HOLD_NANOS = 2_500_000_000L
     }
 }

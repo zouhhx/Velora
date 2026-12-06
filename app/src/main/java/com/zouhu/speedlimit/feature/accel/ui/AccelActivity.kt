@@ -96,7 +96,7 @@ class AccelActivity : AppCompatActivity() {
         locationGranted.value = granted
         if (granted) {
             AppGraph.locationRepository(this).apply {
-                start()
+                acquire(com.zouhu.speedlimit.data.location.LocationRepository.OWNER_ACCEL)
                 refreshPermissions()
             }
         }
@@ -105,6 +105,9 @@ class AccelActivity : AppCompatActivity() {
 
     override fun onStop() {
         viewModel.onHostStop()
+        AppGraph.locationRepository(this).release(
+            com.zouhu.speedlimit.data.location.LocationRepository.OWNER_ACCEL,
+        )
         super.onStop()
     }
 }
