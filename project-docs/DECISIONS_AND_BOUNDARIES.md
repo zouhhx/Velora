@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：`main` 最新代码提交 **`b81fd2b`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
+> 基线：`main` 最新代码提交 **`a19f41f`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `archive/DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -373,3 +373,15 @@
 - **转向图标名边界**：`BNaviInfo.turnIconName` 运行时下发 96 种裸文件名 `turn_<name>.png`，并非资源 ID 形式 `nsdk_drawable_rg_ic_turn_*`；解析器必须同时剥离扩展名与 `turn_` 等前缀并按主动作优先于分支后缀匹配，否则真实左右转会兜底为 `STRAIGHT`。
 - **组合车道边界**：`model.m` 中 `2cross_turn_left`/`2cross_turn_right`/`3cross*` 省略未高亮方向词，且全部 125 条方向型车道均以 `!isGray` 表示高亮推荐（非仅 `_bright`）。
 - **原生 TTS 回调边界**：`IBNTTSManager.initTTS(IBNOuterTTSPlayerCallback)` 无需百度语音 AppID 即可接管原生播报文本，但 `TTSPlayerControl.commonPlayTTS` 的 4 参路径会绕过 SDK 内置多音字正则并可能下发内部音效词（`叮`/`嘀嘀嘀`/`嗒嗒嗒`/`当当`/`嘀咕`/`吁吁吁`）；因此必须保留 `BaiduTtsTextSanitizer` 清洗与 `getTTSState()` / `TTSPlayerControl.setTTSPlayStatus` 状态回传。
+
+### 12.8 导航态电子眼权限边界、巡航数据透出与过点本地淘汰（`a19f41f`，2026-12-06）
+
+- **SDK 电子眼回调权限边界（字节码证实）**：`carnavi:9.0.2` 的 `IBNaviListener.onCameraInfoChanged` 强校验 `BNaviAuthManager.hasCarCameraInfoPermission()`（位掩码 `mAp & 4`），当前普通 AK 为 `0` 恒返回 `null`；`onSpeedUpdate` 无权限门控可正常下发当前道路限速；SDK 无区间测速回调。
+- **导航态复用巡航链路 + 严格三分限速**：`CruiseViewModel` 在位置质量 `GOOD` 时经 `CruiseUiState.navEnforcement` 向导航态透出 `MergedBaiduProvider`（超视距优先 + HTTP 自动保底）800m 电子眼与区间数据；`NavAlertResolver` 严格遵循 §2.7（`displayRoadLimit` 仅取真实道路限速，与摄像头限速、区间限速互不填充），统一复用 `OverspeedDetector`、`IntervalEngine` 与设置页共享阈值/提示音（`BeepPlayer` 走 `STREAM_NOTIFICATION` 与百度原生 TTS 互不抢占 AudioFocus）。
+- **HTTP 巡航码值 53 与保守本地过点淘汰**：`BNCameraInfo` 实证码值 `53` 为禁行限行，不得计入 `CameraType.SPEED`；`BaiduCruiseProvider` 丢星/重置时必须调用 `requestPolicy.resetSession()`（保留 `quotaBlockedUntil`）；`PassedCameraTracker` 在 30s 刷新窗口内采用保守双通道淘汰，**禁止淘汰区间起终点（`rawType == 5/9`）且静止/蠕行（`<1.5 m/s`）永不淘汰**。以上真实道路链路为代码与单测通过、待真实道路路测验证。
+
+### 12.9 主页竖屏主表锚定、160 满表动态限速牌与 Debug 专属演示沙盒（`a19f41f`，2026-12-06）
+
+- **主速度计位置硬约束**：竖屏 `CruiseContent` 主 `SpeedGauge`（160 km/h 满表，`80 km/h = 180°` 正左）尺寸与纵坐标仅由安全区决定，**禁止被下方胶囊向上推移侵占右上角微缩地图**；`LimitSign` 按当前道路限速沿弧动态定位并在四周预留对称安全余量避免 `animateContentSize` 裁切；底部胶囊贴底向上排布并按 `resolveCruiseLowerMetrics` 三档自适应缩放（含可读性下限；极端并发时区间均速圆盘与多方向红绿灯水平并排）。
+- **组合车道图标一致性**：`LaneGuide` 所有方向与组合车道（含 `UTURN_COMBO` 掉头+左转/直行/右转）必须共享单垂直主干分叉与统一线宽 `w * 0.105f`。
+- **Debug 演示页隔离**：`NavAlertDemoActivity` 与 `CruiseDemoActivity` 严格留在 `app/src/debug/` 与 `app/src/testDebug/` 源集并隐藏于 7 连点版本号开启的「开发者选项」内，release 构建零包含、零侵入正式巡航/导航状态机。

@@ -1,8 +1,8 @@
 # OPEN_QUESTIONS.md — 未确定、待验证、待决策事项
 
-> 基线：`main` 最新代码提交 **`b81fd2b`**（2026-12-05，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 基线：`main` 最新代码提交 **`a19f41f`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd`）。
 >
-> **状态总览（2026-12-05）**：**Q-04（单指拖动与总览恢复）已于 `b81fd2b` 彻底修复并真机复测通过**（同时完成零百历史记录、一键回正、展开地图实时路况开关、导航 HUD 精修与「导航视角高度」4 档设置）；**Q-05 已关闭**（全局外观模式 + 导航夜间防眩目已定稿并落地 `9db33d5`，待真机实测）；**Q-21 已于 `e2106a9` 重构并真机验收通过**（双链路搜索 + 双模式排序 + 子 POI 芯片 + 路线终点标记）；Q-24–Q-28 已关闭（Q-27 于 `5c8d497` 细化 >500m 取整并扩展百度原生 4 档与 MiMo 5 音色，待实测）；Q-06/Q-07/Q-08/Q-10 已按 SDK 边界或产品决策关闭；Q-23 仍为未定位的长时连续导航项。其余 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
+> **状态总览（2026-12-06）**：`a19f41f` 已完成导航态提醒对齐主页、HTTP 巡航修复与过点淘汰、主页 160 满表动态限速牌/主表锚定/贴底自适应及 Debug 双演示页（**UI 排版/动效/交互已通过真机演示复测；真实道路 HTTP 巡航电子眼、区间测速与已驶过本地淘汰效果待真实道路路测验证**）；**Q-04（单指拖动与总览恢复）已于 `b81fd2b` 彻底修复并真机复测通过**；**Q-05 已关闭**（全局外观模式 + 导航夜间防眩目已定稿并落地 `9db33d5`，待真机实测）；**Q-21 已于 `e2106a9` 重构并真机验收通过**；Q-24–Q-28 已关闭；Q-06/Q-07/Q-08/Q-10 已按 SDK 边界或产品决策关闭；Q-23 仍为未定位的长时连续导航项。其余 `C01/G01/G03/L01/L02/D02/F04` 等实车道路项留待顺路收集数据。
 > 这里只放“需要有人回答/提供证据”的问题；已确认 Bug 在 `BUG_TRACKER.md`，已决策在 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -121,12 +121,12 @@
 - 风险：旧设备保存过错误 AK → 可能无限速/无灯。
 - 关闭条件：清数据重测或加迁移；确认后关闭。
 
-### Q-12 HTTP 相机只在移动时每 30s 刷新
+### Q-12 HTTP 相机只在移动时每 30s 刷新 & 已过摄像头本地淘汰效果
 
 - Owner：开发/真机
-- 现状：`BaiduCruiseProvider` 只有 `moving && now-lastAttempt>=30s` 才请求；静止时靠本地距离更新。
-- 待确认：等红灯/堵车时相机数据是否会过期；是否需要静止也低频刷新。
-- 关闭条件：真机/日志；若需要，改为低频刷新但注意配额。
+- 现状：`BaiduCruiseProvider` 移动时每 30s 刷新；`a19f41f` 已补回丢星/隧道 >5s 恢复时的 `requestPolicy.resetSession()` 并新增保守本地过点淘汰 `PassedCameraTracker`（单测通过），解决 30s 窗口内已过测速点继续拖着递增距离报警的问题。
+- 待确认：真实道路上单点测速电子眼通过后的淘汰时机（约 25–40m）、弯道/立交与路口等红灯不误删、隧道恢复即时重查及等红灯/堵车时相机数据是否过期。
+- 关闭条件：真实道路实测日志与体验确认。
 
 ### Q-13 百度 `comapi` 私有 API 的升级策略
 
@@ -142,12 +142,12 @@
 - 待确认：保留为历史分支/zip，还是清理；不要误装 2.9.3 实验包。
 - 关闭条件：用户决定；清理前确认备份。
 
-### Q-15 251 单测之外，UI/SDK 行为如何验证？
+### Q-15 274 单测之外，UI/SDK 与真实道路行为如何验证？
 
 - Owner：开发/真机
-- 现状：251 tests / 249 passed / 0 failures / 2 live skipped（含 `ThemePolicyTest`、`NaviSdkDependencyTest`、`BaiduMappersTest`、`NavMappersTest`、`NavHudFormatTest`、`NavCameraConfigTest`、`AccelHistoryFormatterTest`、`VoiceConfigTest`、`NativeTtsDispatcherTest`、`ServiceStatusTextTest`、`SearchRankingTest`、`SearchPlaceTest` 等）；覆盖纯逻辑与关键依赖守护，**不覆盖** Compose UI 渲染、百度 SDK 实际回调、TTS 真机听感与地图底图切换视觉。
-- 待确认：是否需要补充更多 instrumentation/截图回归；当前以真机验收为主。
-- 关闭条件：确定验证策略；不要把单测绿当成功能验收。
+- 现状：274 tests / 272 passed / 0 failures / 2 live skipped（52 suites，新增 `NavAlertResolverTest`、`PassedCameraTrackerTest`、`CruiseLayoutMetricsTest`、`NavAlertDemoScenarioTest`、`CruiseDemoScenarioTest`）；同时 `app/src/debug/` 已内置 `NavAlertDemoActivity` 与 `CruiseDemoActivity` 两套真机演示沙盒用于快速验收 UI 排版/动效/交互，但单测与沙盒仍**不替代**真实道路上的百度 HTTP 巡航、超视距、SDK 回调与 TTS 听感路测。
+- 待确认：是否需要补充更多 instrumentation/截图回归；当前以 Debug 演示沙盒复测 UI + 真实道路顺路实测数据链路为主。
+- 关闭条件：确定验证策略；不要把单测绿或演示页通过当成真实道路验收。
 
 ### Q-16 2.9.2 APK 与工作区源码是否完全对应？
 

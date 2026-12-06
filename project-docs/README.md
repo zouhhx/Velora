@@ -1,7 +1,7 @@
 # Velora 项目文档
 
-> 本目录是 **Velora 项目的长期知识库（当前最新代码提交 `b81fd2b`，基于发行基线 v2.9.5 / 37）**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-12-05**（在 `v2.9.5` 后完成全量四模块 Bug 审计分批修复、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试修复与语音多模式扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记，以及零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置；详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §32–§38 与 `UI_REFACTOR_PLAN.md`）。
+> 本目录是 **Velora 项目的长期知识库（当前最新代码提交 `a19f41f`，基于发行基线 v2.9.5 / 37）**，面向后续开发者、模型和 Harness。
+> 最后核对时间：**2026-12-06**（在 `v2.9.5` 后完成全量四模块 Bug 审计分批修复、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试修复与语音多模式扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记、零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置，以及导航态电子眼/区间测速/超速提醒对齐主页、HTTP 巡航码值 53/过隧道重置/本地过点淘汰、主页限速牌裁切修复/160 满表动态刻度/主表锚定/组合车道统一/三档贴底自适应与 Debug 双演示页；详见 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §32–§39 与 `UI_REFACTOR_PLAN.md`）。
 > 依据：当前工作区代码 + `git log/status` + `docs/VELORA_MAP_SPEC_2.9.2.md` + 2.9.x 专项记录。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -30,19 +30,19 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 
 | 项 | 值 |
 |---|---|
-| 当前版本号 | **2.9.5 / versionCode 37**（发行基线 tag `v2.9.5` 为 `d589dcd`；当前 `main` 在其上推进至最新代码提交 `b81fd2b`，尚未打新版本 tag；2.10.0 跳过） |
+| 当前版本号 | **2.9.5 / versionCode 37**（发行基线 tag `v2.9.5` 为 `d589dcd`；当前 `main` 在其上推进至最新代码提交 `a19f41f`，尚未打新版本 tag；2.10.0 跳过） |
 | 平台配置 | `compileSdk 36`、`targetSdk 34`；`pageSizeCompat="enabled"` 兼容百度 4 KB 导航库；非调试包已验证不弹框，调试包仍有开发者提示 |
-| 当前分支 / 最新代码提交 | `main` / **`b81fd2b`**（2026-12-05） |
+| 当前分支 / 最新代码提交 | `main` / **`a19f41f`**（2026-12-06） |
 | 基线 tag | **`v2.9.5`**（`d589dcd`，当前开源发行基线）；历史基线 `v2.9.2`、`v2.9.3`、`v2.9.4` 保留 |
 | 2.9.2 代码基线 commit | **`bbdc2a6`** |
-| 当前开发批次 | **post-v2.9.5：全量四模块 Bug 审计修复（`09d23d3`..`0b18a2c`）+ 设置页独立 Activity 化（`1e35c78`..`c6b614b`）+ 全局外观模式与导航夜间防眩目（`9db33d5`）+ 导航路试修复与多模式语音（`5c8d497`）+ UI/UX 阶段 0–4 重构（`d0283f6`..`a4f4f9f`）+ 目的地搜索全面重构与路线终点圆点标记（`e2106a9`，✅ 真机通过）+ 零百历史 / 一键回正 / 路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置（`b81fd2b`，✅ 真机通过）** |
+| 当前开发批次 | **post-v2.9.5：全量四模块 Bug 审计修复（`09d23d3`..`0b18a2c`）+ 设置页独立 Activity 化（`1e35c78`..`c6b614b`）+ 全局外观模式与导航夜间防眩目（`9db33d5`）+ 导航路试修复与多模式语音（`5c8d497`）+ UI/UX 阶段 0–4 重构（`d0283f6`..`a4f4f9f`）+ 目的地搜索全面重构与路线终点圆点标记（`e2106a9`，✅ 真机通过）+ 零百历史 / 一键回正 / 路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置（`b81fd2b`，✅ 真机通过）+ 导航提醒对齐主页 / HTTP 巡航修复与过点淘汰 / 主页 160 满表动态限速牌与自适应贴底排版 / Debug 双演示页（`a19f41f`，UI/动效/交互 ✅ 真机演示复测通过；真实道路 HTTP 巡航电子眼与过点淘汰 🟡 待路测）** |
 | 工作区状态 | `main` 干净；本机留有备份分支 `backup/full-audit-20261203`；`exp/nav-activity` 已结项归档；旧文档在 `docs/legacy/2026-11-19/` |
-| 最新测试 APK | **`dist/Velora-preview-debug.apk`**（`b81fd2b`，SHA-256 `AF080B74B54E3968CFF3BE8776E0E3EBCFE93264D796D4BA29512AD75F548FD0`，含本地凭据不外发） |
+| 最新测试 APK | **`app/build/outputs/apk/debug/app-debug.apk`**（`a19f41f`，SHA-256 `39AAC2671AC469C51CA011714C12A8EA43E00945584A860DCCB5ED6FF63B7507`，含本地凭据不外发；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖） |
 | 历史发行 APK | `D:/1/Velora-v2.9.5-public.apk`（v2.9.5 公开发行包，仅地图 AK） |
-| 当前单测 | **251 / 249 passed / 0 失败 / 2 live skipped**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过；instrumentation 4/4 为 2.9.4 历史记录 |
-| 近期真机验收 | 零百历史记录、一键回正、实时路况开关、导航 HUD 精修、总览相机稳定与拖图修复、导航视角高度 4 档设置（`b81fd2b`），以及目的地搜索排序/子 POI/路线终点圆点（`e2106a9`）、设置页跟手度与平台默认转场（`a4f4f9f`）均**已真机复测通过**；MAP-01 与其余路试项待进一步实测 |
+| 当前单测 | **274 / 272 passed / 0 失败 / 2 live skipped**（52 suites，含 `testDebug`）；`assembleDebug` 通过；instrumentation 4/4 为 2.9.4 历史记录 |
+| 近期真机验收 | 导航态与主页巡航态 UI/动效/交互（`a19f41f`，经 Debug 双演示页真机复测通过）、零百历史记录/一键回正/实时路况开关/导航 HUD 精修/总览相机稳定与拖图修复/导航视角高度 4 档（`b81fd2b`）、目的地搜索排序/子 POI/路线终点圆点（`e2106a9`）、设置页跟手度（`a4f4f9f`）均已确认；**真实道路上的 HTTP 巡航电子眼、区间测速与已驶过本地淘汰效果为代码与单测通过、待真实道路路测验证** |
 
-> 读文档时先记住：**当前开源发行 tag 是 `v2.9.5`（`d589dcd`），`main` 最新代码提交是 `b81fd2b`。** 任何“已验证”必须以真机记录为准。
+> 读文档时先记住：**当前开源发行 tag 是 `v2.9.5`（`d589dcd`），`main` 最新代码提交是 `a19f41f`。** 任何“已验证”必须区分“真机演示复测”与“真实道路路测”。
 
 ### 2.1 2026-11-19 真机结论（2.9.2 历史）
 
@@ -153,7 +153,7 @@ mimo.api.key=...      # 小米 MiMo TTS
 ```
 
 - `build.ps1` → `app/build/outputs/apk/debug/app-debug.apk`，并复制到 `dist/Velora-preview-debug.apk`。
-- 当前构建：`BUILD SUCCESSFUL`，**251 tests / 249 passed / 0 failures / 2 live skipped**（2026-12-05，`main` 最新代码提交 `b81fd2b`）。
+- 当前构建：`BUILD SUCCESSFUL`，**274 tests / 272 passed / 0 failures / 2 live skipped**（52 suites，2026-12-06，`main` 最新代码提交 `a19f41f`）。
 - 最新预览测试包位于 `dist/Velora-preview-debug.apk`（含本地凭据不外发），v2.9.5 公开发行包位于 `D:/1/Velora-v2.9.5-public.apk`。
   开发验证构建时请使用 `gradlew.bat assembleDebug`，避免 `build.ps1` 覆盖封版 APK。
 - 安装：`adb install -r dist/Velora-preview-debug.apk`（本机有 adb 时）；路测可不连电脑。
@@ -204,7 +204,7 @@ mimo.api.key=...      # 小米 MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **251 tests / 249 passed / 0 failures / 2 live skipped**（2.9.5 为 193，2.9.4 封版时为 166）。
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **274 tests / 272 passed / 0 failures / 2 live skipped**（52 suites；2.9.5 为 193，2.9.4 封版时为 166）。
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。

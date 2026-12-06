@@ -8,7 +8,7 @@
 >
 > 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
 >
-> 最近更新：**2026-12-05（`main` 最新代码提交 `b81fd2b`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记，以及零百历史记录 / 实时路况开关 / 导航 HUD 精修与一键回正 / 总览高度与拖图修复 / 导航视角高度设置，见 §32–§38）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-12-06（`main` 最新代码提交 `a19f41f`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记、零百历史记录 / 实时路况开关 / 导航 HUD 精修与一键回正 / 总览高度与拖图修复 / 导航视角高度设置，以及导航态提醒对齐主页 / HTTP 巡航修复与过点淘汰 / 主页 160 满表动态限速牌与贴底自适应 / Debug 双演示页，见 §32–§39）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -49,7 +49,8 @@
 | B13 | `5c8d497`（2026-12-04） | 导航路试修复（左下角车速卡/ETA 重叠、起步相机/主题跳变、96 种 `turn_*.png` 转向解析、`2cross`/`3cross` 与 `!isGray` 车道解析、矢量箭头重绘、>500m 播报就近百米取整）+ 导航语音双来源（精简 vs 百度原生 `IBNOuterTTSPlayerCallback` 4 档）+ MiMo-V2.5-TTS 5 音色 + 清洗/队列调度 | JVM `222/0/2`（220 passed，新增 `NavHudFormatTest`/`VoiceConfigTest`/`NativeTtsDispatcherTest` 等）；lint 0 新增错误；`assembleDebug` 成功 | 左下角 HUD 重叠已真机验证解决；路试修复与语音多模式待实测 |
 | B14 | `d0283f6`..`a4f4f9f`（2026-12-04） | UI/UX 与动效系统重构阶段 0–4 及设置页跟手度二轮优化（详见 `UI_REFACTOR_PLAN.md`） | JVM `232/0/0`；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | 转场回退平台默认、语音展开及设置页跟手度已真机复测通过 |
 | B15 | `e2106a9`（2026-12-05） | 导航目的地搜索全面重构（`BaiduMapSDK_Search:9.0.0` 字节码核查、双链路检索、`SearchRanking` 主实体优先与泛品类距离优先、列表/预览子 POI 芯片与按需详情解析、`naviLocation` 与真实终点名、交互打磨）+ 路线预览红色 `destinationDot` 终点圆点标记 | JVM `240/0/2`（238 passed；`SearchPlaceTest` 7、`SearchRankingTest` 11）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机实测验收通过**（排序、子 POI 切换、交互与终点收尾圆点均已确认） |
-| B16 | `b81fd2b`（`main` 当前最新代码提交，2026-12-05） | 零百加速持久化历史记录（展开 0–60/分段明细、单删/清空）、展开地图轻量实时路况开关、导航 HUD 一体化上移紧凑精修 + 退出二次确认 + 条件「一键回正」、总览高度漂移与 250ms 拖图锁死竞态彻底修复、设置页「导航视角高度」4 档（自动/高/标准/近景） | JVM `251/0/2`（249 passed；新增 `AccelHistoryFormatterTest` 4、`NavHudFormatTest` +1、`NavCameraConfigTest` 6）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机复测通过**（6 项新需求与修复均已确认） |
+| B16 | `b81fd2b`（2026-12-05） | 零百加速持久化历史记录（展开 0–60/分段明细、单删/清空）、展开地图轻量实时路况开关、导航 HUD 一体化上移紧凑精修 + 退出二次确认 + 条件「一键回正」、总览高度漂移与 250ms 拖图锁死竞态彻底修复、设置页「导航视角高度」4 档（自动/高/标准/近景） | JVM `251/0/2`（249 passed；新增 `AccelHistoryFormatterTest` 4、`NavHudFormatTest` +1、`NavCameraConfigTest` 6）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机复测通过**（6 项新需求与修复均已确认） |
+| B17 | `a19f41f`（`main` 当前最新代码提交，2026-12-06） | 导航态接入巡航 800m 电子眼与区间测速（`NavAlertResolver` 严格三分限速 + 共享 `OverspeedDetector`/阈值/提示音）、`NavHud` 顶部内嵌第 3 行提醒栏 + 左下角竖向等宽三卡 + 全屏四边红光；HTTP 巡航码值 53 非测速修正 + 过隧道 `resetSession()` + `PassedCameraTracker` 保守本地过点淘汰；主页 `LimitSign` 裁切修复 + 160 满表动态沿弧限速牌 + 主速度计锚定不动 + 组合车道单主干统一 + 底部三档贴底自适应；Debug 专属导航/巡航双演示页 | JVM `274/0/2`（272 passed，52 suites；新增 `NavAlertResolverTest` 8、`PassedCameraTrackerTest` 6、`CruiseLayoutMetricsTest` 2、`NavAlertDemoScenarioTest` 2、`CruiseDemoScenarioTest` 2、`BaiduMappersTest` +1、`BaiduCruiseProviderLifecycleTest` +2）；`assembleDebug` 通过 | **UI 排版/动效/交互/触摸穿透/提示音已于 2026-12-06 经 Debug 双演示页真机复测通过**；真实道路 HTTP 巡航电子眼、区间测速与已驶过本地淘汰为**代码与单测通过、待真实道路路测验证** |
 
 
 > **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [rchive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
@@ -266,3 +267,42 @@
 - **自动化**：JVM **251 / 249 passed / 0 failures / 2 live skipped**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过。
 - **产物**：`dist/Velora-preview-debug.apk`（SHA-256：`AF080B74B54E3968CFF3BE8776E0E3EBCFE93264D796D4BA29512AD75F548FD0`）。
 - **真机复测（2026-12-05）**：用户实机复测确认零百历史记录、一键回正、实时路况开关、导航 HUD 精修、总览相机高度稳定与快速拖图流畅度、以及导航视角高度 4 档设置全部**通过验收**。
+
+---
+
+## 39. 导航态提醒对齐主页、HTTP 巡航修复与过点淘汰、主页仪表与胶囊排版精修、Debug 双演示页（2026-12-06，commit `a19f41f`）
+
+### 39.1 专项调研与问题定位结论
+
+1. **百度导航 SDK 9.0.2 电子眼与限速字节码调研**：
+   - `IBNaviListener.onCameraInfoChanged` 强校验 `BNaviAuthManager.hasCarCameraInfoPermission()`（`mAp & 4`），当前普通 AK 鉴权 `ap = 0`，回调恒返回 `null`；
+   - `IBNaviListener.onSpeedUpdate(speed, speedLimit)` 无权限门控，可稳定提供真实当前道路限速；SDK 无区间测速回调；
+   - `BNCameraInfo` 码表实证 `53` 为禁行限行（非测速）；
+   - `CruiseService` 在导航态仍持续喂入 `MergedBaiduProvider`（超视距过期时自动由 HTTP 小客车巡航保底），仅 `CruiseViewModel` 以 `!navActive` 隐藏了主页巡航胶囊；`BeepPlayer` 走 `ToneGenerator(STREAM_NOTIFICATION)` 不抢占 AudioFocus，可与百度原生 TTS 共存。
+2. **主页巡航演示暴露的两项正式 UI 缺陷**：
+   - `CruiseContent` 含 `Modifier.animateContentSize()`（隐式 `clipToBounds()`），将向左外探 `-6dp` 的 `LimitSign` 左边缘垂直切平；
+   - 旧竖屏 `CruiseContent` 将主速度计与底部胶囊放入同一竖向 `Column`，多胶囊并发时会把主速度计整体上推侵占右上角微缩地图；旧 200 km/h 满表 + 固定正左限速牌导致 84/80 超速时红弧尚未越过限速牌；`LaneGuide` 的 `UTURN_COMBO` 采用 `0.54×` 细线双竖干，与其余单主干粗线图标风格割裂。
+
+### 39.2 实际改动（commit `a19f41f`）
+
+- **导航态电子眼、区间测速与超速提醒对齐主页**（`CruiseViewModel.kt`、`NavAlertResolver.kt`、`CruiseScreen.kt`、`NavHud.kt`）：
+  - `CruiseViewModel` 新增 `CruiseUiState.navEnforcement: CruiseEnforcementSnapshot`，位置质量 `GOOD` 时向导航态透出 `MergedBaiduProvider` 800m 测速电子眼与区间数据，并新增带 3 秒冷却的 `onNavSevereAlert(active)` 上升沿提示音入口；
+  - 新增纯 JVM `NavAlertResolver`（8 条单测），严格执行 `DECISIONS_AND_BOUNDARIES.md §2.7`（`displayRoadLimit` 仅取道路限速，与摄像头限速、区间限速互不填充），统一接入 `OverspeedDetector.classify` 与 `IntervalEngine.averageState`，共用设置页超速阈值与提示音开关；
+  - `NavHud` 移除独立 `CameraCapsule`，在 `UnifiedNavGuideCard` 车道托盘下方新增 `60dp` 红底平滑收展第 3 行提醒条 `NavEmbeddedAlertRow`（覆盖单点测速 / 进入区间测速 / 区间测速 / 剩余 ≤500m 切换「区间测速结束」）；左下角重构为 `80dp × ≥72dp` 纯竖向等宽三卡（**当前道路限速 → 区间均速 → 实时车速**）；`SEVERE` 态触发呼吸闪烁（复用 draw-phase `rememberSeverePulseAlpha`）+ `1.035f -> 1f` 轻弹 + 100% 触摸穿透全屏四边红光 `NavSevereEdgeGlow` + `BeepPlayer` 提示音。
+- **同链路 HTTP 巡航修复与保守过点淘汰**（`Enums.kt`、`BaiduCruiseProvider.kt`、`PassedCameraTracker.kt`）：
+  - `CameraType.SPEED` 移除码值 `53`（补 `BaiduMappersTest`）；
+  - `BaiduCruiseProvider` 加 `policyLock` 并在 `clearState()` 与数据世代重置分支补回 `requestPolicy.resetSession()`（保留 `quotaBlockedUntil`），消除隧道/丢星 >5s 恢复空等 30s 刷新窗口；
+  - 新增 `PassedCameraTracker`（6 条单测，不淘汰区间 5/9、静止 `<1.5 m/s` 不淘汰、Path A 近距回退 + Path B 后半球连续远离 + 刷新窗口粘性淘汰，补 `BaiduCruiseProviderLifecycleTest` +2 条）。
+- **主页巡航仪表与胶囊排版精修**（`SpeedGauge.kt`、`CruiseScreen.kt`、`LaneGuide.kt`、`CameraCapsule.kt`、`TrafficLightCapsule.kt`）：
+  - `SpeedGauge` 统一 `SPEED_GAUGE_MAX_KMH = 160f` 与 `speedGaugeAngleDeg` 单一真源（`80 km/h = 180°` 正左）；`GaugeWithSign` 四周预留对称安全余量并按道路限速平滑沿弧动态定位（40 左下 / 80 正左 / 120 左上），彻底消除红环裁切；
+  - 竖屏 `CruiseContent` 改为两区独立锚定：主速度计绝对固定不侵占右上角小地图，下方区域改为 `Alignment.BottomCenter` 贴底向上排布，经 `resolveCruiseLowerMetrics` 按空间充裕度三档自适应缩放（`SPACIOUS` / `BALANCED` / `COMPACT` 带明确可读性下限；极端并发下「区间平均圆盘」与「多方向红绿灯」水平并排），新增 `CruiseLayoutMetricsTest`（2 条）；
+  - `LaneGuide` 新增 `drawUturnComboPath` 统一「掉头+左转/直行/右转」为单垂直主干分叉 + 全等粗 `w * 0.105f` 线宽。
+- **Debug 专属双演示沙盒**（`app/src/debug/` + `app/src/testDebug/`，release 零侵入）：
+  - 在设置页隐藏「开发者选项」下新增「导航提醒效果演示」（`NavAlertDemoActivity` + `NavAlertDemoScenario`，8 段 54s，支持拖图验证红光触摸穿透与回正）与「主页巡航胶囊效果演示」（`CruiseDemoActivity` + `CruiseDemoScenario`，10 段含现实极限与极端并发压测、羽化小地图与一键隐藏浮层），补 `NavAlertDemoScenarioTest`（2 条）与 `CruiseDemoScenarioTest`（2 条）。
+
+### 39.3 验证状态（严格区分证据等级）
+
+- **自动化**：JVM **274 / 272 passed / 0 failures / 2 live skipped**（52 suites）；`assembleDebug` 通过。
+- **最新调试 APK**：`app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`39AAC2671AC469C51CA011714C12A8EA43E00945584A860DCCB5ED6FF63B7507`，已上传 Google Drive；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖）。
+- **真机演示复测（2026-12-06，✅ 已通过）**：通过 Debug 双演示页在真机上逐段验收并认可全部 UI 排版、动效、交互与提示音（含导航顶部内嵌提醒栏、左下角竖向三卡、全屏四边红光穿透、设置页阈值与提示音联动、主页 160 满表动态限速牌无裁切、主速度计固定不侵占地图、左转+掉头单主干等粗图标、底部贴底三档自适应与极端并发并排）。
+- **真实道路路测（🟡 代码与单测通过、待真实道路路测验证）**：实车经过单点测速与区间测速路段的 HTTP 巡航电子眼下发、码值 `53` 过滤、隧道/丢星 >5s 恢复即时重查、以及 `PassedCameraTracker` 已驶过本地淘汰效果尚未实车路测，保留为待验证项。

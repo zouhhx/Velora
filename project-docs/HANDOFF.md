@@ -1,8 +1,8 @@
 # HANDOFF.md — Velora 开发交接基线（post-v2.9.5，含 UI 重构阶段 0–4）
 
-> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`b81fd2b`**（2026-12-05，UI 重构阶段 0–4 + 目的地搜索优化 + 零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置均已真机验收通过，尚未打新版本 tag）。
-> 产物：最新预览包 `dist/Velora-preview-debug.apk`（SHA-256：`AF080B74B54E3968CFF3BE8776E0E3EBCFE93264D796D4BA29512AD75F548FD0`，含 `local.properties` 凭据，**不外发**）；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
-> 自动化：JVM **251 / 249 passed / 0 failures / 2 live skipped**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过；instrumentation 4/4（SM-S9210 历史记录）。
+> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`a19f41f`**（2026-12-06，完成导航提醒对齐主页、左下角竖向三卡、顶部内嵌提醒栏与全屏四边红光、HTTP 巡航码值 53/过隧道重置/本地过点淘汰、主页限速牌裁切修复/160 满表动态限速牌/主表锚定/组合车道统一/三档贴底自适应与 Debug 双演示页；UI 排版/动效/交互已通过真机演示复测，真实道路 HTTP 巡航电子眼与过点淘汰待路测，尚未打新版本 tag）。
+> 产物：最新调试包 `app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`39AAC2671AC469C51CA011714C12A8EA43E00945584A860DCCB5ED6FF63B7507`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
+> 自动化：JVM **274 / 272 passed / 0 failures / 2 live skipped**（52 suites，含 `testDebug`）；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
 
 ---
@@ -30,20 +30,20 @@
 
 ## 1. 一句话现状
 
-在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**、**导航路试问题集中修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 5 音色扩展**、**UI/UX 阶段 0–4 与动效性能系统性重构**（`a4f4f9f`）、**导航目的地搜索全面重构与路线预览终点圆点标记**（`e2106a9`），以及最新两轮 **零百历史记录、一键回正、实时路况开关、导航 HUD 精修、总览相机与拖图竞态修复、导航视角高度设置**（`b81fd2b`，**均已真机复测通过**）。全部代码已合入 `main`（`b81fd2b`），自动化测试 251 条（249 通过 / 2 真网跳过 / 0 失败）。
+在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**、**导航路试问题集中修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 5 音色扩展**、**UI/UX 阶段 0–4 与动效性能系统性重构**（`a4f4f9f`）、**导航目的地搜索全面重构与路线预览终点圆点标记**（`e2106a9`）、**零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置**（`b81fd2b`），以及最新一轮 **导航态电子眼/区间测速/超速提醒对齐主页、HTTP 巡航缺陷修复与过点淘汰、主页 160 满表动态限速牌与三档贴底自适应排版、Debug 专属导航/巡航双演示页**（`a19f41f`，UI 排版/动效/交互已通过真机演示复测；真实道路 HTTP 巡航电子眼与过点淘汰为代码与单测通过、待真实道路路测验证）。全部代码已合入 `main`（`a19f41f`），自动化测试 274 条（272 通过 / 2 真网跳过 / 0 失败）。
 
 ## 2. 当前事实快照
 
 | 项 | 值 |
 |---|---|
-| 当前分支 / 最新代码提交 | `main` / **`b81fd2b`**（2026-12-05，零百历史 + 导航 HUD/回正/路况/相机高度 + 总览与拖图修复） |
+| 当前分支 / 最新代码提交 | `main` / **`a19f41f`**（2026-12-06，导航提醒对齐主页 + HTTP 巡航修复 + 主页 160 满表/动态限速牌/贴底自适应 + Debug 双演示页） |
 | 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；post-v2.9.5 尚未打新 tag |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入） |
-| 最新测试 APK | `dist/Velora-preview-debug.apk`（SHA-256 `AF080B74...8FD0`，含 `local.properties` 凭据，**不外发**） |
-| 自动化验证 | JVM **251 / 249 passed / 0 failures / 2 live skipped**；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 |
+| 最新测试 APK | `app/build/outputs/apk/debug/app-debug.apk`（SHA-256 `39AAC267...7507`，含 `local.properties` 凭据，**不外发**；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖） |
+| 自动化验证 | JVM **274 / 272 passed / 0 failures / 2 live skipped**（52 suites）；`assembleDebug` 通过 |
 | instrumentation | 4/4（2.9.4 SM-S9210 历史记录；UI 重构阶段未重跑） |
 
-## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§38）
+## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§39）
 
 1. **README 完善与历史脱敏**（`3f18d96`..`7c0fa00`）：完善根目录 `README.md`，脱敏身份信息并记录 Git 历史重写。
 2. **全量四模块 Bug 审计与 6 批修复**（`09d23d3`..`0b18a2c`）：
@@ -71,10 +71,19 @@
      - 字节码查明：百度商务级高精车道导航（`enableHdNavi`）需 `ak_permission & 262144`（当前普通 AK 为 `0`，不可调用），但标准矢量底图在 `zoom >= 19.5~20.5` 原生渲染沥青路面与地面车道线，且免费提供 `setFixedLevelEnable`/`setFixedLevel`；`RGStateCar3D.onActionMapStatus` 退出总览设 `fLevel = -1.0f` 沿用当前缩放。
      - 修复 `finishExitFullViewHandover()` 250ms 延迟闭包无条件重写 `setBrowseStatus(false)` 导致与用户拖图撕裂的竞态（改为可取消句柄 + 校验 C++ 真实 `isNavBrowseStatus()`）；修复脱离态覆盖 `savedNativeDrivingStatus` 污染快照及 6 秒自动回正不复位缩放的问题。
      - 设置页「显示」区新增持久化「导航视角高度」4 档分段切换（**自动** / **高视角 `16.8`** / **标准 `18.2`** / **近景 `20.0`**），补 `NavCameraConfigTest`（+6 条，全量 251 条）。
+9. **导航态电子眼/区间测速/超速提醒对齐主页、HTTP 巡航缺陷修复与过点淘汰、主页仪表与胶囊排版精修、Debug 双演示页**（`a19f41f`，2026-12-06）：
+   - **导航态接入巡航电子眼与区间数据（UI/动效/交互 ✅ 真机演示复测通过；真实道路 HTTP 巡航链路 🟡 代码与单测通过、待真实道路路测验证）**：`CruiseViewModel` 向导航态透出 `MergedBaiduProvider`（超视距优先 + HTTP 自动保底）的 800m 测速电子眼与区间数据，由 `NavAlertResolver`（+8 单测）严格按 §2.7 三分限速并统一走 `OverspeedDetector` / `IntervalEngine` 与共享阈值/提示音；`NavHud` 顶部一体化卡新增第 3 行 `60dp` 红底内嵌提醒栏，左下角重构为等宽 `80dp` 竖向三卡（**当前道路限速 → 区间均速 → 实时车速**），`SEVERE` 态触发呼吸闪烁 + 轻弹 + 100% 触摸穿透全屏四边红光 `NavSevereEdgeGlow` + 蜂鸣提示音。
+   - **同链路 HTTP 巡航修复（🟡 代码与单测通过、待真实道路路测验证）**：`Enums.kt` 将 `53`（禁行限行）移出 `CameraType.SPEED`；`BaiduCruiseProvider` 在 `clearState()` 与世代重置分支补回 `requestPolicy.resetSession()` 解决丢星/隧道 >5s 恢复空等 30s；新增保守本地过点淘汰 `PassedCameraTracker`（+6 单测 + `BaiduCruiseProviderLifecycleTest` +2）。
+   - **主页仪表与胶囊排版精修（✅ 真机演示复测通过）**：修复 `LimitSign` 左边缘被 `animateContentSize` 裁切；竖屏主 `SpeedGauge` 固定锚定不动不侵占小地图；统一 160 km/h 满表刻度（80 km/h 正左 `180°`）与限速牌沿弧动态定位（40 左下 / 80 正左 / 120 左上）；统一 `LaneGuide` `UTURN_COMBO` 单主干全等粗线宽；底部胶囊改为贴底向上排布并按 `resolveCruiseLowerMetrics` 三档自适应缩放（极端并发下「区间均速圆盘」与「多方向红绿灯」水平并排，+2 单测）。
+   - **Debug 专属双演示沙盒（`app/src/debug/`，release 零侵入）**：隐藏「开发者选项」新增「导航提醒效果演示」（`NavAlertDemoActivity`，8 段）与「主页巡航胶囊效果演示」（`CruiseDemoActivity`，10 段含现实极限/极端并发与羽化小地图），补 `testDebug` 单测（+4 条，全量 274 条）。
 
 ## 4. 下一会话待办与真机实测清单（TODO）
 
-> **原则：以下各项除已标明“已真机验证”者外，目前均为“代码 + 单测通过，待真机验证”，未拿到真机实测结果前不得标记为已验证。**
+> **原则：以下各项除已标明“已真机验证”者外，目前均为“代码 + 单测通过，待真机/真实道路验证”，未拿到真实道路实测结果前不得标记为已路测验收。**
+
+0. **导航态真实道路 HTTP 巡航电子眼 / 区间测速与已驶过淘汰路测（优先级 P0，`a19f41f`）**：
+   - **当前状态**：导航与主页全部 UI 排版、动效、触摸穿透、阈值联动与提示音**已通过 Debug 双演示页真机复测**；真实道路上的 HTTP 巡航下发、`53` 非测速过滤、隧道/丢星 >5s 恢复即时重查、以及 `PassedCameraTracker` 30s 窗口内已过摄像头本地淘汰仍为 **代码与单测通过、待真实道路路测验证**；
+   - 实车经过单点测速与区间测速路段，确认顶部内嵌提醒栏、左下角竖向三卡、超速分级反馈、通过后约 25–40m 自动淘汰（路口等红灯不误删）及丢星恢复重查表现。
 
 1. **导航路试修复与语音模式实测（优先级 P0）**：
    - 路试确认真实左右转/丁字路口转向图标与语音不再误报“直行”，起步 600–900m 播报就近百米且 500m 内节点准确；
@@ -87,7 +96,7 @@
    - 夜间（或改系统时间至 18:00–06:00）在 `浅色模式` 下：软件与巡航地图保持浅色 → 进入导航自动变深色底图 + 深色 `NavHud` + 浅色状态栏图标 → 退出导航恢复浅色。
 3. **设置页与原生转场实测（优先级 P0）**：
    - 地图 ↔ 设置 ↔ 数据服务 / 零百加速转场流畅不掉帧、速度手感一致（**2026-12-04 已回退到平台默认转场**，此前自绘版本出现半透明叠影）；返回设置页保持滚动位置；点击「关于 → GitHub」正常跳转 `https://github.com/zouhhx/Velora`。
-   - 设置 →「关于」→ **连点版本号 7 次** → 应提示"开发者选项已开启"并出现「开发者选项」区块（含超视距路测诊断 / 导航诊断与日志）；中途停顿 >3 秒应重新计数。两个诊断 Activity 本身未做 UI 适配，风格差异是刻意的。
+   - 设置 →「关于」→ **连点版本号 7 次** → 应提示"开发者选项已开启"并出现「开发者选项」区块（含超视距路测诊断 / 导航诊断与日志 / 导航提醒效果演示 / 主页巡航胶囊效果演示）；中途停顿 >3 秒应重新计数。两个诊断 Activity 保持原始 Views 风格，两个演示 Activity 复用正式 Compose 组件（均仅在 `app/src/debug/`）。
    - 从地图页点齿轮进设置页的**启动延迟**已通过两轮优化消除（首轮：`rememberReducedMotion()` 进程级缓存 + `requestHighRefreshRate()` 延后；二轮：`TextureMapView` `onPause/onResume` 从 `ON_PAUSE/ON_RESUME` 移至 `ON_STOP/ON_START` 避开 `GLThreadShareLock.LOCK.wait()` 主线程阻塞 + `SlmSegmented` 移除 `BoxWithConstraints` 子组合 + `slmPressable` 单动画合并 + `SettingsActivity`/`DataServicesActivity` 切换 `ComponentActivity`），**跟手度与地图生命周期已真机复测通过**。
 4. **全量 Bug 修复真机复测（优先级 P1）**：
    - 退出导航后底图 POI 与单指拖动是否恢复（复核 `MAP-01`）；
@@ -110,7 +119,8 @@
 
 - 主题策略与主题：`ui/theme/ThemePolicy.kt`、`ui/theme/Theme.kt`、`ui/theme/Color.kt`
 - 设置与原生子页：`ui/screen/SettingsActivity.kt`、`ui/screen/SettingsScreen.kt`、`data/settings/SettingsRepository.kt`、`data/settings/SecretStore.kt`
-- 导航与地图场景：`data/nav/BaiduNavSource.kt`、`data/nav/MapSceneController.kt`、`data/nav/NavCameraConfig.kt`、`data/nav/LaneDrawableMapper.kt`、`ui/nav/NavHud.kt`、`ui/nav/NavSearchScreen.kt`、`data/search/SearchRanking.kt`、`data/search/SearchHistoryStore.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`
+- 导航与地图场景：`data/nav/BaiduNavSource.kt`、`data/nav/MapSceneController.kt`、`data/nav/NavCameraConfig.kt`、`data/nav/LaneDrawableMapper.kt`、`domain/engine/NavAlertResolver.kt`、`domain/engine/PassedCameraTracker.kt`、`ui/nav/NavHud.kt`、`ui/nav/NavSearchScreen.kt`、`data/search/SearchRanking.kt`、`data/search/SearchHistoryStore.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`
+- Debug 专属演示与诊断（`app/src/debug/`）：`diag/NavAlertDemoActivity.kt`、`diag/NavAlertDemoScenario.kt`、`diag/CruiseDemoActivity.kt`、`diag/CruiseDemoScenario.kt`、`diag/HorizonDiagActivity.kt`、`diag/NavDiagActivity.kt`
 - 语音播报链路：`data/tts/VoiceConfig.kt`、`data/tts/NativeTtsDispatcher.kt`、`data/tts/NavVoiceText.kt`、`data/tts/NavSpeaker.kt`、`data/tts/TtsPlayer.kt`
 - 诊断日志：`diag/nav-trace.log`、`diag/camera-trace.jsonl`、`diag/horizon-diag.log`（设置 →「关于」→ 连点版本号 7 次 →「开发者选项」→ 导航诊断与日志）。**`nav-trace.log` / `crash.log` 的文件写入仅 debug**；release 保留 `Log.i("VeloraNavTrace", …)` 与 `CrashHandler`，不写磁盘。
 - UI 设计系统（阶段 1 建立，阶段 2–4 全量接入）：`ui/theme/Motion.kt`（`SlmMotion` 弹簧 + `slmPressable` + `SlmReducedMotionCache`）、`ui/theme/Type.kt`（`SlmTypography` 8 档 + `SlmTypeTokens.heroNumber/tabular`）、`ui/theme/Shape.kt`（`SlmRadius.concentric` + `slmFloatingCard`）、`ui/theme/Space.kt`（`SlmSpace`）、`ui/theme/Color.kt`（`hairline`/`hairlineStrong`/`*Dim`/`signInk`）；自绘组件 `ui/component/SlmSwitch.kt`、`SlmSegmented.kt`、`SlmDialog.kt`、`SlmToast.kt`、`SlmTopBar.kt`。

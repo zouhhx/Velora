@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：`main` 最新代码提交 **`b81fd2b`**（2026-12-05，基于发行 tag `v2.9.5` / 37）。
+> 基线：`main` 最新代码提交 **`a19f41f`**（2026-12-06，基于发行 tag `v2.9.5` / 37）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -23,7 +23,7 @@ MainActivity (AppCompatActivity + Compose, 全局 appearanceMode)
   ├─ SettingsActivity (SettingsScreen)
   ├─ DataServicesActivity (DataServicesPage + 异步缓存 AppSigningInfo.sha1)
   ├─ AccelActivity (AccelScreen + AccelViewModel + feature/accel/core)
-  └─ Debug: HorizonDiagActivity / NavDiagActivity
+  └─ Debug: HorizonDiagActivity / NavDiagActivity / NavAlertDemoActivity / CruiseDemoActivity
 
 AppGraph (direct-only)
   ├─ LocationRepository ── MultiSourceLocationSource (fused/gps/network)
@@ -52,7 +52,7 @@ AppGraph (direct-only)
 | `data/tts/` | MiMo 语音与播报调度 | `TtsPlayer`、`NavSpeaker`、`NavVoiceText`、`VoiceConfig`、`NativeTtsDispatcher` |
 | `data/audio/` | 超速提示音 | `BeepPlayer` |
 | `domain/model/` | 数据模型 | `RoadData`、`GpsSample`、`TrafficLightInfo`、`IntervalSnapshot`、`NavUiState`、`Lane`、`CameraInfo` |
-| `domain/engine/` | 纯逻辑 | `OverspeedDetector`、`SpeedFilter`、`IntervalEngine`、`IntervalTracker`、`TrafficLightResolver`、`LimitTransitionDetector`、`DistanceFormat` |
+| `domain/engine/` | 纯逻辑 | `OverspeedDetector`、`SpeedFilter`、`IntervalEngine`、`IntervalTracker`、`NavAlertResolver`、`PassedCameraTracker`、`TrafficLightResolver`、`LimitTransitionDetector`、`DistanceFormat` |
 | `service/` | 前台巡航服务 | `CruiseService` |
 | `di/` | 依赖装配 | `AppGraph` |
 
@@ -81,7 +81,7 @@ AppGraph (direct-only)
 | Provider | 来源 | 主要数据 |
 |---|---|---|
 | `BaiduHorizonProvider` | 超视距 WebSocket + lamp `static_lamp_search`/`dynamic_lamp_search` | position/link/限速/坡度/曲率/warning、相机、WS 红绿灯、lamp 多方向红绿灯 |
-| `BaiduCruiseProvider` | HTTP 小客车巡航 `detection`/`refresh` | `camera_list`、区间相机、`link_info`/限速；`CruiseRequestPolicy` 门控：移动 30s、静止 25m/无结果 30s、302 退避 15min |
+| `BaiduCruiseProvider` | HTTP 小客车巡航 `detection`/`refresh` | `camera_list`、区间相机、`link_info`/限速；`CruiseRequestPolicy` 门控（移动 30s、静止 25m/无结果 30s、302 退避 15min；`clearState`/世代重置同步 `resetSession()` 避免隧道恢复空等 30s）；`PassedCameraTracker` 30s 刷新窗口内保守本地淘汰已驶过点状测速相机（不淘汰区间 5/9） |
 
 `MergedBaiduProvider` 合并规则（`RoadDataMerger.merge`，post-2.9.2 / B3 之后）：
 
@@ -112,11 +112,12 @@ providerFlow.flatMapLatest { observeRoadData() }
 关键门控：
 
 - `roadUsable = status.cruiseData && !navActive`；
-- 限速/相机/车道/红绿灯只在 `roadUsable` 时展示；
+- 主页限速/相机/车道/红绿灯只在 `roadUsable` 时展示；**同时**当 `status.cruiseData == true` 时，`CruiseUiState.navEnforcement: CruiseEnforcementSnapshot` 持续向导航态透出 `MergedBaiduProvider` 的 800m 测速电子眼与区间数据（维持超视距优先 + HTTP 自动保底），由 `NavAlertResolver` 结合 `NavUiState` 与设置页共享 `thresholdPct` 产出 `NavAlertState`；
 - `cameraAhead = status.cruiseData && road.cameraAhead && distance ≤ 800m`（区间 INSIDE 强制保持）；
 - `LimitSign`/超速判定用 `road.speedLimit`；`CameraCapsule` 用 `state.cameraLimit`（来自 `road.cameraSpeedLimit`）；区间平均用 `road.intervalSpeedLimit`；
-- `OverSpeedDetector.classify(speed, limit, cameraAhead, interval.phase, threshold)`；
-- 进入 SEVERE 且 soundEnabled 且非导航 → `BeepPlayer`。
+- `OverspeedDetector.classify(speed, limit, cameraAhead, interval.phase, threshold)`；
+- 主页进入 SEVERE 且 `soundEnabled && !navActive` → `BeepPlayer`；导航态 `NavAlertState.severeAlertActive` 上升沿经 `CruiseViewModel.onNavSevereAlert`（3 秒冷却 + `soundEnabled`）→ `BeepPlayer`（`STREAM_NOTIFICATION`，不抢占百度原生 TTS 音频焦点）；
+- 主页竖屏 `CruiseContent` 采用两区固定锚定：主 `SpeedGauge`（160 km/h 满表 + 沿弧动态定位 `LimitSign`）位置由安全区固定绝不随下方胶囊上移，下方元素在 `Alignment.BottomCenter` 贴底向上排布并经 `resolveCruiseLowerMetrics` 三档自适应缩放（极端并发下 `IntervalAvgCircle` 与多方向 `TrafficLightCapsule` 水平并排）。
 
 ### 3.4 地图
 
@@ -153,7 +154,7 @@ providerFlow.flatMapLatest { observeRoadData() }
    - guideView 可见、放在 `NaviGuideHost`（地图下方）；
    - 等待布局后 `onStart/onResume`；引导回调中 `parseNavManeuver` 解析全部 96 种 `turn_*.png`，`LaneDrawableMapper` 解码 `2cross`/`3cross` 与 `!isGray` 推荐态。
 3. 回调：`IBNaviListener`/`TrafficLightListener` 全部包 `guardedActive()`，异常只记 `[CALLBACK]`，避免 SDK 线程杀进程；`IBNTTSManager.IBNOuterTTSPlayerCallback` 接管百度原生播报文本（含 `getTTSState()` 与 `TTSPlayerControl.setTTSPlayStatus`），通过 `NativeTtsDispatcher` 顺序调度至 `TtsPlayer.speakAndWait()`。
-4. HUD：`NavHud` 读 `NavUiState`，展示顶部全宽一体化转向+嵌入式高对比车道卡（上移收紧释放中间视野）、放大车速/限速卡、条件显隐「回正」胶囊（`shouldShowNavRecenter`）、ETA、总览/淡红警示退出（配 `SlmDialog` 二次确认）；在 `CruiseScreen` 中外包 `SpeedLimitMeterTheme(darkTheme = resolvedTheme.navDark)` 以支持导航夜间防眩目。
+4. HUD：`NavHud` 读 `NavUiState` 与 `NavAlertResolver` 产出的 `NavAlertState`，展示顶部全宽一体化转向 + 嵌入式高对比车道 + 条件平滑收展第 3 行 `60dp` 红底电子眼/区间提醒栏、左下角 `80dp` 等宽纯竖向三卡（**当前道路限速 → 区间均速 → 实时车速**）、条件显隐「回正」胶囊（`shouldShowNavRecenter`）、ETA、总览/淡红警示退出（配 `SlmDialog` 二次确认），以及 `SEVERE` 态同步呼吸的 100% 触摸穿透全屏四边红光 `NavSevereEdgeGlow`；在 `CruiseScreen` 中外包 `SpeedLimitMeterTheme(darkTheme = resolvedTheme.navDark)` 以支持导航夜间防眩目。
 5. 退出：`stop()` 主线程化、重入保护；`pre-destroy` 清场景 → `onPause/onStop/onDestroy(false)` → 移除 guideView → `applyNaviDisplaySettings(false)` → `post-destroy` 清场景（传 `dark = appDark`、浏览态参数 `0`、`removeNaviMapListener`、`restoreMapMode`）+ `sceneRevision++`（驱动 `MapScreen` 执行 `restoreTextureMapController(view, dark)` + `applyMapTheme`）→ 600ms verify。
 6. 日夜：`ThemePolicy.resolve` 统一裁决 `appDark`/`navDark`/`naviAutoMode`/`mapDark`；`MapSceneController.applyNaviDayNight` 调用官方 `getProfessionalNaviSettingManager().setDayNightMode(AUTO=1 / DAY=2 / NIGHT=3, 0)` + `BNMapController.setNightMode` + `setDayNightMode`；`onDayNightChanged` 在 `naviAutoMode=true` 时把 SDK 昼夜回传到 `sdkNightMode` 驱动 `TextureMapView` 与 `NavHud`，强制深色模式下重申锁定夜间。
 
@@ -191,7 +192,8 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `NavTrace`：`nav-trace.log`；`[APP]` 版本/设备；`[GUIDE]`、`[HEARTBEAT]`、`[SCENE]`、`[CAM]`、`[FIT]`、`[SEARCH]`、`[NAVI]`、`[CALLBACK]`；`arm()` 在 SDK 覆盖 handler 后抢回。**文件写入仅 debug**（2026-12-04）：`log()` 与 `writeCrash()` 在 `Log.i` 之后 `if (!BuildConfig.DEBUG) return`，release 保留 logcat 与 `CrashHandler`、不写磁盘。
 - `NavDiagActivity`（debug）：导出 `nav-trace.log`/`crash.log`/`horizon-diag.log` + `ApplicationExitInfo`。
 - `HorizonDiagActivity`（debug）：超视距/lamp 诊断。
-- 两者入口为隐藏式：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」。release 构建不含这两个 Activity。
+- `NavAlertDemoActivity` / `CruiseDemoActivity`（debug，`app/src/debug/java/.../diag/`）：仅 Debug 构建可见的导航提醒（8 段）与主页巡航胶囊（10 段）沉浸式演示沙盒，直接复用生产 `NavAlertResolver` / `NavHud` / `CruiseContent` / `BeepPlayer` 与实时 Settings，零侵入正式巡航/导航状态机。
+- 以上入口均隐藏于：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」。release 构建不含这四个 Activity。
 - `JsonlDebugLogger`：可选的 JSONL 调试日志（设置 `debugLog`）。
 
 ### 3.9 零百性能测试（独立功能）
