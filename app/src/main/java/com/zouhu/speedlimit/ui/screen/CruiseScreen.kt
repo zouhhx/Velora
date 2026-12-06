@@ -50,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +99,8 @@ import com.zouhu.speedlimit.ui.nav.NavStartWindowEffect
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
 import android.net.Uri
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.SlmMotion
@@ -111,6 +114,7 @@ import com.zouhu.speedlimit.ui.theme.slmFloatingCard
 import com.zouhu.speedlimit.ui.theme.slmPressable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import java.util.Calendar
 import kotlin.math.cos
@@ -153,13 +157,22 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     LaunchedEffect(navSource) {
         navSource.attachVoice(tts) { viewModel.state.value.ttsEnabled }
     }
+    LaunchedEffect(navSource, context) {
+        (context as? Activity)?.let { navSource.bindHost(it) }
+    }
     DisposableEffect(navSource) {
         onDispose {
             navSource.detachVoice()
             tts.stop()
         }
     }
-    val cruise by viewModel.state.collectAsStateWithLifecycle()
+    val initialShellSettings = remember(viewModel) { CruiseShellSettings.from(viewModel.state.value) }
+    val shellSettingsFlow = remember(viewModel) {
+        viewModel.state
+            .map { CruiseShellSettings.from(it) }
+            .distinctUntilChanged()
+    }
+    val shellSettings by shellSettingsFlow.collectAsStateWithLifecycle(initialValue = initialShellSettings)
     val navActive by navSource.active.collectAsStateWithLifecycle()
     val realNav by navSource.state.collectAsStateWithLifecycle()
     val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
@@ -167,7 +180,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     val systemDark = isSystemInDarkTheme()
     var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     val resolvedTheme = ThemePolicy.resolve(
-        mode = cruise.appearanceMode,
+        mode = shellSettings.appearanceMode,
         systemDark = systemDark,
         navActive = navActive,
         hourOfDay = currentHour,
@@ -182,15 +195,6 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             delay(60_000L)
             currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         }
-    }
-    val nav = if (navActive) {
-        realNav
-    } else {
-        NavUiState(
-            speedKmh = cruise.speedKmh,
-            speedLimit = cruise.limit,
-            route = realNav.route,
-        )
     }
 
     fun collapseMap() {
@@ -237,20 +241,21 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             naviAutoMode = resolvedTheme.naviAutoMode,
         )
     }
-    LaunchedEffect(cruise.ttsEnabled, cruise.navVoiceSource, cruise.baiduVoiceMode) {
+    LaunchedEffect(shellSettings.ttsEnabled, shellSettings.navVoiceSource, shellSettings.baiduVoiceMode) {
         navSource.setVoiceSettings(
-            enabled = cruise.ttsEnabled,
-            source = cruise.navVoiceSource,
-            baiduMode = cruise.baiduVoiceMode,
+            enabled = shellSettings.ttsEnabled,
+            source = shellSettings.navVoiceSource,
+            baiduMode = shellSettings.baiduVoiceMode,
         )
     }
-    LaunchedEffect(cruise.navCameraHeight) {
-        navSource.setCameraHeightMode(cruise.navCameraHeight)
+    LaunchedEffect(shellSettings.navCameraHeight) {
+        navSource.setCameraHeightMode(shellSettings.navCameraHeight)
     }
     // Keep status/navigation bar icon contrast aligned when night anti-glare darkens
-    // the navigation map over a light global app theme.
+    // the navigation map over a light global app theme. Keyed on statusBarDark so
+    // unrelated recompositions do not spam WindowInsetsController IPC.
     val statusBarDark = if (mapExpanded) resolvedTheme.mapDark else resolvedTheme.appDark
-    SideEffect {
+    LaunchedEffect(statusBarDark) {
         (context as? Activity)?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !statusBarDark
@@ -298,6 +303,10 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
         // map gestures and prevents the SDK view from being detached on recompose.
         NaviGuideHost(navSource = navSource, modifier = Modifier.fillMaxSize())
 
+        val onFinishExitFullView = remember(navSource) { { navSource.finishExitFullViewHandover() } }
+        val onNavUserGesture = remember(navSource) { { navSource.onUserNavGestureStarted() } }
+        val onNavBrowseChanged = remember { { detached: Boolean -> navDetached = detached } }
+
         // One continuous map layer: the same decorative map lives in the corner and expands.
         MapTransitionLayer(
             viewModel = viewModel,
@@ -306,22 +315,22 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             showStatic = mapSettled,
             loadStatic = mapExpanded,
             landscape = landscape,
-            route = nav.route,
+            route = realNav.route,
             // Route fit belongs to the search preview map. Keeping the persistent
             // map camera untouched avoids changing home/detail zoom continuity.
             fitRoute = false,
             resetKey = sceneRevision,
             navActive = navActive,
-            navFullView = nav.fullView,
-            navCameraHeight = cruise.navCameraHeight,
-            onFinishExitFullView = { navSource.finishExitFullViewHandover() },
-            onNavUserGesture = { navSource.onUserNavGestureStarted() },
+            navFullView = navActive && realNav.fullView,
+            navCameraHeight = shellSettings.navCameraHeight,
+            onFinishExitFullView = onFinishExitFullView,
+            onNavUserGesture = onNavUserGesture,
             darkMap = resolvedTheme.mapDark,
-            trafficEnabled = cruise.mapTrafficEnabled,
+            trafficEnabled = shellSettings.mapTrafficEnabled,
             recenterKey = recenterKey,
             recenterZoomReset = true,
             navRecenterKey = navRecenterKey,
-            onNavBrowseChanged = { navDetached = it },
+            onNavBrowseChanged = onNavBrowseChanged,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -344,56 +353,92 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             )
         }
 
-        AnimatedVisibility(
-            visible = mapExpanded,
-            modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(enterFade),
-            exit = fadeOut(exitFade),
-        ) {
-            MapChromeHost(
-                viewModel = viewModel,
-                live = mapExpanded,
-                settled = mapSettled,
-                showSearch = showSearch,
-                startingNav = pendingStart != 0,
-                onClose = { collapseMap() },
-                onOpenSettings = {
-                    runCatching {
-                        context.startActivity(Intent(context, SettingsActivity::class.java))
+        // Pre-warm MapChrome once the home screen settles after cold start so the very first
+        // corner-map expansion does not pay cold composition, vector XML decode, or font shaping
+        // on Frame 0. When hidden it is unplaced (0x0 bounds) and semantically cleared: zero
+        // touch interception, zero overdraw, and zero Flow collection on the home screen.
+        var chromePrewarmed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(MAP_CHROME_PREWARM_DELAY_MS)
+            chromePrewarmed = true
+        }
+        val chromeAlphaState = animateFloatAsState(
+            targetValue = if (mapExpanded) 1f else 0f,
+            animationSpec = if (mapExpanded) enterFade else exitFade,
+            label = "mapChromeAlpha",
+        )
+        val chromeVisible by remember {
+            derivedStateOf {
+                isMapChromeVisible(
+                    mapExpanded = mapExpanded || navActive,
+                    chromeAlpha = chromeAlphaState.value,
+                )
+            }
+        }
+        if (shouldMountMapChrome(chromeVisible = chromeVisible, prewarmed = chromePrewarmed)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        if (!chromeVisible) {
+                            layout(0, 0) {}
+                        } else {
+                            layout(placeable.width, placeable.height) {
+                                placeable.place(0, 0)
+                            }
+                        }
                     }
-                },
-                onOpenSearch = {
-                    cancelPendingStart()
-                    showSearch = true
-                },
-                onStartNav = {
-                    // A new destination gets a new token; any older delayed start is
-                    // invalid even if its 320 ms delay has not expired yet.
-                    pendingStart = startGate.request()
-                    showSearch = false
-                },
-                onCloseSearch = {
-                    cancelPendingStart()
-                    navSource.clearPreviewRoute()
-                    showSearch = false
-                },
-                onRecenter = {
-                    recenterKey += 1
-                },
-                trafficEnabled = cruise.mapTrafficEnabled,
-                onToggleTraffic = {
-                    viewModel.setMapTrafficEnabled(!cruise.mapTrafficEnabled)
-                },
-                navDetached = navDetached,
-                onNavRecenter = {
-                    navRecenterKey += 1
-                },
-                navSource = navSource,
-                nav = nav,
-                navActive = navActive,
-                navDark = resolvedTheme.navDark,
-                cruise = cruise,
-            )
+                    .then(if (!chromeVisible) Modifier.clearAndSetSemantics {} else Modifier)
+                    .graphicsLayer {
+                        alpha = chromeAlphaState.value
+                    },
+            ) {
+                MapChromeHost(
+                    viewModel = viewModel,
+                    live = mapExpanded,
+                    visible = chromeVisible,
+                    settled = mapSettled,
+                    showSearch = showSearch,
+                    startingNav = pendingStart != 0,
+                    onClose = { collapseMap() },
+                    onOpenSettings = {
+                        runCatching {
+                            context.startActivity(Intent(context, SettingsActivity::class.java))
+                        }
+                    },
+                    onOpenSearch = {
+                        cancelPendingStart()
+                        showSearch = true
+                    },
+                    onStartNav = {
+                        // A new destination gets a new token; any older delayed start is
+                        // invalid even if its 320 ms delay has not expired yet.
+                        pendingStart = startGate.request()
+                        showSearch = false
+                    },
+                    onCloseSearch = {
+                        cancelPendingStart()
+                        navSource.clearPreviewRoute()
+                        showSearch = false
+                    },
+                    onRecenter = {
+                        recenterKey += 1
+                    },
+                    trafficEnabled = shellSettings.mapTrafficEnabled,
+                    onToggleTraffic = {
+                        viewModel.setMapTrafficEnabled(!shellSettings.mapTrafficEnabled)
+                    },
+                    navDetached = navDetached,
+                    onNavRecenter = {
+                        navRecenterKey += 1
+                    },
+                    navSource = navSource,
+                    nav = realNav,
+                    navActive = navActive,
+                    navDark = resolvedTheme.navDark,
+                )
+            }
         }
 
         // Overlay only: with permission granted this never renders, so the verified
@@ -654,6 +699,26 @@ private fun CruiseLayer(
     }
 }
 
+internal data class CruiseShellSettings(
+    val appearanceMode: String,
+    val ttsEnabled: Boolean,
+    val navVoiceSource: String,
+    val baiduVoiceMode: String,
+    val navCameraHeight: String,
+    val mapTrafficEnabled: Boolean,
+) {
+    companion object {
+        fun from(state: CruiseUiState): CruiseShellSettings = CruiseShellSettings(
+            appearanceMode = state.appearanceMode,
+            ttsEnabled = state.ttsEnabled,
+            navVoiceSource = state.navVoiceSource,
+            baiduVoiceMode = state.baiduVoiceMode,
+            navCameraHeight = state.navCameraHeight,
+            mapTrafficEnabled = state.mapTrafficEnabled,
+        )
+    }
+}
+
 private data class MapTarget(
     val ak: String,
     val latitude: Double,
@@ -669,8 +734,29 @@ private data class MapStatus(
     val speedKmh: Int,
     val limit: Int?,
     val over: Boolean,
+    val showSpeed: Boolean,
     val trafficLight: TrafficLightInfo?,
 )
+
+private const val MAP_CHROME_PREWARM_DELAY_MS = 750L
+
+/**
+ * Defer heavy Baidu Navi SDK initialization (disk mkdirs, libapp_BaiduNaviApplib.so load,
+ * native BNMapController setup) until the first map-expand spring has settled — unless the
+ * user explicitly opens search or navigation earlier.
+ */
+internal fun shouldTriggerNaviInit(
+    mapExpanded: Boolean,
+    mapSettled: Boolean,
+    showSearch: Boolean,
+    navActive: Boolean,
+): Boolean = showSearch || navActive || (mapExpanded && mapSettled)
+
+internal fun isMapChromeVisible(mapExpanded: Boolean, chromeAlpha: Float): Boolean =
+    mapExpanded || chromeAlpha > 0.001f
+
+internal fun shouldMountMapChrome(chromeVisible: Boolean, prewarmed: Boolean): Boolean =
+    chromeVisible || prewarmed
 
 @Composable
 private fun MapLayerHost(
@@ -738,6 +824,7 @@ private fun MapLayerHost(
 private fun MapChromeHost(
     viewModel: CruiseViewModel,
     live: Boolean,
+    visible: Boolean,
     settled: Boolean,
     showSearch: Boolean,
     startingNav: Boolean,
@@ -755,40 +842,57 @@ private fun MapChromeHost(
     nav: NavUiState,
     navActive: Boolean,
     navDark: Boolean,
-    cruise: CruiseUiState,
 ) {
     val context = LocalContext.current
-    val initialStatus = remember(viewModel) {
+    val initialStatus = remember(viewModel, visible) {
         val s = viewModel.state.value
         MapStatus(
             speedKmh = s.speedKmh,
             limit = s.limit,
             over = s.overSpeed == OverSpeedState.OVER || s.overSpeed == OverSpeedState.SEVERE,
+            showSpeed = s.showSpeed,
             trafficLight = s.trafficLight,
         )
     }
-    val statusFlow = remember(viewModel) {
-        viewModel.state
-            .map { s ->
-                MapStatus(
-                    speedKmh = s.speedKmh,
-                    limit = s.limit,
-                    over = s.overSpeed == OverSpeedState.OVER || s.overSpeed == OverSpeedState.SEVERE,
-                    trafficLight = s.trafficLight,
-                )
-            }
-            .distinctUntilChanged()
+    val statusFlow = remember(viewModel, visible) {
+        if (!visible) {
+            emptyFlow()
+        } else {
+            viewModel.state
+                .map { s ->
+                    MapStatus(
+                        speedKmh = s.speedKmh,
+                        limit = s.limit,
+                        over = s.overSpeed == OverSpeedState.OVER || s.overSpeed == OverSpeedState.SEVERE,
+                        showSpeed = s.showSpeed,
+                        trafficLight = s.trafficLight,
+                    )
+                }
+                .distinctUntilChanged()
+        }
     }
     val liveStatus by statusFlow.collectAsStateWithLifecycle(initialValue = initialStatus)
-    var frozenStatus by remember(viewModel) { mutableStateOf(initialStatus) }
-    // Avoid text invalidation during the expand spring; resume live Flow as soon as settled.
-    LaunchedEffect(live, settled, liveStatus) {
-        if (settled || !live) {
+    var frozenStatus by remember(viewModel, visible) { mutableStateOf(initialStatus) }
+    // Snapshot the latest cruise readout right as the chrome enters, freeze during the
+    // expand/collapse animations so text changes cannot trigger mid-animation layout, and
+    // resume live updates once settled.
+    LaunchedEffect(visible, settled, liveStatus) {
+        if (!visible || settled) {
             frozenStatus = liveStatus
         }
     }
     val status = if (settled) liveStatus else frozenStatus
-    LaunchedEffect(live) { if (live) (context as? Activity)?.let { navSource.attach(it) } }
+    val triggerNaviInit = shouldTriggerNaviInit(
+        mapExpanded = live,
+        mapSettled = settled,
+        showSearch = showSearch,
+        navActive = navActive,
+    )
+    LaunchedEffect(triggerNaviInit) {
+        if (triggerNaviInit) {
+            (context as? Activity)?.let { navSource.attach(it) }
+        }
+    }
 
     val reducedMotion = rememberReducedMotion()
     val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
@@ -808,8 +912,8 @@ private fun MapChromeHost(
                 speedKmh = status.speedKmh,
                 over = status.over,
                 limit = status.limit,
-                trafficLight = status.trafficLight,
-                showSpeed = cruise.showSpeed,
+                trafficLight = if (visible) status.trafficLight else null,
+                showSpeed = status.showSpeed,
                 trafficEnabled = trafficEnabled,
                 onToggleTraffic = onToggleTraffic,
                 onClose = onClose,
@@ -826,11 +930,12 @@ private fun MapChromeHost(
             enter = fadeIn(enterFade),
             exit = fadeOut(exitFade),
         ) {
-            val navAlert = remember(nav, cruise.navEnforcement, cruise.thresholdPct) {
+            val navCruise by viewModel.state.collectAsStateWithLifecycle()
+            val navAlert = remember(nav, navCruise.navEnforcement, navCruise.thresholdPct) {
                 NavAlertResolver.resolve(
                     nav = nav,
-                    cruise = cruise.navEnforcement,
-                    thresholdPct = cruise.thresholdPct,
+                    cruise = navCruise.navEnforcement,
+                    thresholdPct = navCruise.thresholdPct,
                 )
             }
             LaunchedEffect(navActive, navAlert.severeAlertActive) {
@@ -896,9 +1001,10 @@ private fun MapChromeHost(
                 fadeOut(exitFade) + slideOutVertically(sheetExitSlide) { it / 10 }
             },
         ) {
+            val searchCruise by viewModel.state.collectAsStateWithLifecycle()
             NavSearchScreen(
                 source = navSource,
-                cruise = cruise,
+                cruise = searchCruise,
                 onStartNav = onStartNav,
                 onBack = onCloseSearch,
             )

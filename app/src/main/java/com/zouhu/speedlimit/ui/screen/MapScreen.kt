@@ -573,6 +573,9 @@ private fun LiveBaiduMap(
     val prevNavFullView = remember { booleanArrayOf(false) }
     val overviewGliding = remember { booleanArrayOf(false) }
     val lastInteractiveApplied = remember { arrayOfNulls<Boolean>(1) }
+    val lastTrafficApplied = remember { arrayOfNulls<Boolean>(1) }
+    val lastAppliedDarkMap = remember { arrayOfNulls<Boolean>(1) }
+    val lastMarkerTarget = remember { arrayOfNulls<LatLng>(1) }
     val lastRouteRendered = remember { arrayOfNulls<List<NavPoint>>(1) }
     fun setNavBrowseUnlocked(unlocked: Boolean) {
         navBrowseUnlocked[0] = unlocked
@@ -626,6 +629,7 @@ private fun LiveBaiduMap(
             runCatching {
                 markerHolder[0]?.remove()
                 markerHolder[0] = null
+                lastMarkerTarget[0] = null
                 endMarkerHolder[0]?.remove()
                 endMarkerHolder[0] = null
                 view.onPause()
@@ -1250,11 +1254,16 @@ private fun LiveBaiduMap(
 
     // Live traffic layer for the expanded browse map only; always off on the home corner map,
     // preview map, and delegated to Baidu's engine while navigation is active.
+    // Guarded by lastTrafficApplied so expanding/collapsing with traffic disabled does not
+    // issue redundant native setTrafficEnabled(false) JNI calls on Frame 0.
     LaunchedEffect(trafficEnabled, detail, navActive, preview, firstFrame) {
         if (navActive) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val showTraffic = trafficEnabled && detail && !preview
-        runCatching { view.map.setTrafficEnabled(showTraffic) }
+        if (lastTrafficApplied[0] == showTraffic) return@LaunchedEffect
+        if (runCatching { view.map.setTrafficEnabled(showTraffic) }.isSuccess) {
+            lastTrafficApplied[0] = showTraffic
+        }
     }
 
     // User-initiated re-center: resets to the default driving zoom & car center.
@@ -1276,17 +1285,18 @@ private fun LiveBaiduMap(
     // navigation night anti-glare. Avoid injecting a redundant day theme write when entering
     // daytime navigation (darkMap already false) right between manager.onCreate() and onStart(),
     // while still re-asserting dark mode on nav entry so the shared engine stays dark.
-    val lastAppliedDarkMap = remember { arrayOfNulls<Boolean>(1) }
     LaunchedEffect(darkMap, firstFrame, navActive) {
         val view = mapHolder[0] ?: return@LaunchedEffect
         val themeChanged = lastAppliedDarkMap[0] != darkMap
         val shouldApply = themeChanged || (navActive && darkMap)
         if (shouldApply && MapSceneController.applyMapTheme(view, darkMap)) {
             lastAppliedDarkMap[0] = darkMap
-            if (themeChanged) invalidateSnapshot(view)
-        }
-        if (firstFrame && !detailNow && !navActiveNow && !previewNow) {
-            scheduleSnapshot(view, 220)
+            if (themeChanged) {
+                invalidateSnapshot(view)
+                if (firstFrame && !detailNow && !navActiveNow && !previewNow) {
+                    scheduleSnapshot(view, 220)
+                }
+            }
         }
     }
 
@@ -1318,7 +1328,9 @@ private fun LiveBaiduMap(
             // The navi scene has its own POI/traffic toggles; MapType alone does not
             // restore the browse map's base POIs.
             view.map.showMapPoi(true)
-            view.map.setTrafficEnabled(trafficEnabledNow && detailNow && !previewNow)
+            val showTraffic = trafficEnabledNow && detailNow && !previewNow
+            view.map.setTrafficEnabled(showTraffic)
+            lastTrafficApplied[0] = showTraffic
             val zoom = if (detail) detailZoom else HOME_MAP_ZOOM
             val builder = MapStatus.Builder()
                 .zoom(zoom)
@@ -1571,8 +1583,12 @@ private fun LiveBaiduMap(
                 setLogoPosition(LogoPosition.logoPostionCenterBottom)
                 map.apply {
                     setMapType(BaiduMap.MAP_TYPE_NORMAL)
-                    MapSceneController.applyMapTheme(mapView, darkMapNow)
-                    setTrafficEnabled(trafficEnabledNow && detailNow && !previewNow)
+                    if (MapSceneController.applyMapTheme(mapView, darkMapNow)) {
+                        lastAppliedDarkMap[0] = darkMapNow
+                    }
+                    val initialTraffic = trafficEnabledNow && detailNow && !previewNow
+                    setTrafficEnabled(initialTraffic)
+                    lastTrafficApplied[0] = initialTraffic
                     setBuildingsEnabled(false)
                     uiSettings.isCompassEnabled = false
                     uiSettings.isOverlookingGesturesEnabled = false
@@ -1592,7 +1608,9 @@ private fun LiveBaiduMap(
                             post {
                                 firstFrameNow.set(true)
                                 firstFrame = true
-                                MapSceneController.applyMapTheme(mapView, darkMapNow)
+                                if (MapSceneController.applyMapTheme(mapView, darkMapNow)) {
+                                    lastAppliedDarkMap[0] = darkMapNow
+                                }
                                 scheduleSnapshot(mapView, 250)
                             }
                         }
@@ -1700,6 +1718,7 @@ private fun LiveBaiduMap(
                 // position is no longer usable instead of leaving it on the map.
                 marker?.remove()
                 markerHolder[0] = null
+                lastMarkerTarget[0] = null
                 return@AndroidView
             }
             if (marker == null) {
@@ -1711,8 +1730,10 @@ private fun LiveBaiduMap(
                         .zIndex(10)
                         .flat(true),
                 ) as? Marker
-            } else {
+                lastMarkerTarget[0] = target
+            } else if (lastMarkerTarget[0] != target) {
                 marker.position = target
+                lastMarkerTarget[0] = target
             }
         },
     )

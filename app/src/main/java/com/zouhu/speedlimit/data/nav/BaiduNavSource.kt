@@ -463,13 +463,21 @@ class BaiduNavSource : NavSource {
         speaker = null
     }
 
-    fun attach(a: Activity) {
-        NavTrace.init(a.applicationContext)
-        NavTrace.log("ATTACH", "activity=${a.javaClass.simpleName}")
+    /**
+     * Bind the host Activity and lifecycle observer without starting the heavy native
+     * Baidu Navi SDK initialization (which touches disk and loads libapp_BaiduNaviApplib.so).
+     */
+    fun bindHost(a: Activity) {
         if (activity !== a) {
             activity = a
             (a as? LifecycleOwner)?.let { observeLifecycle(it) }
         }
+    }
+
+    fun attach(a: Activity) {
+        NavTrace.init(a.applicationContext)
+        NavTrace.log("ATTACH", "activity=${a.javaClass.simpleName}")
+        bindHost(a)
         ensureInit(a)
     }
 
