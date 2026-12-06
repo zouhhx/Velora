@@ -8,7 +8,7 @@
 >
 > 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
 >
-> 最近更新：**2026-12-06（`main` 最新代码提交 `a19f41f`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记、零百历史记录 / 实时路况开关 / 导航 HUD 精修与一键回正 / 总览高度与拖图修复 / 导航视角高度设置，以及导航态提醒对齐主页 / HTTP 巡航修复与过点淘汰 / 主页 160 满表动态限速牌与贴底自适应 / Debug 双演示页，见 §32–§39）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-12-06（`main` 最新代码提交 `6ccbf0c`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记、零百历史记录 / 实时路况开关 / 导航 HUD 精修与一键回正 / 总览高度与拖图修复 / 导航视角高度设置、导航态提醒对齐主页 / HTTP 巡航修复与过点淘汰 / 主页 160 满表动态限速牌与贴底自适应 / Debug 双演示页，以及 B18 历史审计高危项精准加固，见 §32–§40）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -50,7 +50,8 @@
 | B14 | `d0283f6`..`a4f4f9f`（2026-12-04） | UI/UX 与动效系统重构阶段 0–4 及设置页跟手度二轮优化（详见 `UI_REFACTOR_PLAN.md`） | JVM `232/0/0`；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | 转场回退平台默认、语音展开及设置页跟手度已真机复测通过 |
 | B15 | `e2106a9`（2026-12-05） | 导航目的地搜索全面重构（`BaiduMapSDK_Search:9.0.0` 字节码核查、双链路检索、`SearchRanking` 主实体优先与泛品类距离优先、列表/预览子 POI 芯片与按需详情解析、`naviLocation` 与真实终点名、交互打磨）+ 路线预览红色 `destinationDot` 终点圆点标记 | JVM `240/0/2`（238 passed；`SearchPlaceTest` 7、`SearchRankingTest` 11）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机实测验收通过**（排序、子 POI 切换、交互与终点收尾圆点均已确认） |
 | B16 | `b81fd2b`（2026-12-05） | 零百加速持久化历史记录（展开 0–60/分段明细、单删/清空）、展开地图轻量实时路况开关、导航 HUD 一体化上移紧凑精修 + 退出二次确认 + 条件「一键回正」、总览高度漂移与 250ms 拖图锁死竞态彻底修复、设置页「导航视角高度」4 档（自动/高/标准/近景） | JVM `251/0/2`（249 passed；新增 `AccelHistoryFormatterTest` 4、`NavHudFormatTest` +1、`NavCameraConfigTest` 6）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机复测通过**（6 项新需求与修复均已确认） |
-| B17 | `a19f41f`（`main` 当前最新代码提交，2026-12-06） | 导航态接入巡航 800m 电子眼与区间测速（`NavAlertResolver` 严格三分限速 + 共享 `OverspeedDetector`/阈值/提示音）、`NavHud` 顶部内嵌第 3 行提醒栏 + 左下角竖向等宽三卡 + 全屏四边红光；HTTP 巡航码值 53 非测速修正 + 过隧道 `resetSession()` + `PassedCameraTracker` 保守本地过点淘汰；主页 `LimitSign` 裁切修复 + 160 满表动态沿弧限速牌 + 主速度计锚定不动 + 组合车道单主干统一 + 底部三档贴底自适应；Debug 专属导航/巡航双演示页 | JVM `274/0/2`（272 passed，52 suites；新增 `NavAlertResolverTest` 8、`PassedCameraTrackerTest` 6、`CruiseLayoutMetricsTest` 2、`NavAlertDemoScenarioTest` 2、`CruiseDemoScenarioTest` 2、`BaiduMappersTest` +1、`BaiduCruiseProviderLifecycleTest` +2）；`assembleDebug` 通过 | **UI 排版/动效/交互/触摸穿透/提示音已于 2026-12-06 经 Debug 双演示页真机复测通过**；真实道路 HTTP 巡航电子眼、区间测速与已驶过本地淘汰为**代码与单测通过、待真实道路路测验证** |
+| B17 | `a19f41f`（2026-12-06） | 导航态接入巡航 800m 电子眼与区间测速（`NavAlertResolver` 严格三分限速 + 共享 `OverspeedDetector`/阈值/提示音）、`NavHud` 顶部内嵌第 3 行提醒栏 + 左下角竖向等宽三卡 + 全屏四边红光；HTTP 巡航码值 53 非测速修正 + 过隧道 `resetSession()` + `PassedCameraTracker` 保守本地过点淘汰；主页 `LimitSign` 裁切修复 + 160 满表动态沿弧限速牌 + 主速度计锚定不动 + 组合车道单主干统一 + 底部三档贴底自适应；Debug 专属导航/巡航双演示页 | JVM `274/0/2`（272 passed，52 suites；新增 `NavAlertResolverTest` 8、`PassedCameraTrackerTest` 6、`CruiseLayoutMetricsTest` 2、`NavAlertDemoScenarioTest` 2、`CruiseDemoScenarioTest` 2、`BaiduMappersTest` +1、`BaiduCruiseProviderLifecycleTest` +2）；`assembleDebug` 通过 | **UI 排版/动效/交互/触摸穿透/提示音已于 2026-12-06 经 Debug 双演示页真机复测通过**；真实道路 HTTP 巡航电子眼、区间测速与已驶过本地淘汰为**代码与单测通过、待真实道路路测验证** |
+| B18 | `6ccbf0c`（`main` 当前最新代码提交，2026-12-06） | 历史审计高危项精准加固（批次 A）：`SecretStore` 瞬时异常保盘与恢复合并（H4）、`BaiduNavSource` 算路回调异常护栏与 `_state` 原子更新、`TtsPlayer` 离主线程 `prepare()` 与孤儿 WAV 清理（M10/M11）、`BaiduHorizonProvider` 红绿灯 1Hz 实时距离与新鲜度门控（H2）、`CruiseUiState` 明文密钥脱敏（H5）、`LocationRepository`/`CruiseService`/`AccelActivity` 引用计数与 `AccelViewModel` FUSED 卫星数对齐 | JVM `304/0/2`（302 passed，59 suites；新增 7 套 30 例：`SecretRecoveryPolicyTest` 6、`RouteCallbackGuardTest` 4、`TtsCacheCleanerTest` 4、`NearbyTrafficLightPollTest` 5、`CruiseUiStateRedactionTest` 2、`LocationOwnerGateTest` 4、`AccelSampleGateTest` 5）；`assembleDebug` 通过 | **2026-12-06 室内冒烟复测通过**（密钥显示正常、导航启停与语音播报正常、零百进出正常）；室外 FUSED 零百与红绿灯 1Hz 路况表现留待实车路测观察 |
 
 
 > **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [rchive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
@@ -306,3 +307,32 @@
 - **最新调试 APK**：`app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`39AAC2671AC469C51CA011714C12A8EA43E00945584A860DCCB5ED6FF63B7507`，已上传 Google Drive；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖）。
 - **真机演示复测（2026-12-06，✅ 已通过）**：通过 Debug 双演示页在真机上逐段验收并认可全部 UI 排版、动效、交互与提示音（含导航顶部内嵌提醒栏、左下角竖向三卡、全屏四边红光穿透、设置页阈值与提示音联动、主页 160 满表动态限速牌无裁切、主速度计固定不侵占地图、左转+掉头单主干等粗图标、底部贴底三档自适应与极端并发并排）。
 - **真实道路路测（🟡 代码与单测通过、待真实道路路测验证）**：实车经过单点测速与区间测速路段的 HTTP 巡航电子眼下发、码值 `53` 过滤、隧道/丢星 >5s 恢复即时重查、以及 `PassedCameraTracker` 已驶过本地淘汰效果尚未实车路测，保留为待验证项。
+
+---
+
+## 40. B18 历史审计高危项精准加固（2026-12-06，commit `6ccbf0c`）
+
+### 40.1 实际改动（commit `6ccbf0c`）
+
+1. **SecretStore 瞬时异常保盘与恢复合并（H4）**（`SecretStore.kt`）：
+   - 新增 `SecretRecoveryPolicy.isPermanentCorruption` 区分永久加密/keyset 损坏（`AEADBadTagException`/`BadPaddingException`/`InvalidKeyException`/`UnrecoverableKeyException`/`KeyPermanentlyInvalidatedException` 及明确解密/keyset 失效消息，含 `cause` 环保护）与瞬时 Keystore/IPC 异常；瞬时故障只记错并保留磁盘，不再误删用户已保存密钥；
+   - 消除启动期重复初始化，并引入 `hydratedFromDisk` + `SecretRecoveryPolicy.mergeDiskIntoInMemory`，确保瞬时失败恢复后首次单字段 `update()` 先从磁盘回填未改动密钥，绝不用空串覆写；`SecretConfig.toString()` 对 4 项凭据统一脱敏。
+2. **BaiduNavSource 算路回调异常护栏与 `_state` 原子更新**（`BaiduNavSource.kt`）：
+   - 全文件 `plan`/`selectRoute`/`captureRoute`/`startGuide` 全部 read-modify-write 统一为 `_state.update { ... }`；
+   - 新增 `runGuardedRouteCallback` 统一守护算路 `handleMessage`（配合 `resultDelivered` 防重复投递 `onResult(false)`）、`scheduleCapture` 延迟重试与 `SelectRouteListener.onSelectComplete`；`captureRoute()` 补充嵌套集合 `filterNotNull()` 空安全保护。
+3. **TtsPlayer 离主线程 `prepare()` 与孤儿 WAV 清理（M10/M11）**（`TtsPlayer.kt`）：
+   - 新增 `prepareMediaPlayerOffMain` 将 `MediaPlayer()` 创建、唤醒锁设置、`setDataSource` 与同步 `prepare()` 全部移出主线程至 `Dispatchers.IO`；
+   - 临时文件改为 `velora-tts-$gen-$seq.wav` 独立序号命名，新增 `TtsCacheCleaner.pruneOrphans` 于首次 IO 阶段清理历史进程遗留孤儿 WAV；`activeFile` 随切播/播完/错误/`stop()` 同步清理；IO→Main 切回与并发 `stop()` 增加 `handedOff` + 锁内世代二次校验，消除协程取消或竞态导致的 `MediaPlayer`/WakeLock/WAV 泄漏。
+4. **BaiduHorizonProvider 红绿灯 1Hz 轮询去冻结（H2）**（`BaiduHorizonProvider.kt`）：
+   - 新增纯函数 `hasNearbyTrafficLight`，同 path 按实时 `light.offset - position.offset`、跨 path 按实时 GPS BD09 Haversine 距离判定 200m 阈值，并叠加 `LAMP_LIGHT_FRESH_MAX_MS`（20s）、`WS_LIGHT_FRESH_MAX_MS`（30s）、`HORIZON_POS_FRESH_MAX_MS`（5s）新鲜度窗口；在 `onTrafficLightsLocked`/`ensureVersionLocked`/`resetSnapshotLocked`/`pollLamp` 同步维护时间戳，彻底避免 WebSocket 静态 `distanceToPos` 冻结导致驶离路口后持续 1Hz 耗配额。
+5. **CruiseUiState 明文密钥脱敏（H5）**（`CruiseViewModel.kt`）：
+   - 移除 `CruiseUiState` 中未使用的 `directAk`/`serverSk`/`mimoKey`，仅保留静态图/检索必需的 `mapAk` 并在 `toString()` 中经 `SecretRedaction.mask` 脱敏。
+6. **零百加速定位引用计数/停止与 FUSED 判定对齐**（`LocationRepository.kt`、`CruiseService.kt`、`AccelActivity.kt`、`AccelViewModel.kt`）：
+   - `LocationRepository` 引入 `LocationOwnerGate`（`acquire`/`release`，`OWNER_SERVICE`/`OWNER_ACCEL`），`CruiseService` 与 `AccelActivity` 独立申请与释放，既保证进出零百不误停后台巡航，又避免独立打开零百后退出造成后台定位泄漏；
+   - `AccelViewModel.isUsableAccelSample` 对齐 `LocationQuality.canShowSpeed`：接受携带平台 GNSS 卫星数 ≥4 的 FUSED 样本（解决 Android 12+ 粘性 FUSED 下长期卡“等待 GPS”），同时对显式上报卫星数 <4 的样本（含 `speedFromGnss = true`）与室内无卫星 FUSED/NETWORK/mock 样本一律拒绝。
+
+### 40.2 验证状态
+
+- **自动化**：JVM **304 / 302 passed / 0 failures / 2 live skipped**（59 suites，+7 suites / +30 例：`SecretRecoveryPolicyTest` 6、`RouteCallbackGuardTest` 4、`TtsCacheCleanerTest` 4、`NearbyTrafficLightPollTest` 5、`CruiseUiStateRedactionTest` 2、`LocationOwnerGateTest` 4、`AccelSampleGateTest` 5）；`assembleDebug` 通过。
+- **最新调试 APK**：`app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`80F8EB4159FF315B877034AFFF4AC4AAC66F11020742C38EBF12374461D15C3A`；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖）。
+- **室内冒烟复测（2026-12-06，✅ 已通过）**：密钥显示正常、导航启停与语音播报正常、零百加速页进出正常；室外 FUSED 零百实测与红绿灯 1Hz 路况退避留待实车路测顺路观察。

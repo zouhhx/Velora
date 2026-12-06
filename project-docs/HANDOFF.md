@@ -1,8 +1,8 @@
 # HANDOFF.md — Velora 开发交接基线（post-v2.9.5，含 UI 重构阶段 0–4）
 
-> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`a19f41f`**（2026-12-06，完成导航提醒对齐主页、左下角竖向三卡、顶部内嵌提醒栏与全屏四边红光、HTTP 巡航码值 53/过隧道重置/本地过点淘汰、主页限速牌裁切修复/160 满表动态限速牌/主表锚定/组合车道统一/三档贴底自适应与 Debug 双演示页；UI 排版/动效/交互已通过真机演示复测，真实道路 HTTP 巡航电子眼与过点淘汰待路测，尚未打新版本 tag）。
-> 产物：最新调试包 `app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`39AAC2671AC469C51CA011714C12A8EA43E00945584A860DCCB5ED6FF63B7507`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
-> 自动化：JVM **274 / 272 passed / 0 failures / 2 live skipped**（52 suites，含 `testDebug`）；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
+> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`6ccbf0c`**（2026-12-06，完成批次 B18 历史审计高危项精准加固：SecretStore 瞬时异常保盘与延迟合并、BaiduNavSource 算路回调异常护栏与 `_state` 原子更新、TtsPlayer 离主线程 `prepare()` 与孤儿 WAV 清理、BaiduHorizonProvider 红绿灯 1Hz 实时距离与新鲜度门控、CruiseUiState 明文密钥脱敏、零百定位引用计数与 FUSED 卫星数对齐；室内冒烟复测已通过，尚未打新版本 tag）。
+> 产物：最新调试包 `app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`80F8EB4159FF315B877034AFFF4AC4AAC66F11020742C38EBF12374461D15C3A`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
+> 自动化：JVM **304 / 302 passed / 0 failures / 2 live skipped**（59 suites，含 `testDebug`）；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
 
 ---
@@ -30,20 +30,20 @@
 
 ## 1. 一句话现状
 
-在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**、**导航路试问题集中修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 5 音色扩展**、**UI/UX 阶段 0–4 与动效性能系统性重构**（`a4f4f9f`）、**导航目的地搜索全面重构与路线预览终点圆点标记**（`e2106a9`）、**零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置**（`b81fd2b`），以及最新一轮 **导航态电子眼/区间测速/超速提醒对齐主页、HTTP 巡航缺陷修复与过点淘汰、主页 160 满表动态限速牌与三档贴底自适应排版、Debug 专属导航/巡航双演示页**（`a19f41f`，UI 排版/动效/交互已通过真机演示复测；真实道路 HTTP 巡航电子眼与过点淘汰为代码与单测通过、待真实道路路测验证）。全部代码已合入 `main`（`a19f41f`），自动化测试 274 条（272 通过 / 2 真网跳过 / 0 失败）。
+在 `v2.9.5`（`d589dcd`）基础上，本阶段依次完成了 **全量四模块 Bug 审计修复（6 批）**、**设置页简洁重构与独立原生 Activity 化**、**全局外观模式与百度导航夜间防眩目联动**、**导航路试问题集中修复与导航语音双来源 / 百度原生 4 档 / MiMo-V2.5-TTS 5 音色扩展**、**UI/UX 阶段 0–4 与动效性能系统性重构**（`a4f4f9f`）、**导航目的地搜索全面重构与路线预览终点圆点标记**（`e2106a9`）、**零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度设置**（`b81fd2b`）、**导航态电子眼/区间测速/超速提醒对齐主页、HTTP 巡航缺陷修复与过点淘汰、主页 160 满表动态限速牌与三档贴底自适应排版、Debug 专属导航/巡航双演示页**（`a19f41f`），以及最新一轮 **B18 历史审计高危项精准加固**（`6ccbf0c`：密钥容错保盘、算路回调护栏与原子状态、TTS 离主线程准备与孤儿清理、红绿灯 1Hz 实时距离门控、`CruiseUiState` 脱敏、零百定位引用计数与 FUSED 对齐，室内冒烟复测已通过）。全部代码已合入 `main`（`6ccbf0c`），自动化测试 304 条（302 通过 / 2 真网跳过 / 0 失败）。
 
 ## 2. 当前事实快照
 
 | 项 | 值 |
 |---|---|
-| 当前分支 / 最新代码提交 | `main` / **`a19f41f`**（2026-12-06，导航提醒对齐主页 + HTTP 巡航修复 + 主页 160 满表/动态限速牌/贴底自适应 + Debug 双演示页） |
+| 当前分支 / 最新代码提交 | `main` / **`6ccbf0c`**（2026-12-06，B18 历史审计高危项精准加固：SecretStore / BaiduNavSource / TtsPlayer / Horizon 1Hz / CruiseUiState / 零百定位） |
 | 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；post-v2.9.5 尚未打新 tag |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入） |
-| 最新测试 APK | `app/build/outputs/apk/debug/app-debug.apk`（SHA-256 `39AAC267...7507`，含 `local.properties` 凭据，**不外发**；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖） |
-| 自动化验证 | JVM **274 / 272 passed / 0 failures / 2 live skipped**（52 suites）；`assembleDebug` 通过 |
+| 最新测试 APK | `app/build/outputs/apk/debug/app-debug.apk`（SHA-256 `80F8EB41...5C3A`，含 `local.properties` 凭据，**不外发**；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖） |
+| 自动化验证 | JVM **304 / 302 passed / 0 failures / 2 live skipped**（59 suites）；`assembleDebug` 通过 |
 | instrumentation | 4/4（2.9.4 SM-S9210 历史记录；UI 重构阶段未重跑） |
 
-## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§39）
+## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§40）
 
 1. **README 完善与历史脱敏**（`3f18d96`..`7c0fa00`）：完善根目录 `README.md`，脱敏身份信息并记录 Git 历史重写。
 2. **全量四模块 Bug 审计与 6 批修复**（`09d23d3`..`0b18a2c`）：
@@ -76,6 +76,13 @@
    - **同链路 HTTP 巡航修复（🟡 代码与单测通过、待真实道路路测验证）**：`Enums.kt` 将 `53`（禁行限行）移出 `CameraType.SPEED`；`BaiduCruiseProvider` 在 `clearState()` 与世代重置分支补回 `requestPolicy.resetSession()` 解决丢星/隧道 >5s 恢复空等 30s；新增保守本地过点淘汰 `PassedCameraTracker`（+6 单测 + `BaiduCruiseProviderLifecycleTest` +2）。
    - **主页仪表与胶囊排版精修（✅ 真机演示复测通过）**：修复 `LimitSign` 左边缘被 `animateContentSize` 裁切；竖屏主 `SpeedGauge` 固定锚定不动不侵占小地图；统一 160 km/h 满表刻度（80 km/h 正左 `180°`）与限速牌沿弧动态定位（40 左下 / 80 正左 / 120 左上）；统一 `LaneGuide` `UTURN_COMBO` 单主干全等粗线宽；底部胶囊改为贴底向上排布并按 `resolveCruiseLowerMetrics` 三档自适应缩放（极端并发下「区间均速圆盘」与「多方向红绿灯」水平并排，+2 单测）。
    - **Debug 专属双演示沙盒（`app/src/debug/`，release 零侵入）**：隐藏「开发者选项」新增「导航提醒效果演示」（`NavAlertDemoActivity`，8 段）与「主页巡航胶囊效果演示」（`CruiseDemoActivity`，10 段含现实极限/极端并发与羽化小地图），补 `testDebug` 单测（+4 条，全量 274 条）。
+10. **B18 历史审计高危项精准加固（✅ 室内冒烟复测通过）**（`6ccbf0c`，2026-12-06）：
+   - **密钥存储防误清（H4）**：`SecretStore` 新增 `SecretRecoveryPolicy`（仅确认永久加密/keyset 损坏才重置，瞬时 Keystore/IPC 异常保留磁盘）与 `hydratedFromDisk` 恢复合并，防止瞬时失败恢复后单字段写入覆盖未改动密钥；`SecretConfig.toString()` 全量脱敏（`SecretRecoveryPolicyTest` +6）。
+   - **算路回调异常护栏与 `_state` 原子更新**：`BaiduNavSource` 全部 read-modify-write 统一 `_state.update`；提炼 `runGuardedRouteCallback` 守护算路 `handleMessage`（含单次结果投递）、`scheduleCapture` 延迟重试与 `SelectRouteListener`，`captureRoute()` 增补嵌套空安全（`RouteCallbackGuardTest` +4）。
+   - **TTS 主线程解耦与临时文件防泄漏（M10/M11）**：`TtsPlayer` 将 `MediaPlayer()` 与 `prepare()` 移出主线程至 `Dispatchers.IO`，改用 `velora-tts-$gen-$seq.wav` 独立序号命名与 `TtsCacheCleaner.pruneOrphans` 首次清理，并在 IO→Main 切回与并发 `stop()` 处补全防泄漏兜底（`TtsCacheCleanerTest` +4）。
+   - **红绿灯 1Hz 轮询去冻结（H2）**：`BaiduHorizonProvider` 抽离 `hasNearbyTrafficLight`，按实时 `offset` 差值与 GPS Haversine 距离结合 20s/30s/5s 新鲜度窗口门控 1Hz 轮询（`NearbyTrafficLightPollTest` +5）。
+   - **UI 状态脱敏（H5）**：`CruiseUiState` 移除未使用的 `directAk`/`serverSk`/`mimoKey`，`toString()` 经 `SecretRedaction.mask` 脱敏 `mapAk`（`CruiseUiStateRedactionTest` +2）。
+   - **零百定位引用计数与 FUSED 判定对齐**：`LocationRepository` 引入 `LocationOwnerGate`（`acquire`/`release`，`CruiseService` 与 `AccelActivity` 独立持有/释放）；`AccelViewModel.isUsableAccelSample` 对齐 `LocationQuality.canShowSpeed`（接受平台 GNSS 卫星数 ≥4 的 FUSED 样本并拒绝卫星数 <4 的弱信号样本，`LocationOwnerGateTest` +4、`AccelSampleGateTest` +5，全量 304 条）。
 
 ## 4. 下一会话待办与真机实测清单（TODO）
 

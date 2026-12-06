@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界
 
-> 基线：`main` 最新代码提交 **`a19f41f`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
+> 基线：`main` 最新代码提交 **`6ccbf0c`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd` 持续演进）。
 > 这里记录**已经明确采用**的决策和**禁止/高风险**边界；曾经尝试但未采用的方案放 `archive/DEVELOPMENT_HISTORY.md`，未决问题放 `OPEN_QUESTIONS.md`。
 
 ---
@@ -385,3 +385,11 @@
 - **主速度计位置硬约束**：竖屏 `CruiseContent` 主 `SpeedGauge`（160 km/h 满表，`80 km/h = 180°` 正左）尺寸与纵坐标仅由安全区决定，**禁止被下方胶囊向上推移侵占右上角微缩地图**；`LimitSign` 按当前道路限速沿弧动态定位并在四周预留对称安全余量避免 `animateContentSize` 裁切；底部胶囊贴底向上排布并按 `resolveCruiseLowerMetrics` 三档自适应缩放（含可读性下限；极端并发时区间均速圆盘与多方向红绿灯水平并排）。
 - **组合车道图标一致性**：`LaneGuide` 所有方向与组合车道（含 `UTURN_COMBO` 掉头+左转/直行/右转）必须共享单垂直主干分叉与统一线宽 `w * 0.105f`。
 - **Debug 演示页隔离**：`NavAlertDemoActivity` 与 `CruiseDemoActivity` 严格留在 `app/src/debug/` 与 `app/src/testDebug/` 源集并隐藏于 7 连点版本号开启的「开发者选项」内，release 构建零包含、零侵入正式巡航/导航状态机。
+
+### 12.10 B18 底层高危项加固边界（`6ccbf0c`，2026-12-06）
+
+- **SecretStore 瞬时异常禁删原则（H4）**：`SecretStore` 仅在 `SecretRecoveryPolicy.isPermanentCorruption` 确认为永久加密/keyset 损坏时才允许重置 `velora_secrets` 与 Keystore 主密钥；瞬时 Keystore/IPC 故障必须保留磁盘，并在恢复后的首次 `update()` 先通过 `hydrateLocked()` / `mergeDiskIntoInMemory` 合并磁盘既有密钥，禁止用空状态覆写未改动字段。
+- **UI 状态脱敏原则（H5）**：`CruiseUiState` 不得携带 `directAk`、`serverSk`、`mimoKey` 等服务端/TTS 密钥；仅保留静态图/检索所需的 `mapAk`，且 `CruiseUiState.toString()` 与 `SecretConfig.toString()` 必须统一经 `SecretRedaction.mask` 脱敏。
+- **定位生命周期共享原则**：`LocationRepository` 统一采用 `LocationOwnerGate`（`acquire`/`release`），`CruiseService`（`OWNER_SERVICE`）与 `AccelActivity`（`OWNER_ACCEL`）各自独立持有/释放，禁止直接全局 `stop()` 误伤其他存活调用方；零百测速样本判定 `isUsableAccelSample` 必须与 `LocationQuality.canShowSpeed` 保持一致（要求卫星数 ≥4 或可靠 GPS/GNSS 来源）。
+- **TTS 离主线程与临时文件卫生（M10/M11）**：`TtsPlayer` 禁止在 Main 线程调用 `MediaPlayer.prepare()`；所有临时 WAV 采用 `velora-tts-$gen-$seq.wav` 独立序号命名，切回主线程与并发 `stop()` 必须确保异常/取消路径释放 `MediaPlayer` 并删除临时文件。
+- **Horizon 红绿灯 1Hz 轮询去冻结（H2）**：`BaiduHorizonProvider` 的 1Hz/10s 轮询切档必须经 `hasNearbyTrafficLight` 基于实时 `offset`/GPS 距离与新鲜度窗口（20s/30s/5s）判定，禁止直接依赖可能冻结的 WebSocket `distanceToPos`。

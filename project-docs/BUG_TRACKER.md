@@ -1,10 +1,10 @@
 # BUG_TRACKER.md — 已知问题、限制与验证状态
 
-> 基线：`main` 最新代码提交 **`a19f41f`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd`）。
+> 基线：`main` 最新代码提交 **`6ccbf0c`**（2026-12-06，基于发行 tag `v2.9.5` / `d589dcd`）。
 > 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机或真实道路路测；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
-## 0.1 当前权威状态（2026-12-06，代码提交 `a19f41f`）
+## 0.1 当前权威状态（2026-12-06，代码提交 `6ccbf0c`）
 
-> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§39 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
+> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§40 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
 
 | 项 | 当前状态 |
 |---|---|
@@ -32,7 +32,7 @@
 | UI-01 设置页触摸失效 / 穿透 / 零百打开闪退 / 返回滚回顶部 | 🟡 **代码已改、待真机复验（`287d06b`/`0b18a2c`/`c6b614b`）**：修复 `AccelViewModel` `init` 前属性声明顺序 NPE；改用 `.pointerInput(Unit) {}` 并最终升级为独立 `SettingsActivity`/`DataServicesActivity`，原生返回栈保持滚动位置 |
 | UI-02 设置页与数据服务页转场卡顿掉帧 | 🟡 **代码已改、待真机复验（`c6b614b`）**：原 Compose 浮层在实时 OpenGL `TextureMapView` 离屏层上冷组合；改为独立原生 `SettingsActivity`/`DataServicesActivity`，并异步缓存 `AppSigningInfo.sha1` 与缓存 `SettingsRepository.latest` |
 | CRUISE-05 HTTP 巡航 `lane_info`/区间中点/残留 `cameraSpeedLimit`/配额 302 | 🟡 **代码 + JVM 单测通过、待真机（`287d06b`/`c33ea81`）**：已补 `BaiduMappersTest`/`IntervalTrackerTest`/`ServiceFailurePolicyTest`/`CruiseRequestPolicyTest` |
-| CORE-01 并发/SecretStore 自愈/FGS/TTS 泄漏/`NavTrace` 线程安全 | 🟡 **代码已改、待真机（`d62a4a2`/`2bf7921`）**：详见 POST §33.2 |
+| CORE-01 并发/SecretStore 自愈/FGS/TTS 泄漏/`NavTrace` 线程安全 | ✅(室内冒烟+单测) / 🟡(长时/室外待路测)（`d62a4a2`/`2bf7921` + B18 `6ccbf0c`）：B18 进一步完成 `SecretStore` 瞬时异常保盘与恢复合并（H4）、`BaiduNavSource` 算路回调护栏与 `_state` 原子更新、`TtsPlayer` 离主线程 `prepare()` 与孤儿 WAV 清理（M10/M11）、`BaiduHorizonProvider` 红绿灯 1Hz 去冻结（H2）、`CruiseUiState` 明文密钥脱敏（H5）及零百定位引用计数与 FUSED 卫星数对齐（+30 单测，2026-12-06 室内冒烟通过） |
 | F10 / F01 / G03 | 🟡 代码 + JVM；2.9.4 正常路径装机通过，极端窄窗与道路时钟假设顺路观察 |
 | F02 真实导航/演示互斥 | ✅ 演示入口已移除；真实导航启动与退出门控保留 |
 | HTTP 302 静止节流 & `[AUTH]` 脱敏 | ✅ `CruiseRequestPolicy` + 掩码日志（单测确认）；旧历史日志仍需按需轮换凭据 |
@@ -231,7 +231,7 @@
 
 ### ENG-01 版本控制/基线
 
-- 当前分支 `main`（最新代码提交 **`a19f41f`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
+- 当前分支 `main`（最新代码提交 **`6ccbf0c`**）；开源发行基线 tag `v2.9.5`（`d589dcd`）；历史 tag `v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
 - 状态：✅ 2.9.2 起已纳入规范 Git 提交（历史未提交风险已消除）。
 
 ### ENG-02 APK 含密钥

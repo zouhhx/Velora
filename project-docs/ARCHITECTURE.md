@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：`main` 最新代码提交 **`a19f41f`**（2026-12-06，基于发行 tag `v2.9.5` / 37）。
+> 基线：`main` 最新代码提交 **`6ccbf0c`**（2026-12-06，基于发行 tag `v2.9.5` / 37）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -60,7 +60,7 @@ AppGraph (direct-only)
 
 ### 3.1 定位
 
-1. `CruiseService`（前台 location service）或 `CruiseViewModel` 启动 `LocationRepository`。
+1. `CruiseService`（`OWNER_SERVICE`）与 `AccelActivity`（`OWNER_ACCEL`）通过 `LocationRepository.acquire(owner)` / `release(owner)`（基于 `LocationOwnerGate` 引用计数）共享底层定位会话，仅在最后一个持有方释放时停止监听。
 2. `MultiSourceLocationSource` 注册 `fused`(API31+)/`gps`/`network`，按 tier→精度→新鲜度选最佳；带 sticky 防抖。
 3. `LocationRepository` 每 500ms 计算 `LocationStatus`：
    - `hasPosition`：地图可显示（≤120s，非 NONE）；
@@ -80,7 +80,7 @@ AppGraph (direct-only)
 
 | Provider | 来源 | 主要数据 |
 |---|---|---|
-| `BaiduHorizonProvider` | 超视距 WebSocket + lamp `static_lamp_search`/`dynamic_lamp_search` | position/link/限速/坡度/曲率/warning、相机、WS 红绿灯、lamp 多方向红绿灯 |
+| `BaiduHorizonProvider` | 超视距 WebSocket + lamp `static_lamp_search`/`dynamic_lamp_search` | position/link/限速/坡度/曲率/warning、相机、WS 红绿灯、lamp 多方向红绿灯；1Hz/10s 轮询切档经 `hasNearbyTrafficLight` 按实时 `offset`/GPS 距离与 20s/30s/5s 新鲜度窗口判定，防止静态 `distanceToPos` 冻结 |
 | `BaiduCruiseProvider` | HTTP 小客车巡航 `detection`/`refresh` | `camera_list`、区间相机、`link_info`/限速；`CruiseRequestPolicy` 门控（移动 30s、静止 25m/无结果 30s、302 退避 15min；`clearState`/世代重置同步 `resetSession()` 避免隧道恢复空等 30s）；`PassedCameraTracker` 30s 刷新窗口内保守本地淘汰已驶过点状测速相机（不淘汰区间 5/9） |
 
 `MergedBaiduProvider` 合并规则（`RoadDataMerger.merge`，post-2.9.2 / B3 之后）：
@@ -142,7 +142,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 
 `BaiduNavSource`（`ADD_MAP=false`）：
 
-1. `plan()`：把 WGS84 起点转 bd09，百度路线规划；收集多方案 `routeTabs`/`routePaths`。
+1. `plan()`：把 WGS84 起点转 bd09，百度路线规划；收集多方案 `routeTabs`/`routePaths`；算路 `handleMessage`、延迟 `scheduleCapture` 与 `SelectRouteListener` 统一包入 `runGuardedRouteCallback` 异常护栏，全链路状态更新采用 `_state.update` 原子更新。
 2. `startGuide()`：
    - 检查 activity/naviInited/routeReady；
    - `ADD_MAP=false`、`IS_REALNAVI=true`、`IS_SUPPORT_FULL_SCREEN=false`；
@@ -182,9 +182,9 @@ providerFlow.flatMapLatest { observeRoadData() }
 `SettingsRepository` & `SettingsActivity`：
 
 - DataStore `slm_settings`：threshold/sound/tts/`nav_voice_source`/`baidu_voice_mode`/`mimo_voice`/keepScreenOn/`map_traffic`/`nav_camera_height`/`appearance_mode`（自动迁移旧 `map_day_night`）/debugLog；内存缓存 `latest` 保证独立 Activity 首帧无闪烁；
-- `SecretStore`（EncryptedSharedPreferences，支持 Keystore 损坏自愈，并由 `backup_rules.xml`/`data_extraction_rules.xml` 排除云备份）：服务端 AK/SK、MiMo Key、Android 应用端 AK；旧 `gateway_auth.preferences_pb` 只在启动时一次性迁移后删除；
+- `SecretStore`（EncryptedSharedPreferences，由 `backup_rules.xml`/`data_extraction_rules.xml` 排除云备份）：服务端 AK/SK、MiMo Key、Android 应用端 AK；通过 `SecretRecoveryPolicy` 仅对永久加密/keyset 损坏执行重置，瞬时 Keystore/IPC 故障保留磁盘并在恢复后首次 `update()` 先合并磁盘既有密钥；`SecretConfig.toString()` 与 `CruiseUiState.toString()` 全量脱敏（`CruiseUiState` 不携带 `directAk`/`serverSk`/`mimoKey`）；旧 `gateway_auth.preferences_pb` 只在启动时一次性迁移后删除；
 - `SettingsActivity` 与 `DataServicesActivity` 独立承载设置页与数据服务页，直接订阅 `AppGraph.settingsRepository` 与 `ServiceStatusStore`，共享原生硬件转场与返回栈滚动状态；`AppSigningInfo.sha1` 内存缓存并经 `Dispatchers.IO` 异步加载；
-- `TtsPlayer` 直连 `https://api.xiaomimimo.com/v1/chat/completions`（动态读取 `mimo_voice`：`mimo_default`/`冰糖`/`茉莉`/`苏打`/`白桦`），Key 由 `SecretStore` 提供（回退 `BuildConfig.MIMO_API_KEY`）；支持 `speak()` 与队列等待式 `speakAndWait()`；空 Key 不请求；无网关。
+- `TtsPlayer` 直连 `https://api.xiaomimimo.com/v1/chat/completions`（动态读取 `mimo_voice`：`mimo_default`/`冰糖`/`茉莉`/`苏打`/`白桦`），Key 由 `SecretStore` 提供（回退 `BuildConfig.MIMO_API_KEY`）；支持 `speak()` 与队列等待式 `speakAndWait()`；`MediaPlayer()` 与同步 `prepare()` 全部在 `Dispatchers.IO` 执行，临时 WAV 按 `velora-tts-$gen-$seq.wav` 命名并经 `TtsCacheCleaner.pruneOrphans` 与切播/取消/`stop()` 兜底清理；空 Key 不请求；无网关。
 - 导航语音双链路：`BaiduNavSource` 在「精简播报」模式下由 `NavVoiceText`（按 `cue.key` 去重）驱动 `TtsPlayer.speak()` 并将 SDK 设为 `QUITE=2`；在「百度原生」模式下启用 `setVoiceMode(NOVICE/VETERAN/JustPlayWarning/QUITE, 0)`，由 `IBNOuterTTSPlayerCallback` → `BaiduTtsTextSanitizer` → `NativeTtsDispatcher` → `TtsPlayer.speakAndWait()` 播报。
 
 ### 3.8 诊断
@@ -199,7 +199,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 ### 3.9 零百性能测试（独立功能）
 
 - 入口仅设置 → 工具与服务 → `AccelActivity`；不进入 `CruiseScreen` 的布局/状态流。
-- `AccelViewModel` 只读收集 `LocationRepository.latest`；不发百度请求、不新建定位。
+- `AccelViewModel` 通过 `AccelActivity` 的 `LocationRepository.acquire(OWNER_ACCEL)` / `release(OWNER_ACCEL)` 共享现有定位流，并经 `isUsableAccelSample`（与 `LocationQuality.canShowSpeed` 对齐，接受卫星数 ≥4 的 GPS/FUSED 样本）过滤进入测速引擎；不发百度请求、不独立新建定位会话。
 - `feature/accel/core`：旧项目的 `ZeroHundredSession`、`PerformanceCalculator`、`TestMode` 等纯 Java 核心；`AccelSpeedFilter` 复用旧 SpeedEngine 的短时预测/修正。
 - `TestStore` 保存到本机 `velora_accel.db`（tests/samples/segments）；主测速页保持简洁显示 0–60、0–100、历史最佳，并通过历史记录面板支持查看历次成绩、点击展开 0–60 与 10 km/h 分段明细、单条删除及一键清空确认。
 - UI 随全局 `appearanceMode` 切换 `LightSlmColors` / `DarkSlmColors`，复用 296dp/270° 圆弧几何与极简卡片风格；不显示赛车仪表盘。

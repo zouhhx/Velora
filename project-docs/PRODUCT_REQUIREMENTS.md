@@ -1,6 +1,6 @@
 # PRODUCT_REQUIREMENTS.md — 产品定位、功能需求与当前验收状态
 
-> 版本基线：`main` 最新代码提交 **`a19f41f`**（2026-12-06，基于开源发行 tag `v2.9.5` / 37）。
+> 版本基线：`main` 最新代码提交 **`6ccbf0c`**（2026-12-06，基于开源发行 tag `v2.9.5` / 37）。
 > 本文只写“产品要什么/现在做到什么”；技术实现见 `ARCHITECTURE.md`，Bug 见 `BUG_TRACKER.md`，未决问题见 `OPEN_QUESTIONS.md`。
 
 ---
@@ -127,7 +127,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 - 加速度计辅助是可选开关（默认关闭，持久化）；只在 `AccelActivity` 前台且存在准备/测试会话时注册，退出或退后台立即注销；候选必须由 GNSS 速度确认，不参与终点判定，不把传感器值当成绩。无 GPS/信号弱时只显示等待/无效，不伪造时间。
 - 性能测试页随全局「外观模式」在 `LightSlmColors` / `DarkSlmColors` 间自动切换（保持 Velora 极简卡片风格，不堆叠赛车元素与冗余文案）。
 
-## 3. 当前验收状态（2026-12-06，代码提交 `a19f41f`）
+## 3. 当前验收状态（2026-12-06，代码提交 `6ccbf0c`）
 
 > 状态：✅ 真机/单测确认；🟡 代码完成、未真机或待真实道路路测；⛔ 外部阻塞；❌ 未实现/已知缺口；❓ 待确认。
 
@@ -156,15 +156,15 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 | 展开地图实时路况开关 | `MapScreen` + `CruiseScreen` + `SettingsRepository` | ✅ | 2026-12-05 真机复测通过（`b81fd2b`）：默认关闭持久化，仅展开浏览地图右下角归中上方提供独立 `48dp` 开关 |
 | 全局外观模式 & 导航夜间防眩目 | `ThemePolicy` + `MapSceneController` + `MapScreen` | ✅(单测)/🟡 | `9db33d5` 落地三模式 + 夜间防眩目 + 6 条 `ThemePolicyTest`；**待真机白天/夜间实测** |
 | 设置页 & 原生转场 & GitHub 链接 | `SettingsActivity` / `DataServicesActivity` / `SettingsScreen` | ✅/🟡 | 平台默认转场与设置页跟手度已真机复测通过（`a4f4f9f`）；「导航视角高度」已真机通过（`b81fd2b`）；GitHub 链接待复验 |
-| 零百加速与历史记录 | `AccelActivity` / `AccelViewModel` / `AccelScreen` | ✅/🟡 | 2026-12-05 真机复测通过历史记录面板/展开分段/单删与清空（`b81fd2b`，+4 JVM 单测）；实车 0–100 精度待路测 |
+| 零百加速与历史记录 | `AccelActivity` / `AccelViewModel` / `AccelScreen` | ✅/🟡 | 2026-12-05 真机复测通过历史记录面板/展开分段/单删与清空（`b81fd2b`，+4 单测）；2026-12-06 B18（`6ccbf0c`）补齐定位引用计数释放与 FUSED 卫星数对齐（+9 单测）并室内进出冒烟通过；实车 0–100 精度待路测 |
 | 导航红绿灯（HUD） | `NavHud` + `TrafficLightListener` | 🟡/接受 | 巡航灯已正常；导航灯不作为 2.9.4 承诺 |
 | 导航地图原生红绿灯 | `setMapTrafficLightEnable(true)` | ℹ️/接受 | 无原生红绿灯；用户接受现状，不修 |
 | 只显主路线 | — | ⛔(SDK) | `carnavi:9.0.2` 缺 JNI；调用已移除，接受现状 |
-| 定位 2.8.0 多源/三级 | `LocationRepository`/`LocationQuality` | 🟡 | 单测有；2.9.4 正常路径冒烟通过，极端场景未测 |
-| 设置/TTS 与多模式播报 | DataStore + MiMo + `IBNOuterTTSPlayerCallback` | ✅(单测)/🟡 | `5c8d497` 新增精简/百度原生（4 档）切换、MiMo 5 音色、清洗与顺序队列单测；**待真机实测听感** |
+| 定位 2.8.0 多源/三级 | `LocationRepository`/`LocationQuality` | 🟡 | 单测有；`6ccbf0c` 补齐 `LocationOwnerGate` 共享生命周期引用计数；2.9.4 正常路径冒烟通过，极端场景未测 |
+| 设置/TTS 与多模式播报 | DataStore + MiMo + `IBNOuterTTSPlayerCallback` | ✅(室内+单测)/🟡 | `5c8d497` 新增精简/百度原生（4 档）切换、MiMo 5 音色、清洗与顺序队列单测；`6ccbf0c` 将 `MediaPlayer.prepare()` 移出主线程并补齐孤儿 WAV 清理及 `SecretStore`/`CruiseUiState` 脱敏保盘（2026-12-06 室内冒烟通过，长时路试听感待实测） |
 | 诊断导出 | NavTrace/NavDiagActivity | 🟡 | 代码存在；诊断日志已多次成功导出 |
 
-> **2026-12-06 状态结论**：`v2.9.5`（`d589dcd`）为当前开源发行 tag；`main`（最新代码提交 `a19f41f`）已合入导航态提醒对齐主页（顶部内嵌提醒栏 + 左下角竖向三卡 + 全屏四边红光 + 共享阈值/提示音）、HTTP 巡航码值 53 / 丢星重置 / 本地过点淘汰修复、主页 160 满表动态限速牌 / 裁切修复 / 主表锚定 / 组合车道统一 / 底部三档贴底自适应，以及 Debug 专属导航与巡航双演示页；UI 排版/动效/交互已通过真机演示复测，真实道路 HTTP 巡航电子眼与过点淘汰待路测；全量单测 **274** 条（272 通过 / 2 真网跳过 / 0 失败）。
+> **2026-12-06 状态结论**：`v2.9.5`（`d589dcd`）为当前开源发行 tag；`main`（最新代码提交 `6ccbf0c`）在 B17（`a19f41f`，导航态提醒对齐主页、HTTP 巡航修复与过点淘汰、主页 160 满表动态限速牌与三档贴底自适应及 Debug 双演示页）基础上进一步完成 **B18 历史审计高危项精准加固**（SecretStore 保盘、算路回调护栏与原子状态、TTS 离主线程准备与孤儿清理、红绿灯 1Hz 去冻结、CruiseUiState 脱敏、零百定位引用计数与 FUSED 对齐）；室内冒烟与 Debug 演示页复测均已通过，真实道路 HTTP 巡航电子眼、区间测速与已驶过淘汰待路测；全量单测 **304** 条（302 通过 / 2 真网跳过 / 0 失败）。
 
 ## 4. 非目标 / 明确不做
 
