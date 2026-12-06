@@ -331,6 +331,34 @@ fun SettingsScreen(
                                 }
                             },
                         )
+                        SettingsDivider()
+                        NavigationRow(
+                            title = "导航提醒效果演示",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent().setClassName(
+                                            context.packageName,
+                                            "com.zouhu.speedlimit.diag.NavAlertDemoActivity",
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                        SettingsDivider()
+                        NavigationRow(
+                            title = "主页巡航胶囊效果演示",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent().setClassName(
+                                            context.packageName,
+                                            "com.zouhu.speedlimit.diag.CruiseDemoActivity",
+                                        ),
+                                    )
+                                }
+                            },
+                        )
                     }
                 }
 

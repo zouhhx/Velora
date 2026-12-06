@@ -54,13 +54,30 @@ fun CameraCapsule(
     limit: Int?,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    spacious: Boolean = false,
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
-    val gap = if (compact) 9.dp else 12.dp
-    val signSize = if (compact) 32.dp else 40.dp
-    val iconSize = if (compact) 18.dp else 22.dp
-    val fontSize = if (compact) 12.sp else 14.sp
+    val gap = when {
+        compact -> 9.dp
+        spacious -> 13.dp
+        else -> 12.dp
+    }
+    val signSize = when {
+        compact -> 32.dp
+        spacious -> 44.dp
+        else -> 40.dp
+    }
+    val iconSize = when {
+        compact -> 18.dp
+        spacious -> 24.dp
+        else -> 22.dp
+    }
+    val fontSize = when {
+        compact -> 12.5.sp
+        spacious -> 16.sp
+        else -> 14.sp
+    }
     val hasValidLimit = limit != null && limit > 0
     val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
     val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
@@ -79,16 +96,32 @@ fun CameraCapsule(
     ) {
         Row(
             modifier = Modifier
-                .padding(top = if (compact) 10.dp else 14.dp)
+                .padding(top = if (compact) 10.dp else 12.dp)
                 .clip(SlmShapes.pill)
                 .background(colors.surface)
                 .border(0.5.dp, colors.hairlineStrong, SlmShapes.pill)
                 .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring()))
                 .padding(
-                    start = if (compact) 7.dp else 10.dp,
-                    end = if (compact) 15.dp else 20.dp,
-                    top = if (compact) 6.dp else 9.dp,
-                    bottom = if (compact) 6.dp else 9.dp,
+                    start = when {
+                        compact -> 7.dp
+                        spacious -> 11.dp
+                        else -> 10.dp
+                    },
+                    end = when {
+                        compact -> 15.dp
+                        spacious -> 22.dp
+                        else -> 20.dp
+                    },
+                    top = when {
+                        compact -> 6.dp
+                        spacious -> 10.dp
+                        else -> 9.dp
+                    },
+                    bottom = when {
+                        compact -> 6.dp
+                        spacious -> 10.dp
+                        else -> 9.dp
+                    },
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {

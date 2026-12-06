@@ -9,6 +9,7 @@ import com.zouhu.speedlimit.data.map.baidu.CruiseRoadApi
 import com.zouhu.speedlimit.data.map.baidu.CruiseTraceSink
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.domain.engine.IntervalTracker
+import com.zouhu.speedlimit.domain.engine.PassedCameraTracker
 import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
@@ -48,7 +49,9 @@ class BaiduCruiseProvider(
     private val statusSink: ServiceStatusSink = ServiceStatusStore,
     private val authPauseMs: Long = ServiceFailurePolicy.AUTH_PAUSE_MS,
 ) : SpeedLimitProvider {
+    private val policyLock = Any()
     private val requestPolicy = CruiseRequestPolicy()
+    private val passedCameraTracker = PassedCameraTracker()
     private val _roadData = MutableStateFlow(RoadData())
     private val _status = MutableStateFlow(ConnectionStatus.OFFLINE)
     override val connectionStatus: StateFlow<ConnectionStatus> = _status
@@ -94,7 +97,7 @@ class BaiduCruiseProvider(
         // interval accumulation. The interval carry below is only for one running
         // session across an HTTP refresh, never across start/stop.
         clearState(setOffline = false)
-        requestPolicy.resetSession()
+        synchronized(policyLock) { requestPolicy.resetSession() }
         pausedUntil = 0L
         lastFailureLogKey = null
         statusSink.update { it.copy(cruise = ServiceHealth.CONNECTING) }
@@ -114,6 +117,7 @@ class BaiduCruiseProvider(
                 val currentDataGeneration = synchronized(roadLock) { dataGeneration }
                 if (currentDataGeneration != loopDataGeneration) {
                     loopDataGeneration = currentDataGeneration
+                    synchronized(policyLock) { requestPolicy.resetSession() }
                 }
                 // Do not keep a road result alive after the last trusted fix expired.
                 // This is deliberately later than the UI's 2.5 s hold and only clears
@@ -129,17 +133,21 @@ class BaiduCruiseProvider(
                 // coarse network fix would return a limit for the wrong street.
                 if (usable(gps) && snapshot.isNotEmpty()) {
                     val now = nowMs()
-                    val decision = requestPolicy.shouldRequest(
-                        nowMs = now,
-                        sample = gps,
-                        hasValidRoadData = _roadData.value.isValid,
-                    )
+                    val decision = synchronized(policyLock) {
+                        requestPolicy.shouldRequest(
+                            nowMs = now,
+                            sample = gps,
+                            hasValidRoadData = _roadData.value.isValid,
+                        )
+                    }
                     if (decision.request) {
                         try {
                             val dataGen = synchronized(roadLock) { dataGeneration }
                             val resp = if (decision.detection) api.detection(snapshot) else api.refresh(snapshot)
                             if (generation != runGeneration || !isActive) return@launch
-                            val quotaBlocked = requestPolicy.onResponse(now, resp.status)
+                            val quotaBlocked = synchronized(policyLock) {
+                                requestPolicy.onResponse(now, resp.status)
+                            }
                             val failure = ServiceFailurePolicy.classify(resp.status, resp.message)
                             if (failure != ServiceFailureKind.NONE) {
                                 _status.value = ConnectionStatus.OFFLINE
@@ -164,7 +172,7 @@ class BaiduCruiseProvider(
                                     logFailureOnce(failure, resp.status, resp.message)
                                 }
                                 if (quotaBlocked) {
-                                    val remain = requestPolicy.quotaRemainingMs(now)
+                                    val remain = synchronized(policyLock) { requestPolicy.quotaRemainingMs(now) }
                                     NavTrace.log(
                                         "HTTP",
                                         "quota 302, blocked ${remain / 60_000}min status=${resp.status}",
@@ -177,10 +185,29 @@ class BaiduCruiseProvider(
                                         dataGen == dataGeneration
                                     ) {
                                         val previous = _roadData.value
+                                        val (carLat, carLng) = CoordUtil.wgs84ToGcj02(gps.latitude, gps.longitude)
+                                        passedCameraTracker.onRefresh(mapped.cameras)
+                                        val activeCameras = passedCameraTracker.filterActive(
+                                            cameras = mapped.cameras,
+                                            carLatGcj02 = carLat,
+                                            carLngGcj02 = carLng,
+                                            speedMps = gps.speedMps,
+                                            hasSpeed = gps.hasSpeed,
+                                            bearingDeg = gps.bearingDeg,
+                                            hasBearing = gps.hasBearing,
+                                        )
+                                        val nearest = activeCameras
+                                            .filter { it.type.isSpeedEnforcement }
+                                            .minByOrNull { it.distanceM }
                                         // A refresh replaces the whole RoadData; keep the
                                         // interval accumulator only when the same section
                                         // is still present.
                                         val road = mapped.copy(
+                                            cameras = activeCameras,
+                                            cameraSpeedLimit = nearest?.speedLimit?.takeIf { it > 0 },
+                                            cameraAhead = nearest != null,
+                                            cameraType = nearest?.type ?: CameraType.OTHER,
+                                            distanceToCameraM = nearest?.distanceM ?: 0.0,
                                             interval = carryIntervalAcrossRefresh(previous, mapped),
                                         )
                                         _roadData.value = road
@@ -282,7 +309,11 @@ class BaiduCruiseProvider(
             dataGeneration++
             lastGpsAt = 0L
             intervalCooldownUntil = 0L
+            passedCameraTracker.reset()
             _roadData.value = RoadData()
+        }
+        synchronized(policyLock) {
+            requestPolicy.resetSession()
         }
         latestGps = null
         synchronized(trackLock) { track.clear() }
@@ -308,13 +339,22 @@ class BaiduCruiseProvider(
             }
             lastGpsAt = gps.timestampMs
             val (lat, lng) = CoordUtil.wgs84ToGcj02(gps.latitude, gps.longitude)
-            val cameras = current.cameras.map { camera ->
+            val measuredCameras = current.cameras.map { camera ->
                 if (camera.latitude == 0.0 && camera.longitude == 0.0) {
                     camera
                 } else {
                     camera.copy(distanceM = BaiduMappers.haversine(lat, lng, camera.latitude, camera.longitude))
                 }
             }
+            val cameras = passedCameraTracker.filterActive(
+                cameras = measuredCameras,
+                carLatGcj02 = lat,
+                carLngGcj02 = lng,
+                speedMps = gps.speedMps,
+                hasSpeed = gps.hasSpeed,
+                bearingDeg = gps.bearingDeg,
+                hasBearing = gps.hasBearing,
+            )
             val nearest = cameras
                 .filter { it.type.isSpeedEnforcement }
                 .minByOrNull { it.distanceM }

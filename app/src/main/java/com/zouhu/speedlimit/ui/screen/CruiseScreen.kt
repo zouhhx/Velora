@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -66,11 +67,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zouhu.speedlimit.domain.engine.NavAlertResolver
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
@@ -81,6 +84,7 @@ import com.zouhu.speedlimit.ui.component.IntervalAvgCircle
 import com.zouhu.speedlimit.ui.component.LaneGuide
 import com.zouhu.speedlimit.ui.component.LimitSign
 import com.zouhu.speedlimit.ui.component.SpeedGauge
+import com.zouhu.speedlimit.ui.component.speedGaugeAngleDeg
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.tts.TtsPlayer
@@ -109,7 +113,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.util.Calendar
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
@@ -820,9 +826,22 @@ private fun MapChromeHost(
             enter = fadeIn(enterFade),
             exit = fadeOut(exitFade),
         ) {
+            val navAlert = remember(nav, cruise.navEnforcement, cruise.thresholdPct) {
+                NavAlertResolver.resolve(
+                    nav = nav,
+                    cruise = cruise.navEnforcement,
+                    thresholdPct = cruise.thresholdPct,
+                )
+            }
+            LaunchedEffect(navActive, navAlert.severeAlertActive) {
+                if (navActive) {
+                    viewModel.onNavSevereAlert(navAlert.severeAlertActive)
+                }
+            }
             SpeedLimitMeterTheme(darkTheme = navDark) {
                 NavHud(
                     nav = nav,
+                    alert = navAlert,
                     onExit = { navSource.stop() },
                     onToggleFullView = {
                         if (nav.fullView) {
@@ -888,13 +907,13 @@ private fun MapChromeHost(
 }
 
 @Composable
-private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Modifier = Modifier) {
+internal fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Modifier = Modifier) {
     val reducedMotion = rememberReducedMotion()
     // Interval UI is governed by the interval state machine itself, not the nearest
     // point camera type (a regular speed camera inside a section must not hide the avg ring).
     val showAvg = state.interval.phase == IntervalPhase.INSIDE && state.intervalAvgVisible
     val gaugeSize = if (landscape) 180.dp else 296.dp
-    val avgSize = if (landscape) 104.dp else 128.dp
+    val avgSize = if (landscape) 104.dp else 112.dp
     val signSize = gaugeSize * if (landscape) 0.311f else 0.243f
     val verticalPad = if (landscape) 10.dp else 14.dp
     val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
@@ -904,14 +923,14 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
     val avgExit = fadeOut(exitFade) +
         scaleOut(SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140)), targetScale = 0.90f)
 
-    Column(
-        modifier = modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(top = verticalPad, bottom = verticalPad),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (landscape) {
+    if (landscape) {
+        Column(
+            modifier = modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = verticalPad, bottom = verticalPad),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.animateContentSize(
@@ -932,71 +951,281 @@ private fun CruiseContent(state: CruiseUiState, landscape: Boolean, modifier: Mo
                         }
                     }
                 }
-            } else {
-                val targetPortraitGauge = if (showAvg) {
-                    minOf(gaugeSize, (maxHeight - avgSize - 24.dp).coerceAtLeast(160.dp))
-                } else {
-                    minOf(gaugeSize, (maxHeight - 12.dp).coerceAtLeast(160.dp))
-                }
-                val portraitGauge by animateDpAsState(
-                    targetValue = targetPortraitGauge,
-                    animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.interactiveSpring()),
-                    label = "portraitGaugeSize",
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring())),
+            ) {
+                LaneGuide(
+                    lanes = state.lanes,
+                    visible = state.lanes.isNotEmpty(),
+                    cellHeight = 42.dp,
+                    cellMinWidth = 34.dp,
                 )
-                val portraitSign = portraitGauge * 0.243f
+                CameraCapsule(
+                    visible = state.cameraAhead,
+                    cameraType = state.cameraType,
+                    distText = state.cameraDistText,
+                    label = state.cameraLabel,
+                    limit = state.cameraLimit,
+                    compact = true,
+                )
+                TrafficLightCapsule(
+                    info = state.trafficLight,
+                    compact = true,
+                )
+            }
+        }
+    } else {
+        // Portrait: anchor the main SpeedGauge at a fixed screen position independent of bottom
+        // capsules so it never shifts upward into the top-right corner mini-map. All secondary
+        // indicators stack bottom-up inside the lower region below the fixed gauge and scale
+        // smoothly by space abundance with explicit readability floors.
+        BoxWithConstraints(
+            modifier = modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = verticalPad, bottom = 14.dp),
+        ) {
+            val portraitGauge = minOf(
+                gaugeSize,
+                (maxWidth - 48.dp).coerceAtLeast(180.dp),
+                (maxHeight * 0.40f).coerceAtLeast(180.dp),
+            )
+            val portraitSign = portraitGauge * 0.21f
+            val signSafePad = 18.dp
+            val gaugeTop = ((maxHeight - portraitGauge) / 2f).coerceAtLeast(signSafePad)
+            val belowHeight = (maxHeight - gaugeTop - portraitGauge).coerceAtLeast(0.dp)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = (gaugeTop - signSafePad).coerceAtLeast(0.dp)),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                GaugeWithSign(
+                    state = state,
+                    gaugeSize = portraitGauge,
+                    signSize = portraitSign,
+                    safePad = signSafePad,
+                )
+            }
+
+            val hasLanes = state.lanes.isNotEmpty()
+            val hasCamera = state.cameraAhead
+            val hasTrafficLight = state.trafficLight?.let {
+                it.distanceM <= 300.0 && (it.phases.isNotEmpty() || it.directions.isNotEmpty())
+            } == true
+            val multiDirLight = (state.trafficLight?.directions?.size ?: 0) > 1
+            val metrics = resolveCruiseLowerMetrics(
+                belowHeight = belowHeight,
+                showAvg = showAvg,
+                hasLanes = hasLanes,
+                hasCamera = hasCamera,
+                hasTrafficLight = hasTrafficLight,
+                multiDirLight = multiDirLight,
+            )
+            val sizeSpring = SlmMotion.motionOrSnap<Dp>(reducedMotion, SlmMotion.interactiveSpring())
+            val portraitAvgSize by animateDpAsState(
+                targetValue = metrics.avgDiameter,
+                animationSpec = sizeSpring,
+                label = "portraitAvgSize",
+            )
+            val animatedLaneHeight by animateDpAsState(
+                targetValue = metrics.laneCellHeight,
+                animationSpec = sizeSpring,
+                label = "portraitLaneHeight",
+            )
+            val animatedLaneMinWidth by animateDpAsState(
+                targetValue = metrics.laneCellMinWidth,
+                animationSpec = sizeSpring,
+                label = "portraitLaneMinWidth",
+            )
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(belowHeight)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-                    modifier = Modifier.animateContentSize(
-                        SlmMotion.motionOrSnap(reducedMotion, SlmMotion.interactiveSpring()),
-                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring())),
                 ) {
-                    GaugeWithSign(state, portraitGauge, portraitSign)
                     AnimatedVisibility(
                         visible = showAvg,
                         enter = avgEnter,
                         exit = avgExit,
                     ) {
-                        IntervalAvgCircle(
-                            state.interval.avgKmh.roundToInt(), state.intervalAvg, state.intervalLimit,
-                            diameter = avgSize,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(
+                                14.dp,
+                                Alignment.CenterHorizontally,
+                            ),
+                            modifier = Modifier.padding(bottom = if (hasLanes) metrics.avgBottomGap else 0.dp),
+                        ) {
+                            IntervalAvgCircle(
+                                avgKmh = state.interval.avgKmh.roundToInt(),
+                                state = state.intervalAvg,
+                                limit = state.intervalLimit,
+                                diameter = portraitAvgSize,
+                            )
+                            if (metrics.pairAvgAndLight) {
+                                TrafficLightCapsule(
+                                    info = state.trafficLight,
+                                    compact = true,
+                                    fromTop = true,
+                                )
+                            }
+                        }
+                    }
+                    LaneGuide(
+                        lanes = state.lanes,
+                        visible = hasLanes,
+                        cellHeight = animatedLaneHeight,
+                        cellMinWidth = animatedLaneMinWidth,
+                    )
+                    CameraCapsule(
+                        visible = hasCamera,
+                        cameraType = state.cameraType,
+                        distText = state.cameraDistText,
+                        label = state.cameraLabel,
+                        limit = state.cameraLimit,
+                        compact = metrics.compactCapsules,
+                        spacious = metrics.spaciousCapsules,
+                    )
+                    if (!metrics.pairAvgAndLight) {
+                        TrafficLightCapsule(
+                            info = state.trafficLight,
+                            compact = metrics.compactCapsules,
+                            spacious = metrics.spaciousCapsules,
                         )
                     }
                 }
             }
         }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring())),
-        ) {
-            LaneGuide(
-                lanes = state.lanes,
-                visible = state.lanes.isNotEmpty(),
-                cellHeight = if (landscape) 42.dp else 54.dp,
-                cellMinWidth = if (landscape) 34.dp else 46.dp,
-            )
-            CameraCapsule(
-                visible = state.cameraAhead,
-                cameraType = state.cameraType,
-                distText = state.cameraDistText,
-                label = state.cameraLabel,
-                limit = state.cameraLimit,
-                compact = landscape,
-            )
-            TrafficLightCapsule(
-                info = state.trafficLight,
-                compact = landscape,
-            )
-        }
+    }
+}
+
+internal enum class CruiseLowerTier { SPACIOUS, BALANCED, COMPACT }
+
+internal data class CruiseLowerMetrics(
+    val tier: CruiseLowerTier,
+    val pairAvgAndLight: Boolean,
+    val compactCapsules: Boolean,
+    val spaciousCapsules: Boolean,
+    val avgDiameter: Dp,
+    val laneCellHeight: Dp,
+    val laneCellMinWidth: Dp,
+    val avgBottomGap: Dp,
+)
+
+/**
+ * Deterministic 3-tier sizing for portrait lower-zone cruise elements below the fixed SpeedGauge.
+ * Enlarges elements for glanceability when space is abundant and scales smoothly down under dense
+ * concurrency while enforcing strict minimum readability floors.
+ */
+internal fun resolveCruiseLowerMetrics(
+    belowHeight: Dp,
+    showAvg: Boolean,
+    hasLanes: Boolean,
+    hasCamera: Boolean,
+    hasTrafficLight: Boolean,
+    multiDirLight: Boolean,
+): CruiseLowerMetrics {
+    val pairAvgAndLight = showAvg && hasTrafficLight
+    val totalSlots = (if (showAvg) 1 else 0) +
+        (if (hasLanes) 1 else 0) +
+        (if (hasCamera) 1 else 0) +
+        (if (hasTrafficLight && !pairAvgAndLight) 1 else 0)
+    val tightBelow = belowHeight < 225.dp
+
+    val tier = when {
+        tightBelow || totalSlots >= 3 || pairAvgAndLight -> CruiseLowerTier.COMPACT
+        belowHeight >= 220.dp && totalSlots <= 1 && !multiDirLight -> CruiseLowerTier.SPACIOUS
+        belowHeight >= 245.dp && !showAvg && totalSlots == 2 && !multiDirLight -> CruiseLowerTier.SPACIOUS
+        else -> CruiseLowerTier.BALANCED
+    }
+
+    return when (tier) {
+        CruiseLowerTier.SPACIOUS -> CruiseLowerMetrics(
+            tier = tier,
+            pairAvgAndLight = false,
+            compactCapsules = false,
+            spaciousCapsules = true,
+            avgDiameter = 128.dp,
+            laneCellHeight = 58.dp,
+            laneCellMinWidth = 50.dp,
+            avgBottomGap = 12.dp,
+        )
+        CruiseLowerTier.BALANCED -> CruiseLowerMetrics(
+            tier = tier,
+            pairAvgAndLight = false,
+            compactCapsules = false,
+            spaciousCapsules = false,
+            avgDiameter = 116.dp,
+            laneCellHeight = 52.dp,
+            laneCellMinWidth = 46.dp,
+            avgBottomGap = 10.dp,
+        )
+        CruiseLowerTier.COMPACT -> CruiseLowerMetrics(
+            tier = tier,
+            pairAvgAndLight = pairAvgAndLight,
+            compactCapsules = true,
+            spaciousCapsules = false,
+            // Explicit readability floors: avg >= 84dp, lane >= 40x36dp.
+            avgDiameter = when {
+                tightBelow -> 84.dp
+                pairAvgAndLight -> 90.dp
+                else -> 94.dp
+            },
+            laneCellHeight = if (tightBelow && showAvg) 40.dp else 44.dp,
+            laneCellMinWidth = if (tightBelow && showAvg) 36.dp else 40.dp,
+            avgBottomGap = 8.dp,
+        )
     }
 }
 
 @Composable
-private fun GaugeWithSign(state: CruiseUiState, gaugeSize: androidx.compose.ui.unit.Dp, signSize: androidx.compose.ui.unit.Dp) {
-    Box(contentAlignment = Alignment.Center) {
+private fun GaugeWithSign(
+    state: CruiseUiState,
+    gaugeSize: Dp,
+    signSize: Dp,
+    safePad: Dp = 14.dp,
+) {
+    val reducedMotion = rememberReducedMotion()
+    var lastValidLimit by remember { mutableIntStateOf(state.limit?.takeIf { it > 0 } ?: 80) }
+    SideEffect {
+        val current = state.limit
+        if (current != null && current > 0) {
+            lastValidLimit = current
+        }
+    }
+    val targetAngleDeg = speedGaugeAngleDeg(lastValidLimit.toFloat())
+    val angleDeg by animateFloatAsState(
+        targetValue = targetAngleDeg,
+        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.GaugeSpring),
+        label = "limitSignOrbitAngle",
+    )
+    val arcCenterRadius = gaugeSize * 0.47975f
+    val orbitRadius = (arcCenterRadius - signSize * 0.20f).coerceAtLeast(0.dp)
+    val rad = Math.toRadians(angleDeg.toDouble())
+    val offsetX = orbitRadius * cos(rad).toFloat()
+    val offsetY = orbitRadius * sin(rad).toFloat()
+
+    // Symmetric all-around margin absorbs LimitSign's arc overhang, 1.06x pulse scale, and
+    // ambient shadow at every posted limit (30..160 km/h) so no ancestor ever clips the ring.
+    Box(
+        modifier = Modifier.padding(safePad),
+        contentAlignment = Alignment.Center,
+    ) {
         SpeedGauge(
             speedKmh = state.speedKmh,
             overSpeed = state.overSpeed,
@@ -1005,7 +1234,9 @@ private fun GaugeWithSign(state: CruiseUiState, gaugeSize: androidx.compose.ui.u
         )
         LimitSign(
             state.limit,
-            modifier = Modifier.align(Alignment.CenterStart).offset(x = (-6).dp),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(x = offsetX, y = offsetY),
             size = signSize,
         )
     }

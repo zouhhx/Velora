@@ -23,6 +23,18 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
+        <activity
+            android:name="com.zouhu.speedlimit.diag.NavAlertDemoActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
+            android:theme="@style/Theme.SpeedLimitMeter" />
+
+        <activity
+            android:name="com.zouhu.speedlimit.diag.CruiseDemoActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
+            android:theme="@style/Theme.SpeedLimitMeter" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.probe.fileprovider"

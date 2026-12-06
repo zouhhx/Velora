@@ -220,4 +220,11 @@ class BaiduMappersTest {
         assertTrue(road.cameras.isEmpty())
         assertEquals(false, road.cameraAhead)
     }
+
+    @Test
+    fun `baidu camera code 53 maps to non-speed OTHER per carnavi 9_0_2 bytecode`() {
+        val mapped = CameraType.fromBaiduCode(53)
+        assertEquals(CameraType.OTHER, mapped)
+        assertEquals(false, mapped.isSpeedEnforcement)
+    }
 }

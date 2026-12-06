@@ -110,6 +110,7 @@ fun TrafficLightCapsule(
     info: TrafficLightInfo?,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    spacious: Boolean = false,
     fromTop: Boolean = false,
 ) {
     val colors = LocalSlmColors.current
@@ -159,12 +160,20 @@ fun TrafficLightCapsule(
         val capsuleShape = if (rows.size > 1) SlmShapes.lg else SlmShapes.pill
         Column(
             modifier = Modifier
-                .padding(top = if (fromTop) 0.dp else if (compact) 8.dp else 12.dp)
+                .padding(top = if (fromTop) 0.dp else if (compact) 8.dp else 10.dp)
                 .slmFloatingCard(shape = capsuleShape, strongBorder = true)
                 .animateContentSize(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.snappySpring()))
                 .padding(
-                    horizontal = if (compact) 13.dp else 16.dp,
-                    vertical = if (compact) 8.dp else 10.dp,
+                    horizontal = when {
+                        compact -> 13.dp
+                        spacious -> 18.dp
+                        else -> 16.dp
+                    },
+                    vertical = when {
+                        compact -> 8.dp
+                        spacious -> 11.dp
+                        else -> 10.dp
+                    },
                 ),
             verticalArrangement = Arrangement.spacedBy(if (rows.size > 1) 5.dp else 0.dp),
         ) {
@@ -173,6 +182,7 @@ fun TrafficLightCapsule(
                     row = row,
                     flashState = if (row.state == TrafficLightState.FLASHING_YELLOW) flashState else null,
                     compact = compact,
+                    spacious = spacious,
                     showFlow = row.flow != null,
                 )
             }
@@ -185,23 +195,38 @@ private fun LightLine(
     row: LightRow,
     flashState: State<Float>?,
     compact: Boolean,
+    spacious: Boolean,
     showFlow: Boolean,
 ) {
     val colors = LocalSlmColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            when {
+                compact -> 5.dp
+                spacious -> 7.dp
+                else -> 6.dp
+            },
+        ),
     ) {
         if (showFlow && row.flow != null) {
             FlowGlyph(
                 flow = row.flow,
                 color = colors.text.copy(alpha = 0.66f),
-                size = if (compact) 11.dp else 14.dp,
+                size = when {
+                    compact -> 11.dp
+                    spacious -> 15.dp
+                    else -> 14.dp
+                },
             )
             Spacer(Modifier.width(if (compact) 1.dp else 2.dp))
         }
-        // Driving readability: 8dp dots were unreadable at a glance.
-        val dotSize = if (compact) 9.dp else 13.dp
+        // Driving readability: 10dp floor in compact, 14dp when space is abundant.
+        val dotSize = when {
+            compact -> 10.dp
+            spacious -> 14.dp
+            else -> 13.dp
+        }
         LightDot(
             lit = row.state == TrafficLightState.RED,
             color = colors.red,
@@ -253,7 +278,11 @@ private fun LightLine(
                 text = row.seconds.toString(),
                 color = colors.text,
                 style = SlmTypeTokens.tabular.copy(
-                    fontSize = if (compact) 14.5.sp else 18.sp,
+                    fontSize = when {
+                        compact -> 15.sp
+                        spacious -> 20.sp
+                        else -> 18.sp
+                    },
                     fontWeight = FontWeight.SemiBold,
                 ),
                 maxLines = 1,

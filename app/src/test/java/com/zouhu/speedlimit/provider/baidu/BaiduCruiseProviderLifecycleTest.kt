@@ -353,4 +353,85 @@ class BaiduCruiseProviderLifecycleTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `stale gps recovery resets request policy so next valid fix requests immediately`() {
+        val calls = AtomicInteger(0)
+        val api = object : CruiseRoadApi {
+            override fun detection(track: List<GpsSample>): BaiduResponse {
+                val n = calls.incrementAndGet()
+                return response(speedCamera(if (n == 1) 60 else 80))
+            }
+            override fun refresh(track: List<GpsSample>): BaiduResponse = detection(track)
+            override fun cancelCurrent() = Unit
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var clock = System.currentTimeMillis()
+        val provider = provider(api, scope) { clock }
+        try {
+            provider.connect()
+            provider.startCruise()
+            provider.updateLocation(validSample(clock))
+            waitUntil { provider.observeRoadData().value.cameraSpeedLimit == 60 }
+            assertEquals(1, calls.get())
+
+            // Simulate >5s GPS loss (e.g. tunnel): data clears and policy session resets.
+            clock += 6_000L
+            provider.updateLocation(unusableSample(clock))
+            waitUntil { provider.observeRoadData().value == RoadData() }
+
+            // Only 7s after the first request (well under 30s refresh), a valid fix must
+            // trigger a fresh detection immediately instead of waiting out the old 30s timer.
+            clock += 1_000L
+            provider.updateLocation(validSample(clock))
+            waitUntil { provider.observeRoadData().value.cameraSpeedLimit == 80 }
+            assertEquals(2, calls.get())
+        } finally {
+            provider.stopCruise()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `passed point camera is evicted locally before 30s refresh while interval camera stays`() {
+        val calls = AtomicInteger(0)
+        // Compute GCJ-02 coords ~20m east of validSample(31.0, 121.0) so we can drive past it.
+        val (gLat, gLon) = com.zouhu.speedlimit.data.map.baidu.CoordUtil.wgs84ToGcj02(31.0, 121.0)
+        val dLon20m = 20.0 / (111_320.0 * kotlin.math.cos(Math.toRadians(31.0)))
+        val camPos = "${gLon + dLon20m},$gLat"
+        val api = object : CruiseRoadApi {
+            override fun detection(track: List<GpsSample>): BaiduResponse {
+                calls.incrementAndGet()
+                return response(speedCamera(60, position = camPos), intervalCamera(80))
+            }
+            override fun refresh(track: List<GpsSample>): BaiduResponse = detection(track)
+            override fun cancelCurrent() = Unit
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var clock = System.currentTimeMillis()
+        val provider = provider(api, scope) { clock }
+        try {
+            provider.connect()
+            provider.startCruise()
+            provider.updateLocation(validSample(clock))
+            waitUntil { provider.observeRoadData().value.cameraSpeedLimit == 60 }
+            assertEquals(1, calls.get())
+
+            // Drive east past the point camera within 3 seconds (no second HTTP call).
+            val dLon1m = 1.0 / (111_320.0 * kotlin.math.cos(Math.toRadians(31.0)))
+            clock += 1_000L
+            provider.updateLocation(validSample(clock).copy(longitude = 121.0 + dLon1m * 18.0))
+            clock += 1_000L
+            provider.updateLocation(validSample(clock).copy(longitude = 121.0 + dLon1m * 65.0))
+
+            waitUntil { provider.observeRoadData().value.cameraSpeedLimit != 60 }
+            val after = provider.observeRoadData().value
+            assertEquals(1, calls.get())
+            // Interval start camera remains intact while passed point camera was evicted.
+            assertEquals(80, after.intervalSpeedLimit)
+        } finally {
+            provider.stopCruise()
+            scope.cancel()
+        }
+    }
 }

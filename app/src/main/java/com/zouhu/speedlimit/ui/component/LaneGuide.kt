@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -206,6 +205,61 @@ internal fun drawDoubleBranchPath(p: Path, w: Float, h: Float) {
     move(0.70f, armY - 0.14f); line(0.86f, armY); line(0.70f, armY + 0.14f)
 }
 
+/**
+ * U-turn combined with another direction (most commonly U-turn + Left or U-turn + Straight):
+ * shares one full-weight vertical trunk that branches cleanly into both the U-turn arch and
+ * the companion movement so stroke weight and geometry stay 100% unified with every other glyph.
+ */
+internal fun drawUturnComboPath(
+    p: Path,
+    second: LaneDirection?,
+    w: Float,
+    h: Float,
+) {
+    fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
+    fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
+    fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
+    fun cubic(cx1: Float, cy1: Float, cx2: Float, cy2: Float, x: Float, y: Float) =
+        p.cubicTo(cx1 * w, cy1 * h, cx2 * w, cy2 * h, x * w, y * h)
+
+    when (second) {
+        LaneDirection.LEFT, LaneDirection.SLIGHT_LEFT -> {
+            val trunk = 0.72f
+            // Shared vertical trunk rising into a smooth 90-degree left-turn arm.
+            move(trunk, 0.88f); line(trunk, 0.44f)
+            quad(trunk, 0.25f, 0.53f, 0.25f); line(0.18f, 0.25f)
+            move(0.31f, 0.13f); line(0.16f, 0.25f); line(0.31f, 0.37f)
+            // U-turn loop branching leftward off the same trunk below the left-turn arm.
+            move(trunk, 0.64f)
+            cubic(trunk, 0.44f, 0.34f, 0.44f, 0.34f, 0.62f)
+            line(0.34f, 0.80f)
+            move(0.21f, 0.68f); line(0.34f, 0.82f); line(0.47f, 0.68f)
+        }
+        LaneDirection.RIGHT, LaneDirection.SLIGHT_RIGHT -> {
+            val trunk = 0.54f
+            // Shared trunk branching right into a 90-degree right-turn arm.
+            move(trunk, 0.88f); line(trunk, 0.48f)
+            quad(trunk, 0.32f, 0.70f, 0.32f); line(0.86f, 0.32f)
+            move(0.74f, 0.20f); line(0.88f, 0.32f); line(0.74f, 0.44f)
+            // U-turn loop branching leftward from the same trunk.
+            move(trunk, 0.62f)
+            cubic(trunk, 0.42f, 0.22f, 0.42f, 0.22f, 0.60f)
+            line(0.22f, 0.79f)
+            move(0.11f, 0.67f); line(0.22f, 0.81f); line(0.33f, 0.67f)
+        }
+        else -> {
+            // U-turn + Straight (also fallback): single straight through-trunk with left U-turn loop.
+            val trunk = 0.66f
+            move(trunk, 0.88f); line(trunk, 0.18f)
+            move(trunk - 0.14f, 0.33f); line(trunk, 0.17f); line(trunk + 0.14f, 0.33f)
+            move(trunk, 0.62f)
+            cubic(trunk, 0.39f, 0.28f, 0.39f, 0.28f, 0.59f)
+            line(0.28f, 0.80f)
+            move(0.15f, 0.68f); line(0.28f, 0.82f); line(0.41f, 0.68f)
+        }
+    }
+}
+
 @Composable
 fun ManeuverVectorIcon(
     maneuver: NavManeuver,
@@ -246,41 +300,24 @@ private fun LaneVectorIcon(
             .drawWithCache {
                 val w = this.size.width
                 val h = this.size.height
-                if (glyph == SharedLaneGlyph.UTURN_COMBO) {
-                    val aw = w * 0.54f
-                    val p1 = Path().also { drawManeuverPath(it, NavManeuver.UTURN, aw, h) }
-                    val p2 = secondForUturn?.let { second ->
-                        Path().also { drawManeuverPath(it, second.toManeuver(), aw, h) }
+                val path = Path().also { p ->
+                    when (glyph) {
+                        SharedLaneGlyph.STRAIGHT -> drawManeuverPath(p, NavManeuver.STRAIGHT, w, h)
+                        SharedLaneGlyph.LEFT -> drawManeuverPath(p, NavManeuver.LEFT, w, h)
+                        SharedLaneGlyph.RIGHT -> drawManeuverPath(p, NavManeuver.RIGHT, w, h)
+                        SharedLaneGlyph.SLIGHT_LEFT -> drawManeuverPath(p, NavManeuver.SLIGHT_LEFT, w, h)
+                        SharedLaneGlyph.SLIGHT_RIGHT -> drawManeuverPath(p, NavManeuver.SLIGHT_RIGHT, w, h)
+                        SharedLaneGlyph.UTURN -> drawManeuverPath(p, NavManeuver.UTURN, w, h)
+                        SharedLaneGlyph.FORK_LEFT -> drawForkPath(p, w, h, toRight = false)
+                        SharedLaneGlyph.FORK_RIGHT -> drawForkPath(p, w, h, toRight = true)
+                        SharedLaneGlyph.FORK_BOTH -> drawForkBothPath(p, w, h)
+                        SharedLaneGlyph.DOUBLE_BRANCH -> drawDoubleBranchPath(p, w, h)
+                        SharedLaneGlyph.UTURN_COMBO -> drawUturnComboPath(p, secondForUturn, w, h)
                     }
-                    val stroke = Stroke(width = aw * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    onDrawBehind {
-                        drawPath(p1, color, style = stroke)
-                        if (p2 != null) {
-                            translate(left = w - aw) {
-                                drawPath(p2, color, style = stroke)
-                            }
-                        }
-                    }
-                } else {
-                    val path = Path().also { p ->
-                        when (glyph) {
-                            SharedLaneGlyph.STRAIGHT -> drawManeuverPath(p, NavManeuver.STRAIGHT, w, h)
-                            SharedLaneGlyph.LEFT -> drawManeuverPath(p, NavManeuver.LEFT, w, h)
-                            SharedLaneGlyph.RIGHT -> drawManeuverPath(p, NavManeuver.RIGHT, w, h)
-                            SharedLaneGlyph.SLIGHT_LEFT -> drawManeuverPath(p, NavManeuver.SLIGHT_LEFT, w, h)
-                            SharedLaneGlyph.SLIGHT_RIGHT -> drawManeuverPath(p, NavManeuver.SLIGHT_RIGHT, w, h)
-                            SharedLaneGlyph.UTURN -> drawManeuverPath(p, NavManeuver.UTURN, w, h)
-                            SharedLaneGlyph.FORK_LEFT -> drawForkPath(p, w, h, toRight = false)
-                            SharedLaneGlyph.FORK_RIGHT -> drawForkPath(p, w, h, toRight = true)
-                            SharedLaneGlyph.FORK_BOTH -> drawForkBothPath(p, w, h)
-                            SharedLaneGlyph.DOUBLE_BRANCH -> drawDoubleBranchPath(p, w, h)
-                            SharedLaneGlyph.UTURN_COMBO -> Unit
-                        }
-                    }
-                    val stroke = Stroke(width = w * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    onDrawBehind {
-                        drawPath(path, color, style = stroke)
-                    }
+                }
+                val stroke = Stroke(width = w * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                onDrawBehind {
+                    drawPath(path, color, style = stroke)
                 }
             },
     )

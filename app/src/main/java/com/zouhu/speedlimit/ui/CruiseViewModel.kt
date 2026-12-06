@@ -1,6 +1,7 @@
 package com.zouhu.speedlimit.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zouhu.speedlimit.data.audio.BeepPlayer
@@ -12,6 +13,7 @@ import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.data.settings.AppSettings
 import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.di.AppGraph
+import com.zouhu.speedlimit.domain.engine.CruiseEnforcementSnapshot
 import com.zouhu.speedlimit.domain.engine.DistanceFormat
 import com.zouhu.speedlimit.domain.engine.IntervalEngine
 import com.zouhu.speedlimit.domain.engine.OverspeedDetector
@@ -87,6 +89,8 @@ data class CruiseUiState(
     val mapAk: String = "",
     /** Optional Baidu services health for a gentle Settings status. */
     val serviceStatus: ServiceStatus = ServiceStatus(),
+    /** Live cruise enforcement snapshot (Horizon priority + HTTP fallback) shared with NavHud. */
+    val navEnforcement: CruiseEnforcementSnapshot = CruiseEnforcementSnapshot(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -97,10 +101,32 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<CruiseUiState> = _state
     private val beepPlayer = BeepPlayer()
     private var lastOverSpeed = OverSpeedState.NORMAL
+    private var lastNavSevere = false
+    private var lastNavBeepAtMs = 0L
     private val _navActive = MutableStateFlow(false)
 
-    /** Navigation arbitration: while nav is active, cruise capsules/beep are suppressed. */
-    fun setNavActive(v: Boolean) { _navActive.value = v }
+    /** Navigation arbitration: while nav is active, home cruise capsules/beep are suppressed. */
+    fun setNavActive(v: Boolean) {
+        _navActive.value = v
+        if (!v) {
+            lastNavSevere = false
+            lastNavBeepAtMs = 0L
+        }
+    }
+
+    /**
+     * Navigation severe overspeed audio trigger: fires on rising edge with a short cooldown
+     * so threshold jitter never spams beeps while staying synchronized with Settings.soundEnabled.
+     */
+    fun onNavSevereAlert(active: Boolean) {
+        val entering = active && !lastNavSevere
+        lastNavSevere = active
+        if (!entering || !_navActive.value || !_state.value.soundEnabled) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastNavBeepAtMs < NAV_SEVERE_BEEP_COOLDOWN_MS) return
+        lastNavBeepAtMs = now
+        beepPlayer.beep()
+    }
 
     init {
         viewModelScope.launch {
@@ -203,6 +229,20 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         }
         val avg = IntervalEngine.averageState(road.interval.avgKmh, intervalLimit, th)
         val avgVisible = inside && IntervalEngine.hasReliableAverage(road.interval)
+        val navEnforcement = if (status.cruiseData) {
+            CruiseEnforcementSnapshot(
+                roadSpeedLimit = road.speedLimit,
+                cameraAhead = cameraNear,
+                cameraType = if (cameraNear) road.cameraType else CameraType.OTHER,
+                cameraDistanceM = if (cameraNear) road.distanceToCameraM else 0.0,
+                cameraSpeedLimit = if (cameraNear) road.cameraSpeedLimit else null,
+                interval = road.interval,
+                intervalSpeedLimit = intervalLimit,
+                intervalAvgVisible = avgVisible,
+            )
+        } else {
+            CruiseEnforcementSnapshot()
+        }
         return CruiseUiState(
             speedKmh = speed.roundToInt(),
             limit = limit,
@@ -240,6 +280,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
             mimoKey = settings.mimoKey,
             mapAk = settings.mapAk,
             serviceStatus = serviceStatus,
+            navEnforcement = navEnforcement,
         )
     }
 
@@ -264,5 +305,9 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         beepPlayer.release()
         AppGraph.detachUi()
         super.onCleared()
+    }
+
+    private companion object {
+        const val NAV_SEVERE_BEEP_COOLDOWN_MS = 3_000L
     }
 }

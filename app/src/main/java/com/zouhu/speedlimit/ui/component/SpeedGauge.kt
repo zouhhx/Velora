@@ -47,6 +47,17 @@ import com.zouhu.speedlimit.ui.theme.SlmTypeTokens
 import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
 
+/** Full-scale speed for the main speedometer arc: 80 km/h sits at exact mid-left (180°). */
+internal const val SPEED_GAUGE_MAX_KMH = 160f
+internal const val SPEED_GAUGE_START_ANGLE_DEG = 45f
+internal const val SPEED_GAUGE_SWEEP_ANGLE_DEG = 270f
+
+/** Canvas angle (degrees, 0° = 3 o'clock, clockwise) corresponding to [speedKmh] on the gauge. */
+internal fun speedGaugeAngleDeg(speedKmh: Float): Float {
+    val frac = (speedKmh / SPEED_GAUGE_MAX_KMH).coerceIn(0f, 1f)
+    return SPEED_GAUGE_START_ANGLE_DEG + SPEED_GAUGE_SWEEP_ANGLE_DEG * frac
+}
+
 @Composable
 fun SpeedGauge(
     speedKmh: Int,
@@ -57,7 +68,7 @@ fun SpeedGauge(
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
-    val targetFrac = if (hasSpeed) (speedKmh / 200f).coerceIn(0f, 1f) else 0f
+    val targetFrac = if (hasSpeed) (speedKmh / SPEED_GAUGE_MAX_KMH).coerceIn(0f, 1f) else 0f
     val fracState = animateFloatAsState(
         targetValue = targetFrac,
         animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.GaugeSpring),
@@ -118,8 +129,8 @@ fun SpeedGauge(
             val trackAlpha = if (hasSpeed) 1f else searchingState.value
             drawArc(
                 color = track,
-                startAngle = 45f,
-                sweepAngle = 270f,
+                startAngle = SPEED_GAUGE_START_ANGLE_DEG,
+                sweepAngle = SPEED_GAUGE_SWEEP_ANGLE_DEG,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
@@ -133,8 +144,8 @@ fun SpeedGauge(
                 val endColor = lerp(blue, red, overT)
                 drawArc(
                     brush = Brush.linearGradient(listOf(startColor, endColor)),
-                    startAngle = 45f,
-                    sweepAngle = 270f * frac,
+                    startAngle = SPEED_GAUGE_START_ANGLE_DEG,
+                    sweepAngle = SPEED_GAUGE_SWEEP_ANGLE_DEG * frac,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,

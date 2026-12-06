@@ -2,6 +2,8 @@ package com.zouhu.speedlimit.ui.nav
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -10,6 +12,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +28,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,9 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,23 +58,26 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zouhu.speedlimit.domain.engine.NavAlertBanner
+import com.zouhu.speedlimit.domain.engine.NavAlertState
 import com.zouhu.speedlimit.domain.engine.TrafficLightResolver
-import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.LaneDirection
 import com.zouhu.speedlimit.domain.model.NavEta
 import com.zouhu.speedlimit.domain.model.NavLane
 import com.zouhu.speedlimit.domain.model.NavTrafficLight
 import com.zouhu.speedlimit.domain.model.NavTurn
 import com.zouhu.speedlimit.domain.model.NavUiState
+import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.domain.model.TrafficLightPhase
-import com.zouhu.speedlimit.ui.component.CameraCapsule
+import com.zouhu.speedlimit.ui.component.CamIcon
 import com.zouhu.speedlimit.ui.component.ManeuverVectorIcon
 import com.zouhu.speedlimit.ui.component.MiniLimitSign
 import com.zouhu.speedlimit.ui.component.NavLaneGuideRow
 import com.zouhu.speedlimit.ui.component.SharedLaneGlyph
 import com.zouhu.speedlimit.ui.component.SlmDialog
 import com.zouhu.speedlimit.ui.component.TrafficLightCapsule
+import com.zouhu.speedlimit.ui.component.rememberSeverePulseAlpha
 import com.zouhu.speedlimit.ui.component.resolveSharedLaneGlyph
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.SlmMotion
@@ -173,19 +184,24 @@ private fun NavAnimated(
 }
 
 /**
- * Full-width unified top guidance card combining the primary maneuver readout and the
- * embedded high-contrast lane tray into one balanced floating surface for glanceable driving.
+ * Full-width unified top guidance card combining the primary maneuver readout, the embedded
+ * high-contrast lane tray, and the conditional embedded camera/interval alert strip into one
+ * balanced floating surface for glanceable driving.
  */
 @Composable
 private fun UnifiedNavGuideCard(
     turn: NavTurn?,
     lanes: List<NavLane>,
+    alertBanner: NavAlertBanner?,
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
     val sizeSpec = SlmMotion.motionOrSnap<IntSize>(reducedMotion, SlmMotion.snappySpring())
     val fadeInSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
     val fadeOutSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+    // Preserve last non-null banner content while the collapse exit transition plays.
+    var renderedBanner by remember { mutableStateOf(alertBanner) }
+    if (alertBanner != null) renderedBanner = alertBanner
 
     Column(
         modifier = Modifier
@@ -266,6 +282,296 @@ private fun UnifiedNavGuideCard(
                 }
             }
         }
+
+        AnimatedVisibility(
+            visible = alertBanner != null,
+            enter = expandVertically(sizeSpec, expandFrom = Alignment.Top) + fadeIn(fadeInSpec),
+            exit = shrinkVertically(sizeSpec, shrinkTowards = Alignment.Top) + fadeOut(fadeOutSpec),
+        ) {
+            val activeBanner = renderedBanner
+            if (activeBanner != null) {
+                Column(Modifier.fillMaxWidth()) {
+                    if (turn != null || lanes.isNotEmpty()) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                    }
+                    NavEmbeddedAlertRow(banner = activeBanner)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Embedded camera / interval alert strip matching the embedded lane tray's 60dp height
+ * (`46dp` + `7dp*2`) so top-card vertical rhythm stays calm and unified.
+ */
+@Composable
+private fun NavEmbeddedAlertRow(banner: NavAlertBanner) {
+    val colors = LocalSlmColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .background(colors.redDim)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (banner.limit != null && banner.limit > 0) {
+            MiniLimitSign(banner.limit, size = 36.dp)
+        }
+        CamIcon(banner.cameraType, colors.red, Modifier.size(20.dp))
+        Text(
+            text = banner.label,
+            color = colors.text,
+            style = SlmTypography.titleMedium.copy(
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (banner.distanceText.isNotEmpty()) {
+            Text(
+                text = banner.distanceText,
+                color = colors.red,
+                style = SlmTypeTokens.tabular.copy(
+                    fontSize = 19.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/** Shared compact width and minimum height for the left-aligned vertical metric stack. */
+private val NAV_METRIC_CARD_WIDTH = 80.dp
+private val NAV_METRIC_CARD_MIN_HEIGHT = 72.dp
+
+@Composable
+private fun NavRoadLimitCard(
+    limit: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    Box(
+        modifier = modifier
+            .width(NAV_METRIC_CARD_WIDTH)
+            .heightIn(min = NAV_METRIC_CARD_MIN_HEIGHT)
+            .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            MiniLimitSign(limit, size = 40.dp)
+            Text(
+                text = "限速",
+                color = colors.muted,
+                style = SlmTypography.labelSmall.copy(letterSpacing = 1.4.sp),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(top = 3.dp, start = 0.7.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavSpeedCard(
+    speedKmh: Int,
+    overState: OverSpeedState,
+    pulseAlpha: State<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    val over = overState == OverSpeedState.OVER || overState == OverSpeedState.SEVERE
+    val severe = overState == OverSpeedState.SEVERE
+    val numColor by animateColorAsState(
+        targetValue = if (over) colors.red else colors.text,
+        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec),
+        label = "navSpeedNumColor",
+    )
+    val severeScale = remember { Animatable(1f) }
+    LaunchedEffect(severe, reducedMotion) {
+        if (severe && !reducedMotion) {
+            severeScale.snapTo(1.035f)
+            severeScale.animateTo(1f, SlmMotion.SnappySpring)
+        } else {
+            severeScale.snapTo(1f)
+        }
+    }
+    Box(
+        modifier = modifier
+            .width(NAV_METRIC_CARD_WIDTH)
+            .heightIn(min = NAV_METRIC_CARD_MIN_HEIGHT)
+            .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = speedKmh.toString(),
+                color = numColor,
+                style = SlmTypeTokens.heroNumber(36.sp, FontWeight.Medium),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.graphicsLayer {
+                    alpha = if (severe) pulseAlpha.value else 1f
+                    val s = severeScale.value
+                    scaleX = s
+                    scaleY = s
+                },
+            )
+            Text(
+                text = "KM/H",
+                color = colors.muted,
+                style = SlmTypography.labelSmall.copy(letterSpacing = 1.4.sp),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(top = 2.dp, start = 0.7.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavIntervalAvgCard(
+    avgKmh: Int,
+    state: OverSpeedState,
+    pulseAlpha: State<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    val over = state == OverSpeedState.OVER || state == OverSpeedState.SEVERE
+    val severe = state == OverSpeedState.SEVERE
+    val numColor by animateColorAsState(
+        targetValue = if (over) colors.red else colors.text,
+        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec),
+        label = "navIntervalAvgColor",
+    )
+    val severeScale = remember { Animatable(1f) }
+    LaunchedEffect(severe, reducedMotion) {
+        if (severe && !reducedMotion) {
+            severeScale.snapTo(1.035f)
+            severeScale.animateTo(1f, SlmMotion.SnappySpring)
+        } else {
+            severeScale.snapTo(1f)
+        }
+    }
+    Box(
+        modifier = modifier
+            .width(NAV_METRIC_CARD_WIDTH)
+            .heightIn(min = NAV_METRIC_CARD_MIN_HEIGHT)
+            .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = avgKmh.toString(),
+                color = numColor,
+                style = SlmTypeTokens.heroNumber(34.sp, FontWeight.Medium),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.graphicsLayer {
+                    alpha = if (severe) pulseAlpha.value else 1f
+                    val s = severeScale.value
+                    scaleX = s
+                    scaleY = s
+                },
+            )
+            Text(
+                text = "均速",
+                color = colors.muted,
+                style = SlmTypography.labelSmall.copy(letterSpacing = 1.4.sp),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(top = 2.dp, start = 0.7.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Full-screen four-edge severe overspeed red glow / alert frame.
+ * Pure draw-phase `Canvas` with zero touch interception and zero per-frame recomposition.
+ */
+@Composable
+private fun NavSevereEdgeGlow(
+    active: Boolean,
+    pulseAlpha: State<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    val visState = animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = SlmMotion.motionOrSnap(
+            reducedMotion,
+            if (active) SlmMotion.FadeInSpec else SlmMotion.FadeOutSpec,
+        ),
+        label = "navSevereEdgeVis",
+    )
+    val red = colors.red
+    Canvas(modifier.fillMaxSize()) {
+        val vis = visState.value
+        if (vis <= 0.001f) return@Canvas
+        val pulse = pulseAlpha.value
+        val bandPx = 28.dp.toPx().coerceAtMost(size.minDimension * 0.25f)
+        val strokePx = 2.5.dp.toPx()
+        val edgeColor = red.copy(alpha = 0.44f * pulse * vis)
+        val strokeColor = red.copy(alpha = 0.72f * pulse * vis)
+
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(edgeColor, Color.Transparent),
+                startY = 0f,
+                endY = bandPx,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(size.width, bandPx),
+        )
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, edgeColor),
+                startY = size.height - bandPx,
+                endY = size.height,
+            ),
+            topLeft = Offset(0f, size.height - bandPx),
+            size = Size(size.width, bandPx),
+        )
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(edgeColor, Color.Transparent),
+                startX = 0f,
+                endX = bandPx,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(bandPx, size.height),
+        )
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, edgeColor),
+                startX = size.width - bandPx,
+                endX = size.width,
+            ),
+            topLeft = Offset(size.width - bandPx, 0f),
+            size = Size(bandPx, size.height),
+        )
+        val inset = strokePx / 2f
+        drawRect(
+            color = strokeColor,
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            style = Stroke(width = strokePx),
+        )
     }
 }
 
@@ -457,10 +763,19 @@ fun NavHud(
     onToggleFullView: () -> Unit,
     navDetached: Boolean = false,
     onNavRecenter: () -> Unit = {},
+    alert: NavAlertState = NavAlertState(),
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
     var showExitConfirm by remember { mutableStateOf(false) }
+    val validRoadLimit = alert.displayRoadLimit?.takeIf { it > 0 }
+    var renderedRoadLimit by remember { mutableStateOf(validRoadLimit) }
+    if (validRoadLimit != null) renderedRoadLimit = validRoadLimit
+    val severePulseState = rememberSeverePulseAlpha(
+        active = alert.severeAlertActive,
+        label = "navSevere",
+    )
 
     Box(modifier.fillMaxSize()) {
         NavAnimated(
@@ -489,21 +804,26 @@ fun NavHud(
             }
         }
 
-        // Unified full-width top guidance card (maneuver + embedded lane tray).
+        // Unified full-width top guidance card (maneuver + embedded lane tray + alert strip).
         NavAnimated(
-            visible = (nav.turn != null || nav.lanes.isNotEmpty()) && !nav.reroute && !nav.arrived,
+            visible = (nav.turn != null || nav.lanes.isNotEmpty() || alert.banner != null) &&
+                !nav.reroute && !nav.arrived,
             fromTop = true,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .padding(top = 6.dp, start = 12.dp, end = 12.dp),
         ) {
-            UnifiedNavGuideCard(turn = nav.turn, lanes = nav.lanes)
+            UnifiedNavGuideCard(
+                turn = nav.turn,
+                lanes = nav.lanes,
+                alertBanner = alert.banner,
+            )
         }
 
         // Bottom HUD stack measured as a single Column instead of hardcoded bottom offsets:
         // guarantees a crisp gap between the speed/recenter row and EtaStrip across all font
-        // scales and densities, and keeps alert capsules clear of both rows.
+        // scales and densities, and keeps traffic-light capsule clear of both rows.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -511,26 +831,11 @@ fun NavHud(
                 .navigationBarsPadding()
                 .padding(14.dp),
         ) {
-            val camType = nav.camera?.type ?: CameraType.OTHER
-            val camLabel = when (camType) {
-                CameraType.SPEED -> "测速"
-                CameraType.MOBILE -> "移动测速"
-                CameraType.INTERVAL -> "区间测速"
-                CameraType.OTHER -> "电子眼"
-            }
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                CameraCapsule(
-                    visible = nav.camera != null && !nav.arrived,
-                    cameraType = camType,
-                    distText = "${nav.camera?.distanceM ?: 0}m",
-                    label = camLabel,
-                    limit = nav.camera?.limit,
-                    compact = true,
-                )
                 TrafficLightCapsule(
                     info = navTrafficLightInfo(nav.trafficLight),
                     compact = true,
@@ -544,38 +849,55 @@ fun NavHud(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                val limit = nav.speedLimit?.takeIf { it > 0 }
-                val overLimit = limit != null && nav.speedKmh > limit
-                Row(
-                    modifier = Modifier
-                        .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.widthIn(min = 50.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                Column(horizontalAlignment = Alignment.Start) {
+                    val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+                    val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+                    val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring)
+                    val sizeSpec = SlmMotion.motionOrSnap<IntSize>(reducedMotion, SlmMotion.snappySpring())
+                    val exitScale = SlmMotion.motionOrSnap(reducedMotion, tween<Float>(140))
+                    val cardEnter = fadeIn(enterFade) +
+                        scaleIn(enterScale, initialScale = 0.94f) +
+                        expandVertically(sizeSpec, expandFrom = Alignment.Bottom)
+                    val cardExit = fadeOut(exitFade) +
+                        scaleOut(exitScale, targetScale = 0.95f) +
+                        shrinkVertically(sizeSpec, shrinkTowards = Alignment.Bottom)
+
+                    // Vertical left-aligned metric stack (top -> bottom):
+                    // Current Road Limit -> Interval Average -> Live Speed.
+                    AnimatedVisibility(
+                        visible = validRoadLimit != null,
+                        enter = cardEnter,
+                        exit = cardExit,
                     ) {
-                        Text(
-                            text = nav.speedKmh.toString(),
-                            color = if (overLimit) colors.red else colors.text,
-                            style = SlmTypeTokens.heroNumber(38.sp, FontWeight.Medium),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text(
-                            text = "KM/H",
-                            color = colors.muted,
-                            style = SlmTypography.labelSmall.copy(letterSpacing = 1.4.sp),
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(top = 2.dp, start = 0.7.dp),
-                        )
+                        val shownLimit = renderedRoadLimit
+                        if (shownLimit != null) {
+                            Column {
+                                NavRoadLimitCard(limit = shownLimit)
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
                     }
-                    if (limit != null) {
-                        MiniLimitSign(limit, size = 42.dp)
+
+                    AnimatedVisibility(
+                        visible = alert.intervalAvgVisible,
+                        enter = cardEnter,
+                        exit = cardExit,
+                    ) {
+                        Column {
+                            NavIntervalAvgCard(
+                                avgKmh = alert.intervalAvgKmh,
+                                state = alert.intervalAvgState,
+                                pulseAlpha = severePulseState,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                     }
+
+                    NavSpeedCard(
+                        speedKmh = nav.speedKmh,
+                        overState = alert.speedOverState,
+                        pulseAlpha = severePulseState,
+                    )
                 }
 
                 NavAnimated(
@@ -600,6 +922,12 @@ fun NavHud(
                 },
             )
         }
+
+        // Full-screen severe overspeed edge glow layered above HUD margins without blocking touches.
+        NavSevereEdgeGlow(
+            active = alert.severeAlertActive,
+            pulseAlpha = severePulseState,
+        )
     }
 
     if (showExitConfirm) {

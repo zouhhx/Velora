@@ -13,11 +13,12 @@ enum class CameraType {
 
     companion object {
         // 官方电子眼类型码：测速类才触发"测速必报"。
+        // 经 carnavi:9.0.2 BNCameraInfo 字节码核对：53 为「禁行限行」（非测速），不纳入 SPEED。
         fun fromBaiduCode(code: Int): CameraType = when (code) {
-            1, 40, 41, 53, 58 -> SPEED   // 限速/可变限速/隐蔽限速/测慢速/车道级测速
+            1, 40, 41, 58 -> SPEED        // 限速/可变限速/隐蔽限速/车道级测速
             26 -> MOBILE                  // 移动测速
             5, 9, 54, 55 -> INTERVAL      // 区间限速/区间测慢速 起终点
-            else -> OTHER                 // 闯红灯/违章/压线/公交/非机动车道等非测速
+            else -> OTHER                 // 闯红灯/违章/压线/禁行限行(53)/公交/非机动车道等非测速
         }
     }
 }
