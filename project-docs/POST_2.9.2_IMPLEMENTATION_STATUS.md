@@ -8,7 +8,7 @@
 >
 > 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
 >
-> 最近更新：**2026-12-06（`main` 最新代码提交 `00f59f7`，在 `v2.9.5` 基础上累计完成四模块全量 Bug 审计分批合并、设置页重构与独立 Activity 化、全局外观模式与百度导航夜间防眩目改造、导航路试问题修复与多模式语音扩展、UI/UX 阶段 0–4 系统重构、导航目的地搜索全面优化与路线终点圆点标记、零百历史记录 / 实时路况开关 / 导航 HUD 精修与一键回正 / 总览高度与拖图修复 / 导航视角高度设置、导航态提醒对齐主页 / HTTP 巡航修复与过点淘汰 / 主页 160 满表动态限速牌与贴底自适应 / Debug 双演示页、B18 历史审计高危项精准加固，以及 B19 冷启动首次展开小地图性能优化，见 §32–§41）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-12-06（v3.0.0 / versionCode 38 发版收尾就绪，在 `v2.9.5` 基础上累计完成 B9–B19 全部开发、重构、加固与性能优化，并完成公开 Release 包 `D:/1/Velora-v3.0.0-public.apk` 构建与安全核验，见 §32–§42）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -52,7 +52,8 @@
 | B16 | `b81fd2b`（2026-12-05） | 零百加速持久化历史记录（展开 0–60/分段明细、单删/清空）、展开地图轻量实时路况开关、导航 HUD 一体化上移紧凑精修 + 退出二次确认 + 条件「一键回正」、总览高度漂移与 250ms 拖图锁死竞态彻底修复、设置页「导航视角高度」4 档（自动/高/标准/近景） | JVM `251/0/2`（249 passed；新增 `AccelHistoryFormatterTest` 4、`NavHudFormatTest` +1、`NavCameraConfigTest` 6）；`assembleDebug` + `compileDebugAndroidTestKotlin` 通过 | **2026-12-05 真机复测通过**（6 项新需求与修复均已确认） |
 | B17 | `a19f41f`（2026-12-06） | 导航态接入巡航 800m 电子眼与区间测速（`NavAlertResolver` 严格三分限速 + 共享 `OverspeedDetector`/阈值/提示音）、`NavHud` 顶部内嵌第 3 行提醒栏 + 左下角竖向等宽三卡 + 全屏四边红光；HTTP 巡航码值 53 非测速修正 + 过隧道 `resetSession()` + `PassedCameraTracker` 保守本地过点淘汰；主页 `LimitSign` 裁切修复 + 160 满表动态沿弧限速牌 + 主速度计锚定不动 + 组合车道单主干统一 + 底部三档贴底自适应；Debug 专属导航/巡航双演示页 | JVM `274/0/2`（272 passed，52 suites；新增 `NavAlertResolverTest` 8、`PassedCameraTrackerTest` 6、`CruiseLayoutMetricsTest` 2、`NavAlertDemoScenarioTest` 2、`CruiseDemoScenarioTest` 2、`BaiduMappersTest` +1、`BaiduCruiseProviderLifecycleTest` +2）；`assembleDebug` 通过 | **UI 排版/动效/交互/触摸穿透/提示音已于 2026-12-06 经 Debug 双演示页真机复测通过**；真实道路 HTTP 巡航电子眼、区间测速与已驶过本地淘汰为**代码与单测通过、待真实道路路测验证** |
 | B18 | `6ccbf0c`（2026-12-06） | 历史审计高危项精准加固（批次 A）：`SecretStore` 瞬时异常保盘与恢复合并（H4）、`BaiduNavSource` 算路回调异常护栏与 `_state` 原子更新、`TtsPlayer` 离主线程 `prepare()` 与孤儿 WAV 清理（M10/M11）、`BaiduHorizonProvider` 红绿灯 1Hz 实时距离与新鲜度门控（H2）、`CruiseUiState` 明文密钥脱敏（H5）、`LocationRepository`/`CruiseService`/`AccelActivity` 引用计数与 `AccelViewModel` FUSED 卫星数对齐 | JVM `304/0/2`（302 passed，59 suites；新增 7 套 30 例：`SecretRecoveryPolicyTest` 6、`RouteCallbackGuardTest` 4、`TtsCacheCleanerTest` 4、`NearbyTrafficLightPollTest` 5、`CruiseUiStateRedactionTest` 2、`LocationOwnerGateTest` 4、`AccelSampleGateTest` 5）；`assembleDebug` 通过 | **2026-12-06 室内冒烟复测通过**（密钥显示正常、导航启停与语音播报正常、零百进出正常）；室外 FUSED 零百与红绿灯 1Hz 路况表现留待实车路测观察 |
-| B19 | `00f59f7`（`main` 当前最新代码提交，2026-12-06） | 冷启动首次展开右上角小地图轻微掉帧优化（批次 B）：`BaiduNavSource.bindHost` + `shouldTriggerNaviInit` 将百度导航 SDK 重初始化移出 580ms 展开弹簧窗口；首页 750ms 空闲后离布局预热 `MapChrome`（`layout(0,0){}` + `clearAndSetSemantics` + `emptyFlow()`）；`CruiseScreen` 根部改订 6 字段 `CruiseShellSettings` 并收敛状态栏 IPC；`MapScreen` 增加 `setTrafficEnabled`/`marker.position`/`lastAppliedDarkMap` 冗余 JNI 守卫 | JVM `308/0/2`（306 passed，60 suites；新增 `MapExpandPolicyTest` 4）；`assembleDebug` 通过 | **2026-12-06 真机冷启动实测通过**（冷启动首次展开动画流畅无卡顿） |
+| B19 | `00f59f7`（2026-12-06） | 冷启动首次展开右上角小地图轻微掉帧优化（批次 B）：`BaiduNavSource.bindHost` + `shouldTriggerNaviInit` 将百度导航 SDK 重初始化移出 580ms 展开弹簧窗口；首页 750ms 空闲后离布局预热 `MapChrome`（`layout(0,0){}` + `clearAndSetSemantics` + `emptyFlow()`）；`CruiseScreen` 根部改订 6 字段 `CruiseShellSettings` 并收敛状态栏 IPC；`MapScreen` 增加 `setTrafficEnabled`/`marker.position`/`lastAppliedDarkMap` 冗余 JNI 守卫 | JVM `308/0/2`（306 passed，60 suites；新增 `MapExpandPolicyTest` 4）；`assembleDebug` 通过 | **2026-12-06 真机冷启动实测通过**（冷启动首次展开动画流畅无卡顿） |
+| v3.0.0 | 发版准备（3.0.0 / 38，2026-12-06） | `app/build.gradle` 升级为 `versionName "3.0.0"`、`versionCode 38`；全仓源码零密钥核验；构建 16 KB 对齐公开 Release 包 `D:/1/Velora-v3.0.0-public.apk`（仅预填 `baidu.map.ak` + `mimo.api.key`，不含 `HORIZON_AK`/`HORIZON_SK` 及任何 Debug 诊断/演示页） | JVM `308/0/2`（306 passed，60 suites）；`assembleRelease`（含 `lintVitalRelease`）与 `apksigner verify` 通过 | 待 HTML 展示页与 `README.md` 更新后统一打 `v3.0.0` tag 推送 |
 
 
 > **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [rchive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
@@ -361,3 +362,23 @@
 - **自动化**：JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites，新增 `MapExpandPolicyTest` 4 例）；`assembleDebug` 通过。
 - **最新调试 APK**：`app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`359BFE4157D898711FFF6C0DC780D019E46121A2146A59B3C7143F94B0A8DB85`；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖）。
 - **真机实测（2026-12-06，✅ 已通过）**：冷启动首次点击右上角微缩地图展开动画流畅无卡顿。
+
+---
+
+## 42. v3.0.0（versionCode 38）发版准备与公开 Release 包（2026-12-06）
+
+### 42.1 版本与源码核验
+
+- `app/build.gradle`：`versionName "3.0.0"`、`versionCode 38`（跳过 `2.10.0`）。
+- 源码零密钥扫描：扫描全部 335 个 Git 跟踪文件，真实 `baidu.map.ak`/`horizon.ak`/`mimo.api.key` 命中 **0**，个人路径/邮箱命中 **0**。
+- Release 隔离确认：`app/src/debug/` 下的 `HorizonDiagActivity`、`NavDiagActivity`、`NavAlertDemoActivity`、`CruiseDemoActivity`、`ProbeActivity` 均未进入 `AndroidManifest.xml` 与 DEX（`diag_class=0`、`probe_class=0`）。
+
+### 42.2 公开发行 Release APK
+
+- 路径：`D:/1/Velora-v3.0.0-public.apk`（不纳入 Git 提交）
+- 版本：`3.0.0 / versionCode 38`（`BUILD_TYPE = release`，`debuggable = false`，`usesCleartextTraffic = false`，`pageSizeCompat = enabled`）
+- 大小：`124,083,369` bytes（118.34 MiB）
+- SHA-256：`3A8CBCBAFFC632595B0F7B9421EFE176C519FC203576748054586422CC5F7070`
+- 签名：`zipalign -P 16` 对齐后经既有 Android Debug 证书签名（SHA-1 `bb2723230a06555df9512fd4f2fe0726cc9fd15e`、SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`），与百度控制台绑定完全一致，`apksigner verify` 通过。
+- 凭据口径与二进制扫描：构建期临时清空 `horizon.ak`/`horizon.sk` 并保留 `baidu.map.ak` + `mimo.api.key`，构建后按原始字节恢复 `local.properties` 并校验 SHA-256 完全一致；APK 二进制与 `BuildConfig` 扫描确认 `BAIDU_MAP_AK`（len=32）与 `MIMO_API_KEY`（len=51）存在、`HORIZON_AK` 与 `HORIZON_SK` 均为 `""` 且全包命中数为 **0**。
+- `dist/Velora-preview-debug.apk` 未改动；暂未打 `v3.0.0` tag / 未推送 GitHub。

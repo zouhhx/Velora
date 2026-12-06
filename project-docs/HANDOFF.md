@@ -1,8 +1,8 @@
-# HANDOFF.md — Velora 开发交接基线（post-v2.9.5，含 UI 重构阶段 0–4）
+# HANDOFF.md — Velora 开发交接基线（v3.0.0 / versionCode 38）
 
-> 版本号：`app/build.gradle` 仍为 **2.9.5 / versionCode 37**（发行 tag `v2.9.5` 指向 `d589dcd`）；`main` 最新代码提交已推进至 **`00f59f7`**（2026-12-06，完成批次 B19 冷启动首次展开右上角小地图轻微掉帧优化：延迟百度导航 SDK 初始化至展开落稳、首页空闲后离布局预热 `MapChrome`、`CruiseScreen` 根部 1Hz 遥测重组与系统栏 IPC 隔离、`MapScreen` 展开首帧冗余 JNI 守卫；真机冷启动首次展开实测流畅通过，尚未打新版本 tag）。
-> 产物：最新调试包 `app/build/outputs/apk/debug/app-debug.apk`（SHA-256：`359BFE4157D898711FFF6C0DC780D019E46121A2146A59B3C7143F94B0A8DB85`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖；公开发行包 `D:/1/Velora-v2.9.5-public.apk` 为 `v2.9.5` 历史产物。
-> 自动化：JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites，含 `testDebug`）；`assembleDebug` 通过；instrumentation 4/4（SM-S9210 历史记录）。
+> 版本号：`app/build.gradle` 已升级为 **3.0.0 / versionCode 38**（即将打发行 tag `v3.0.0`，基于历史 tag `v2.9.5` / `d589dcd` 累计完成 B9–B19 共 11 批演进；`2.10.0` 按既定规则跳过）。
+> 产物：公开 Release 发行包 `D:/1/Velora-v3.0.0-public.apk`（`124,083,369` bytes / 118.34 MiB，SHA-256：`3A8CBCBAFFC632595B0F7B9421EFE176C519FC203576748054586422CC5F7070`，`debuggable=false`，仅预填 `baidu.map.ak` + `mimo.api.key`，不含 `HORIZON_AK`/`HORIZON_SK` 与任何 Debug 诊断/演示页）；本机最新调试包 `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖；历史公开发行包 `D:/1/Velora-v2.9.5-public.apk` 留存。
+> 自动化：JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites，含 `testDebug`）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 4/4（SM-S9210 历史记录）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 保持只读不改；v2.9.2–v2.9.5 历史文档已冷归档至 `project-docs/archive/`。
 
 ---
@@ -36,11 +36,11 @@
 
 | 项 | 值 |
 |---|---|
-| 当前分支 / 最新代码提交 | `main` / **`00f59f7`**（2026-12-06，B19 冷启动首次展开小地图性能优化：延迟导航初始化 / `MapChrome` 预热 / 根部遥测隔离 / 冗余 JNI 守卫） |
-| 发行基线 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；post-v2.9.5 尚未打新 tag |
+| 当前分支 / 发版状态 | `main` / **v3.0.0（versionCode 38）发版收尾就绪**（最新功能提交 `00f59f7`，待 HTML 展示页与 README 更新后打 `v3.0.0` tag 推送） |
+| 历史发行 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；`v2.9.4` / `v2.9.3` / `v2.9.2` 保留 |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入） |
-| 最新测试 APK | `app/build/outputs/apk/debug/app-debug.apk`（SHA-256 `359BFE41...DB85`，含 `local.properties` 凭据，**不外发**；`dist/Velora-preview-debug.apk` 保持 `b81fd2b` 未覆盖） |
-| 自动化验证 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites）；`assembleDebug` 通过 |
+| 公开发行 Release APK | `D:/1/Velora-v3.0.0-public.apk`（SHA-256 `3A8CBCBA...7070`，118.34 MiB，`debuggable=false`，仅预填地图 AK + MiMo Key，零服务端 AK/SK，签名 SHA-1 不变） |
+| 自动化验证 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites）；`assembleRelease` 通过 |
 | instrumentation | 4/4（2.9.4 SM-S9210 历史记录；UI 重构阶段未重跑） |
 
 ## 3. 自 `v2.9.5` 以来核心改动总览（详见 POST §32–§41）
@@ -114,8 +114,8 @@
    - 导航中单指拖动不再瞬间跳中且松手后自动回正、退出总览恢复正常、无备选气泡；
    - 导航闲置 >3 分钟确认不再因 `BNGlide4` 闪退；
    - 零百加速正常进入不闪退；室外实车路测按需顺路收集 `VA-C01`/`VA-G01`/`VA-L01` 道路日志与长时二次导航（`O02`）观察。
-5. **发版收口（真机全部通过后再做）**：
-   - 如真机验收通过，再决定是否升版本号（注意跳过 `2.10.0`）并构建脱敏公开包。
+5. **发版收口（v3.0.0 / versionCode 38）**：
+   - 已完成版本号升级（`3.0.0 / 38`，跳过 `2.10.0`）、源码零密钥核验与公开 Release 包 `D:/1/Velora-v3.0.0-public.apk` 构建校验；待 HTML 展示页与根目录 `README.md` 更新后统一打 `v3.0.0` tag 并推送 GitHub。
 
 ## 5. 关键技术边界与禁止事项
 
