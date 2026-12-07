@@ -1,7 +1,7 @@
 # HANDOFF.md — Velora 开发交接基线（v3.0.0 / versionCode 38）
 
 > 版本：`app/build.gradle` = **3.0.0 / versionCode 38**；发行 tag **`v3.0.0` → `069c57f`**（v3.0.0 发版提交，GitHub Release 已上线），基于历史 tag `v2.9.5` / `d589dcd` 累计完成 B9–B19 共 11 批演进；`2.10.0` 按既定规则跳过。
-> 产物：公开发布包 `Velora-v3.0.0-public.apk`（工作区父目录，`124,083,369` bytes / 118.34 MiB，SHA-256 `3A8CBCBAFFC632595B0F7B9421EFE176C519FC203576748054586422CC5F7070`，`debuggable=false`，仅预填地图 AK + MiMo Key，不含 `HORIZON_AK`/`HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变，**不纳入 Git**）；本机调试包 `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖。
+> 产物：公开发布包 `Velora-v3.0.0-public.apk`（工作区父目录，已上传 GitHub Release `v3.0.0`，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变，**不纳入 Git**）；本机调试包 `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖。
 > 自动化：JVM **308 / 306 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 304 + `app/src/testDebug` 4）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` **只读不改**。
 

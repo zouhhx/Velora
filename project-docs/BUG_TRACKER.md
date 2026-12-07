@@ -30,7 +30,7 @@
 | **CRUISE-02 巡航车道不显示** | ⛔ 关闭/不采购 | 巡航车道依赖百度车信 `lane_arrow`；百度明确为商业收费/授权能力，用户已决定不再讨论、不采购。**不是解析漏读，也不要写成“等待技术修复”。** 导航态 drawable 车道不受影响。 |
 | **导航地图原生红绿灯** | ℹ️ 用户接受现状 | `setMapTrafficLightEnable(true)` 仍保留，但真机确认地图无原生红绿灯灯态/倒计时；HUD 灯是独立链路。不作为承诺，也不要再写成待修 Bug。 |
 | **16 KB 页大小** | ℹ️ 兼容模式，非真正修复 | 6 个 arm64 原生库中 5 个已 16 KB 对齐，唯一不达标是百度导航库 `libapp_BaiduNaviApplib.so`（`0x1000`）。现用 `compileSdk 36` + `android:pageSizeCompat="enabled"` 让 Android 16 以兼容模式运行并抑制启动对话框；`targetSdk` 仍 34。真正修复需百度提供 16 KB 对齐版本。校验工具 `tools/check_16kb_alignment.py <apk>`，升级百度 SDK 后必须重跑。 |
-| **ENG-02 APK 含密钥** | ℹ️ 已知安全事实 | `BuildConfig` 内含 `HORIZON_AK` / `MIMO_API_KEY`（来自 `local.properties`）；调试包**不能外发**。公开发布包不含服务端 AK/SK（见 `IMPLEMENTATION_STATUS.md` §2）。 |
+| **ENG-02 APK 含密钥** | ℹ️ 已知安全事实 | 调试包 `BuildConfig` 内含 `local.properties` 凭据且 `debuggable=true`，**不能外发**；v3.0.0 公开发布包（`debuggable=false`）按作者发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与 Debug 页，见 `IMPLEMENTATION_STATUS.md` §2），Git 源码仓库仍严格保持零密钥。 |
 | **个性化地图** | ⏸ 未排期 | 用户认可当前地图样式；`.sty` 不影响主页静态图，公开使用需审核/不能沿用标准审图号。不要自行开始重绘实验。 |
 
 ---

@@ -387,3 +387,4 @@
 - 签名：`zipalign -P 16` 对齐后经既有 Android Debug 证书签名（SHA-1 `bb2723230a06555df9512fd4f2fe0726cc9fd15e`、SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`），与百度控制台绑定完全一致，`apksigner verify` 通过。
 - 凭据口径与二进制扫描：构建期临时清空 `horizon.ak`/`horizon.sk` 并保留 `baidu.map.ak` + `mimo.api.key`，构建后按原始字节恢复 `local.properties` 并校验 SHA-256 完全一致；APK 二进制与 `BuildConfig` 扫描确认 `BAIDU_MAP_AK`（len=32）与 `MIMO_API_KEY`（len=51）存在、`HORIZON_AK` 与 `HORIZON_SK` 均为 `""` 且全包命中数为 **0**。
 - `dist/Velora-preview-debug.apk` 未改动；暂未打 `v3.0.0` tag / 未推送 GitHub。
+- **正式上线前重打注记（2026-12-06 晚）**：正式创建 GitHub Release `v3.0.0`（tag → `069c57f`）前，按作者决定将公开发行包重打为全内置版（`BAIDU_MAP_AK` + 服务端 `HORIZON_AK` + `MIMO_API_KEY`，仍 `debuggable=false`、16 KB 对齐、无 `HORIZON_SK` 与 Debug 页，体积同为 `124,083,369` bytes），最终上传至 GitHub Release 的 SHA-256 为 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`（Git 源码仍保持零密钥）。

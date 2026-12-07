@@ -11,7 +11,7 @@
 
 - **交互式 UI 演示**：[`../docs/index.html`](../docs/index.html)（v3.0.0 版，单文件、零依赖；桌面左右分栏，手机上下自适应）。
 - **GitHub Pages**：仓库 Settings → Pages → Source 选 `main` 分支的 `/docs` 目录。
-- **截图**：`../docs/images/`（说明见 `../docs/images/README.md`）。
+- **截图**：`../docs/images/`（v3.0.0 统一浅色产品演示图 12 张 + 百度控制台参考图 5 张）。
 - 演示页与截图**不得**包含真实车牌、住址、账号或密钥。
 
 ## 1. 项目是什么
@@ -22,7 +22,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 - 车道提示（巡航车道受百度车信授权限制；导航态有 SDK drawable 车道）；
 - 地图与导航（百度地图/导航 SDK，非自研地图）。
 
-产品视觉强调克制、无框无阴影，支持全局外观模式（跟随系统 / 浅色模式 / 深色模式）与导航夜间防眩目联动。具体行为见 `PRODUCT_REQUIREMENTS.md`，设计规范见 `DESIGN_SYSTEM.md`。
+产品视觉强调极简克制、同心圆角与高不透明悬浮材质（`slmFloatingCard`：`0.5dp` 细描边 + `alpha ≤ 10%` 环境阴影），支持全局外观模式（跟随系统 / 浅色模式 / 深色模式）与导航夜间防眩目联动。具体行为见 `PRODUCT_REQUIREMENTS.md`，设计规范见 `DESIGN_SYSTEM.md`。
 
 ## 2. 当前版本与状态
 
@@ -33,7 +33,7 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI；`pageSizeCompat="enabled"` 兼容百度 4 KB 导航库 |
 | 自动化基线 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 304 + `app/src/testDebug` 4）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4） |
-| 公开发行包 | `Velora-v3.0.0-public.apk`（工作区父目录，不纳入 Git；118.34 MiB，SHA-256 `3A8CBCBAFFC632595B0F7B9421EFE176C519FC203576748054586422CC5F7070`，`debuggable=false`，仅预填地图 AK + MiMo Key，不含 `HORIZON_AK`/`HORIZON_SK` 与 Debug 页，签名 SHA-1 不变） |
+| 公开发行包 | `Velora-v3.0.0-public.apk`（工作区父目录，不纳入 Git；118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与 Debug 页，签名 SHA-1 不变；Git 源码保持零密钥） |
 | 调试包 | `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物 |
 | 工作区 | `main` 干净；本机备份分支 `backup/full-audit-20261203`；`exp/nav-activity` 已结项归档 |
 | 近期真机验收 | B19 冷启动首次展开小地图流畅度（`00f59f7`，真机冷启动实测通过）；B18 加固（`6ccbf0c`，室内冒烟通过）；导航态与主页 UI/动效/交互（`a19f41f`，经 Debug 双演示页真机复测通过）；零百历史/一键回正/路况开关/导航 HUD/总览相机/视角高度（`b81fd2b`）；搜索排序与终点圆点（`e2106a9`）；设置页跟手度（`a4f4f9f`） |

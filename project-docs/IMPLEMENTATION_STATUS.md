@@ -12,7 +12,7 @@
 
 - “代码已修改，等待验证”= 有实际代码变更但无真机/道路验收，**不得写成已解决**。
 - “部分解决”= 只覆盖部分触发路径，剩余路径仍保留在原记录中。
-- 证据等级见 `README.md` §6（【代码确认】/【单测确认】/【真机确认】/【未验证】/【阻塞】/【历史】）。
+- 证据等级见 `README.md` §8（【代码确认】/【单测确认】/【真机确认】/【未验证】/【阻塞】/【历史】）。
 
 ---
 
@@ -24,7 +24,7 @@
 | 发行 tag | `v3.0.0` → `069c57f`（v3.0.0 发版提交）；历史 tag `v2.9.5`（`d589dcd`）/`v2.9.4`/`v2.9.3`/`v2.9.2` 保留 |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git`（GitHub Release 已上线） |
 | 自动化基线 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites，含 `testDebug`）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 4/4 为 2.9.4 历史记录。**本次文档整理未重跑任何测试**，该数字沿用 2026-12-06 记录值 |
-| 公开发行包 | `Velora-v3.0.0-public.apk`（位于工作区父目录，`124,083,369` bytes / 118.34 MiB，SHA-256 `3A8CBCBAFFC632595B0F7B9421EFE176C519FC203576748054586422CC5F7070`，`debuggable=false`，仅预填地图 AK + MiMo Key，**不含** `HORIZON_AK`/`HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变；不纳入 Git） |
+| 公开发行包 | `Velora-v3.0.0-public.apk`（位于工作区父目录，已上传 GitHub Release `v3.0.0`，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，**不含** `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变；不纳入 Git，Git 源码保持零密钥） |
 | 本机调试包 | `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖 |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档 |
 

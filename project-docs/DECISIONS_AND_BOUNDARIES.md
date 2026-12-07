@@ -140,7 +140,7 @@
 - 当前发行基线：**3.0.0（versionCode 38）**，发行 tag `v3.0.0` → `069c57f`（v3.0.0 发版提交），GitHub Release 已上线；历史 tag `v2.9.5`（`d589dcd`）/ `v2.9.4`/`v2.9.3`/`v2.9.2` 保留。
 - **2.10.0 已跳过**（版本号由 `2.9.5` 直接升至 `3.0.0`）；后续版本不得使用 `2.10.0`。
 - 远端：`origin` = `https://github.com/zouhhx/Velora.git`。
-- 公开发行包 `Velora-v3.0.0-public.apk`（工作区父目录，不纳入 Git）：`debuggable=false`，仅预填地图 AK + MiMo Key，**不含** `HORIZON_AK`/`HORIZON_SK` 与任何 Debug 诊断/演示页，沿用原签名 SHA-1。
+- 公开发行包 `Velora-v3.0.0-public.apk`（工作区父目录，已上传 GitHub Release，不纳入 Git）：`debuggable=false`，按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，沿用原签名 SHA-1）；**Git 源码仓库仍严格保持零密钥**。
 - 开发暂告一段落；**未验证项不得写成已解决**，后续只在实车道路数据齐备后重启道路项。
 
 ### 2.16 开源凭据与高级服务降级
@@ -193,7 +193,7 @@
 ## 7. 密钥与分发
 
 - `local.properties` / `backend/.env` 均 gitignored；用户授权预填，但**严禁进 git/分发包**。
-- 调试 APK 的 `BuildConfig` 内含 `HORIZON_AK`、`MIMO_API_KEY`；**调试包不能外发**（公开发布包不含服务端 AK/SK）。
+- 调试 APK 的 `BuildConfig` 内含 `local.properties` 凭据且 `debuggable=true`；**调试包不能外发**。公开发布包（`Velora-v3.0.0-public.apk`）为 `debuggable=false` 的独立签名 Release 包，已按作者发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key（不含 `HORIZON_SK` 与 Debug 页），Git 源码严禁出现任何真实密钥。
 - 地图 AK 绑定包名 + SHA1；不要改包名/签名。debug/release 签名变化需回百度控制台更新 SHA1。
 - **仓库内没有 `signingConfigs`**（v3.0.0 复核）：`assembleRelease` 产出未签名 APK，公开包签名是仓库外的独立步骤；改动构建配置时不要假定 `gradlew assembleRelease` 能直接产出可分发包。
 
@@ -204,7 +204,6 @@
 - 本项目文档以 `project-docs/` 为准；**根目录只有 `README.md`，没有旧版 `HANDOFF.md`/`BUG_TRACKER.md` 快照**（旧文档在 `docs/legacy/`）。
 - 文档冷热分离：主目录为 v3.0.0 现行热文档，`archive/` 为历史冷归档（索引见 `IMPLEMENTATION_STATUS.md` §3）。
 - **只读原件**：`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` 禁止修改。
-- 本轮（2026-12-07）任务只改 `project-docs/` 文档，不改业务代码、配置、依赖或图标。
 
 ## 9. 2.9.2 冻结期产品决策 → 已归档
 

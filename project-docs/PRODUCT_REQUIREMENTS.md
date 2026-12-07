@@ -164,7 +164,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 | 设置/TTS 与多模式播报 | DataStore + MiMo + `IBNOuterTTSPlayerCallback` | ✅(室内+单测)/🟡 | `5c8d497` 新增精简/百度原生（4 档）切换、MiMo 5 音色、清洗与顺序队列单测；`6ccbf0c` 将 `MediaPlayer.prepare()` 移出主线程并补齐孤儿 WAV 清理及 `SecretStore`/`CruiseUiState` 脱敏保盘（2026-12-06 室内冒烟通过，长时路试听感待实测） |
 | 诊断导出 | NavTrace/NavDiagActivity | 🟡 | 代码存在；诊断日志已多次成功导出 |
 
-> **2026-12-07 状态结论**：`app/build.gradle` = **v3.0.0（versionCode 38）**，发行 tag `v3.0.0` → `069c57f` 已打并推送，GitHub Release 已上线；累计合入 B9–B19 全量演进；公开 Release 包（工作区父目录 `Velora-v3.0.0-public.apk`，不纳入 Git）已完成 16 KB 对齐、原签名证书校验与无服务端 AK/SK/Debug 页核验；**真实道路 HTTP 巡航电子眼、区间测速与已驶过淘汰仍待实车路测**；全量单测 **308** 条（306 通过 / 2 真网跳过 / 0 失败；`app/src/test` 304 + `app/src/testDebug` 4）。逐批实施明细见 `archive/IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md`。
+> **2026-12-07 状态结论**：`app/build.gradle` = **v3.0.0（versionCode 38）**，发行 tag `v3.0.0` → `069c57f` 已打并推送，GitHub Release 已上线；累计合入 B9–B19 全量演进；公开 Release 包（工作区父目录 `Velora-v3.0.0-public.apk`，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，不纳入 Git）已完成 16 KB 对齐、原签名证书校验，内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key（无 `HORIZON_SK`、无 Debug 页，Git 源码保持零密钥）；**真实道路 HTTP 巡航电子眼、区间测速与已驶过淘汰仍待实车路测**；全量单测 **308** 条（306 通过 / 2 真网跳过 / 0 失败；`app/src/test` 304 + `app/src/testDebug` 4）。逐批实施明细见 `archive/IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md`。
 
 ## 4. 非目标 / 明确不做
 
