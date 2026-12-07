@@ -1,8 +1,8 @@
 # IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md
 
-> 本文为 [POST_2.9.2_IMPLEMENTATION_STATUS.md](../POST_2.9.2_IMPLEMENTATION_STATUS.md) 中 **v2.9.2 至 v2.9.5 封版（原 §3–§31）** 的历史实施归档，内容完整保留不删减。
+> 本文为 [POST_2.9.2_IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md) 中 **v2.9.2 至 v2.9.5 封版（原 §3–§31）** 的历史实施归档，内容完整保留不删减。
 > 对应原始审计报告：[VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)（只读）。
-> v2.9.5 之后的最新实施记录（§32 起）与全量批次索引（B1–B12）见主目录 [../POST_2.9.2_IMPLEMENTATION_STATUS.md](../POST_2.9.2_IMPLEMENTATION_STATUS.md)。
+> v2.9.5 之后的最新实施记录（§32 起）与全量批次索引（B1–B12）见主目录 [../POST_2.9.2_IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md)。
 
 ---
 
@@ -851,7 +851,7 @@
 - JVM：**198 / 0 failures / 2 live skipped**（195 + `AccelAssistPolicyTest` 3）。
 - `lintDebug`：**0 errors**（35 warnings / 6 hints；均为既有 debug 文案/旧 SDK 提示）。
 - `assembleDebug`：成功。
-- 新测试 APK：`D:/1/Velora-zero100-test-debug.apk`；大小 **121.57 MiB**；SHA-256 `29c41a99a6830371bfa62b7933e3f6fe793ef72a8cc54a36cbe1b94d1af38e60`；`dist/Velora-preview-debug.apk` 未覆盖。
+- 新测试 APK：`<工作区>/Velora-zero100-test-debug.apk`；大小 **121.57 MiB**；SHA-256 `29c41a99a6830371bfa62b7933e3f6fe793ef72a8cc54a36cbe1b94d1af38e60`；`dist/Velora-preview-debug.apk` 未覆盖。
 - 未真机/真车测试；传感器注册、SHA-1 复制、设置二级页与极简 UI 需实机确认。
 - 未触碰 `public-main`，未 `git push`；审计总报告保持只读。
 
@@ -888,7 +888,7 @@
 
 - 构建前临时将 `local.properties` 的 `horizon.ak`、`horizon.sk`、`mimo.api.key` 置空，仅保留 `baidu.map.ak`；`assembleDebug --rerun-tasks` 成功。
 - 生成 BuildConfig 核对：`BAIDU_MAP_AK` 存在；`HORIZON_AK`、`HORIZON_SK`、`MIMO_API_KEY` 为空。
-- 产物：`D:/1/Velora-public-release.apk`；大小 **127,239,137 bytes（121.34 MiB）**；SHA-256 `57354fb3be0e7a2da0017a9fd93433a365924bbf9897b2e37d91c552893bafd5`。
+- 产物：`<工作区>/Velora-public-release.apk`；大小 **127,239,137 bytes（121.34 MiB）**；SHA-256 `57354fb3be0e7a2da0017a9fd93433a365924bbf9897b2e37d91c552893bafd5`。
 - 版本：`2.9.4` / versionCode `36`；签名仍为 Android Debug 证书（SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`）。
 - APK 内嵌扫描：map AK 存在；horizon AK、MiMo Key **均不存在**。
 - `local.properties` 已按原始字节恢复，SHA-256 与构建前一致；`dist/Velora-preview-debug.apk` 未覆盖。
@@ -918,7 +918,7 @@
 - 再次全树复扫：
   - 真实 map AK / horizon AK / MiMo Key、`wxid`、本地路径、token/私钥模式：**0 命中**；
   - 6 张图片 EXIF 均为 **0**，无 GPS/XMP/文本元数据；`camera.png` 仅保留 sRGB/gamma/dpi 色彩辅助块。
-- 公开 APK 未重建；`D:/1/Velora-public-release.apk` 保持 SHA-256 `57354fb3be0e7a2da0017a9fd93433a365924bbf9897b2e37d91c552893bafd5`。
+- 公开 APK 未重建；`<工作区>/Velora-public-release.apk` 保持 SHA-256 `57354fb3be0e7a2da0017a9fd93433a365924bbf9897b2e37d91c552893bafd5`。
 - 未执行 `git push`；审计总报告保持只读。
 
 ## 25. 严重超速 GIF 与设置入口说明（2026-11-27）
@@ -978,7 +978,7 @@
 
 - 构建前临时清空 `horizon.ak`、`horizon.sk`、`mimo.api.key`，仅保留 `baidu.map.ak`；`assembleDebug --rerun-tasks` 成功。
 - BuildConfig：`BAIDU_MAP_AK` 存在；`HORIZON_AK`/`HORIZON_SK`/`MIMO_API_KEY` 为空。
-- 产物：`D:/1/Velora-public-release.apk`；**127,239,137 bytes（121.34 MiB）**；SHA-256 `50b89b6b1e056fe8f2b93cad670fc68a49cc0651e317467c2c99685323a65378`。
+- 产物：`<工作区>/Velora-public-release.apk`；**127,239,137 bytes（121.34 MiB）**；SHA-256 `50b89b6b1e056fe8f2b93cad670fc68a49cc0651e317467c2c99685323a65378`。
 - 版本 `2.9.4` / 36；Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`。
 - APK 内嵌扫描：map AK 存在；horizon AK / MiMo Key 不存在；`SimNavSource`/`NavModePolicy`/旧「演示」按钮字符串均不存在；`加速度计辅助计算` 存在。
 - `local.properties` 按原始字节恢复，哈希一致；`dist/Velora-preview-debug.apk` 未覆盖。
@@ -1056,7 +1056,7 @@
 - JVM：**188 / 0 failures / 2 skipped**（当前 `main` 在 §26 移除演示测试后的基线；首轮未新增测试；不是旧文档的 198）。
 - `lintDebug`：**0 errors**。
 - `assembleDebug`：**BUILD SUCCESSFUL**。
-- 实验包：`D:/1/Velora-exp-nav.apk`；127,378,675 bytes（121.48 MiB）；SHA-256 `255f00f0b0be85b8e4a8e9cd2600049731ff86fdb4953bf5f7645902530e806d`。
+- 实验包：`<工作区>/Velora-exp-nav.apk`；127,378,675 bytes（121.48 MiB）；SHA-256 `255f00f0b0be85b8e4a8e9cd2600049731ff86fdb4953bf5f7645902530e806d`。
 - 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`；`dist/Velora-preview-debug.apk` 未覆盖，仍为 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`。
 - 未执行 `git push`；未真机/真车测试；没有精度/隔离结论。
 
@@ -1099,7 +1099,7 @@
 - JVM：**193 / 0 failures / 2 skipped**（188 + 5 条定位质量/合成速度测试）。
 - `lintDebug`：**0 errors**。
 - `assembleDebug`：**BUILD SUCCESSFUL**。
-- 实验包：`D:/1/Velora-exp-nav.apk`；127,485,066 bytes（121.58 MiB）；SHA-256 `5f92eae71f06690cf2b98d6dd8eccc2f779ceae441300a73d0102136cc53810d`。
+- 实验包：`<工作区>/Velora-exp-nav.apk`；127,485,066 bytes（121.58 MiB）；SHA-256 `5f92eae71f06690cf2b98d6dd8eccc2f779ceae441300a73d0102136cc53810d`。
 - 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`；`dist/Velora-preview-debug.apk` 未覆盖（`e0b34d1e…`）。
 - 未执行 `git push`；未真机复测；不能把本轮代码修复写成“已解决”。
 
@@ -1138,7 +1138,7 @@
 - JVM：**193 / 0 failures / 2 skipped**
 - `lintDebug`：**0 errors**
 - `assembleDebug`：**BUILD SUCCESSFUL**
-- 测试包：`D:/1/Velora-stable-test.apk`；127,483,935 bytes（121.58 MiB）；SHA-256 `e278fe738ce5f0b56f8bdc0bd370b2600e8120f746c00971fba3497377a9c5c9`
+- 测试包：`<工作区>/Velora-stable-test.apk`；127,483,935 bytes（121.58 MiB）；SHA-256 `e278fe738ce5f0b56f8bdc0bd370b2600e8120f746c00971fba3497377a9c5c9`
 - 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`
 - `dist/Velora-preview-debug.apk` 未覆盖，仍为 `e0b34d1e72998a4dbeb6b201199bd514026d5e3c942d423935991de55d165ee6`
 - 未执行 `git push`；未真机复测；不能把测试包写成已发布版本。
@@ -1154,7 +1154,7 @@
 
 ### 31.2 公开发行包
 
-- 路径：`D:/1/Velora-v2.9.5-public.apk`
+- 路径：`<工作区>/Velora-v2.9.5-public.apk`
 - 版本：`2.9.5 / versionCode 37`
 - 大小：127,239,137 bytes（121.34 MiB）
 - SHA-256：`902c81b1a8025f5ba64aea8dae089bcbb137d58f813a3b06b6f2d329a91fc54f`

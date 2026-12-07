@@ -31,7 +31,7 @@
 ## 4. 安装与进出
 
 ```powershell
-adb install -r D:\1\Velora-exp-nav.apk
+adb install -r <工作区>\Velora-exp-nav.apk
 ```
 
 1. 打开 Velora，进入完整地图页（右上角迷你地图）。
@@ -63,7 +63,7 @@ adb install -r D:\1\Velora-exp-nav.apk
 - JVM：**193 / 0 failures / 2 skipped**（首轮 188 + 5 条定位质量/合成速度测试）。
 - `lintDebug`：**0 errors**。
 - `assembleDebug`：成功。
-- 实验包：`D:/1/Velora-exp-nav.apk`；127,485,066 bytes（121.58 MiB）；SHA-256 `5f92eae71f06690cf2b98d6dd8eccc2f779ceae441300a73d0102136cc53810d`。
+- 实验包：`<工作区>/Velora-exp-nav.apk`；127,485,066 bytes（121.58 MiB）；SHA-256 `5f92eae71f06690cf2b98d6dd8eccc2f779ceae441300a73d0102136cc53810d`。
 - 签名：Android Debug 证书 SHA-256 `18fcfbb0c08687a5f5995d56c5a97dfa67d8e2d58005d1d142cb50c3029f31bd`；`dist/Velora-preview-debug.apk` 未覆盖（仍为 `e0b34d1e…`）。
 
 ## 8. 下一阶段门槛

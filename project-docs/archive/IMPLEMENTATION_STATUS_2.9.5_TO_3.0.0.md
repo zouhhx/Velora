@@ -1,14 +1,19 @@
 # POST_2.9.2_IMPLEMENTATION_STATUS.md
 
+> **【冷归档 · 2026-12-07】** 本文件是 v2.9.2 → v3.0.0 的**累计实施记录原件**（含 §1 状态口径、§2 批次总览 B1–B19、§32–§42 逐批实施明细），自 v3.0.0 纪元起仅作历史查阅。
+> - 面向 v3.0.0+ 的轻量化实施记录与历史索引见主目录 **`../IMPLEMENTATION_STATUS.md`**。
+> - v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）另见同目录 `IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`。
+> - 归档方式：原 `project-docs/POST_2.9.2_IMPLEMENTATION_STATUS.md` 逐字移动至此；**唯一非逐字改动**是把本机绝对路径前缀统一替换为 `<工作区>/`（隐私规范化，结论与数值未改）。
+
 > 从 **v2.9.2** 起的长期累计实施记录。不是 v2.9.3 专属文件，后续版本继续在本文件追加，不重建、不清空。
 >
 > 代码基准：起始 `main` / `v2.9.2` HEAD `6cbbb45`，应用代码基线 `bbdc2a6`，`versionCode=34`。
 >
-> 问题基准：[`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)（只读）。通过 `VA-*` 编号逐一对应。
+> 问题基准：[`VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md`](VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md)（只读，同目录）。通过 `VA-*` 编号逐一对应。
 >
-> 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
+> 历史归档：v2.9.2 至 v2.9.5 封版前的实施详情（原 §3–§31）已完整归档至 [`IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md`](IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)（同目录）；本文件保留 §1 状态口径、§2 全量批次总览（B1–B12）及自 v2.9.5 起的最新记录（§32 起）。
 >
-> 最近更新：**2026-12-06（v3.0.0 / versionCode 38 发版收尾就绪，在 `v2.9.5` 基础上累计完成 B9–B19 全部开发、重构、加固与性能优化，并完成公开 Release 包 `D:/1/Velora-v3.0.0-public.apk` 构建与安全核验，见 §32–§42）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
+> 最近更新：**2026-12-06（v3.0.0 / versionCode 38 发版收尾就绪，在 `v2.9.5` 基础上累计完成 B9–B19 全部开发、重构、加固与性能优化，并完成公开 Release 包 `<工作区>/Velora-v3.0.0-public.apk` 构建与安全核验，见 §32–§42）**。**代码修改不等于问题解决；未执行的测试不记为通过。**
 
 ## 1. 状态口径
 
@@ -53,10 +58,10 @@
 | B17 | `a19f41f`（2026-12-06） | 导航态接入巡航 800m 电子眼与区间测速（`NavAlertResolver` 严格三分限速 + 共享 `OverspeedDetector`/阈值/提示音）、`NavHud` 顶部内嵌第 3 行提醒栏 + 左下角竖向等宽三卡 + 全屏四边红光；HTTP 巡航码值 53 非测速修正 + 过隧道 `resetSession()` + `PassedCameraTracker` 保守本地过点淘汰；主页 `LimitSign` 裁切修复 + 160 满表动态沿弧限速牌 + 主速度计锚定不动 + 组合车道单主干统一 + 底部三档贴底自适应；Debug 专属导航/巡航双演示页 | JVM `274/0/2`（272 passed，52 suites；新增 `NavAlertResolverTest` 8、`PassedCameraTrackerTest` 6、`CruiseLayoutMetricsTest` 2、`NavAlertDemoScenarioTest` 2、`CruiseDemoScenarioTest` 2、`BaiduMappersTest` +1、`BaiduCruiseProviderLifecycleTest` +2）；`assembleDebug` 通过 | **UI 排版/动效/交互/触摸穿透/提示音已于 2026-12-06 经 Debug 双演示页真机复测通过**；真实道路 HTTP 巡航电子眼、区间测速与已驶过本地淘汰为**代码与单测通过、待真实道路路测验证** |
 | B18 | `6ccbf0c`（2026-12-06） | 历史审计高危项精准加固（批次 A）：`SecretStore` 瞬时异常保盘与恢复合并（H4）、`BaiduNavSource` 算路回调异常护栏与 `_state` 原子更新、`TtsPlayer` 离主线程 `prepare()` 与孤儿 WAV 清理（M10/M11）、`BaiduHorizonProvider` 红绿灯 1Hz 实时距离与新鲜度门控（H2）、`CruiseUiState` 明文密钥脱敏（H5）、`LocationRepository`/`CruiseService`/`AccelActivity` 引用计数与 `AccelViewModel` FUSED 卫星数对齐 | JVM `304/0/2`（302 passed，59 suites；新增 7 套 30 例：`SecretRecoveryPolicyTest` 6、`RouteCallbackGuardTest` 4、`TtsCacheCleanerTest` 4、`NearbyTrafficLightPollTest` 5、`CruiseUiStateRedactionTest` 2、`LocationOwnerGateTest` 4、`AccelSampleGateTest` 5）；`assembleDebug` 通过 | **2026-12-06 室内冒烟复测通过**（密钥显示正常、导航启停与语音播报正常、零百进出正常）；室外 FUSED 零百与红绿灯 1Hz 路况表现留待实车路测观察 |
 | B19 | `00f59f7`（2026-12-06） | 冷启动首次展开右上角小地图轻微掉帧优化（批次 B）：`BaiduNavSource.bindHost` + `shouldTriggerNaviInit` 将百度导航 SDK 重初始化移出 580ms 展开弹簧窗口；首页 750ms 空闲后离布局预热 `MapChrome`（`layout(0,0){}` + `clearAndSetSemantics` + `emptyFlow()`）；`CruiseScreen` 根部改订 6 字段 `CruiseShellSettings` 并收敛状态栏 IPC；`MapScreen` 增加 `setTrafficEnabled`/`marker.position`/`lastAppliedDarkMap` 冗余 JNI 守卫 | JVM `308/0/2`（306 passed，60 suites；新增 `MapExpandPolicyTest` 4）；`assembleDebug` 通过 | **2026-12-06 真机冷启动实测通过**（冷启动首次展开动画流畅无卡顿） |
-| v3.0.0 | 发版准备（3.0.0 / 38，2026-12-06） | `app/build.gradle` 升级为 `versionName "3.0.0"`、`versionCode 38`；全仓源码零密钥核验；构建 16 KB 对齐公开 Release 包 `D:/1/Velora-v3.0.0-public.apk`（仅预填 `baidu.map.ak` + `mimo.api.key`，不含 `HORIZON_AK`/`HORIZON_SK` 及任何 Debug 诊断/演示页） | JVM `308/0/2`（306 passed，60 suites）；`assembleRelease`（含 `lintVitalRelease`）与 `apksigner verify` 通过 | 待 HTML 展示页与 `README.md` 更新后统一打 `v3.0.0` tag 推送 |
+| v3.0.0 | 发版准备（3.0.0 / 38，2026-12-06） | `app/build.gradle` 升级为 `versionName "3.0.0"`、`versionCode 38`；全仓源码零密钥核验；构建 16 KB 对齐公开 Release 包 `<工作区>/Velora-v3.0.0-public.apk`（仅预填 `baidu.map.ak` + `mimo.api.key`，不含 `HORIZON_AK`/`HORIZON_SK` 及任何 Debug 诊断/演示页） | JVM `308/0/2`（306 passed，60 suites）；`assembleRelease`（含 `lintVitalRelease`）与 `apksigner verify` 通过 | 待 HTML 展示页与 `README.md` 更新后统一打 `v3.0.0` tag 推送 |
 
 
-> **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [rchive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
+> **历史详情索引**：§3–§31（B1–B8、v2.9.2–v2.9.5）已移至 [IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md](IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md)。
 
 ---
 
@@ -101,7 +106,7 @@
 ### 33.3 验证与产物
 
 - JVM：**204 / 0 failures / 2 skipped**；`lintDebug` **0 errors**；`assembleDebug` 成功。
-- 阶段产物：`D:/1/Velora-batch4-final-debug.apk`（SHA-256：`945BB7B9...`，`dist/Velora-preview-debug.apk` 未覆盖）。
+- 阶段产物：`<工作区>/Velora-batch4-final-debug.apk`（SHA-256：`945BB7B9...`，`dist/Velora-preview-debug.apk` 未覆盖）。
 - 状态：代码与单测通过，**待真机完整道路复测**。
 
 ---
@@ -127,7 +132,7 @@
 ### 34.3 验证与产物
 
 - JVM：**204 / 0 failures / 2 skipped**；`lintDebug` **0 errors**；`assembleDebug` 成功。
-- 产物：`D:/1/Velora-settings-ui-debug.apk`（SHA-256：`7A03EF8C0858E7ACE082686A0ECEAC7070FE8C27A35868CD1CAC4FB2234B6B9F`，并已上传 Google Drive `1XvW_WRK855R27m3OkSP1TFRsAMdfYlY6`）。
+- 产物：`<工作区>/Velora-settings-ui-debug.apk`（SHA-256：`7A03EF8C0858E7ACE082686A0ECEAC7070FE8C27A35868CD1CAC4FB2234B6B9F`，并已上传 Google Drive `1XvW_WRK855R27m3OkSP1TFRsAMdfYlY6`）。
 - 状态：代码与构建通过，**待真机确认转场丝滑度与滚动位置保持**。
 
 ---
@@ -161,7 +166,7 @@
 ### 35.3 验证与待真机验证清单
 
 - **自动化**：JVM **210 / 0 failures / 2 skipped**；`lintDebug` **0 errors**；`assembleDebug` 成功。
-- **最新测试包**：`D:/1/Velora-theme-night-nav-debug.apk`（SHA-256：`A1B0B4BBC720D2874C86006D02BD89503D5DA0701A6FFD40BCC9EFF3B9BCEDC2`；`dist/Velora-preview-debug.apk` 未覆盖）。
+- **最新测试包**：`<工作区>/Velora-theme-night-nav-debug.apk`（SHA-256：`A1B0B4BBC720D2874C86006D02BD89503D5DA0701A6FFD40BCC9EFF3B9BCEDC2`；`dist/Velora-preview-debug.apk` 未覆盖）。
 - **待真机验证清单（以下均属“代码已改，待真机”，尚未签收）**：
   1. **外观模式切换与冷启动恢复**：设置页切换 `深色模式` / `浅色模式` / `跟随系统` 立即生效；杀进程重启后保持上次选择；主页/设置页/数据服务页/零百加速页/搜索页/弹窗无硬编码白底或低对比度文字。
   2. **深色模式白天导航**：白天切 `深色模式` 进入导航，确认百度底图真正呈深色底板（不再白底），退出导航后巡航地图保持深色。
@@ -207,7 +212,7 @@
 ### 36.4 验证与产物
 
 - **自动化**：JVM **222 / 220 passed / 0 failures / 2 live skipped**（新增 `NavHudFormatTest` 3、`VoiceConfigTest` 4、`NativeTtsDispatcherTest` 3，扩充 `NavMappersTest`、`NavVoiceTextTest`）；`lintDebug` 0 新增错误/警告；`assembleDebug` 通过。
-- **最新测试包**：`D:/1/Velora-nav-tts-modes-debug.apk`（SHA-256：`0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B`；`dist/Velora-preview-debug.apk` 未覆盖）。
+- **最新测试包**：`<工作区>/Velora-nav-tts-modes-debug.apk`（SHA-256：`0DEEFEF428C355DFEA613020D2A57AD69DA5BF6FD87AC2BC44075C28DC0FAA2B`；`dist/Velora-preview-debug.apk` 未覆盖）。
 - **状态**：左下角 HUD 重叠已真机验证解决；路试转向/车道/距离播报修复与百度原生 4 档 / MiMo 5 音色为**代码 + 单测 + 构建通过，待真机实测**。
 
 ---
@@ -375,7 +380,7 @@
 
 ### 42.2 公开发行 Release APK
 
-- 路径：`D:/1/Velora-v3.0.0-public.apk`（不纳入 Git 提交）
+- 路径：`<工作区>/Velora-v3.0.0-public.apk`（不纳入 Git 提交）
 - 版本：`3.0.0 / versionCode 38`（`BUILD_TYPE = release`，`debuggable = false`，`usesCleartextTraffic = false`，`pageSizeCompat = enabled`）
 - 大小：`124,083,369` bytes（118.34 MiB）
 - SHA-256：`3A8CBCBAFFC632595B0F7B9421EFE176C519FC203576748054586422CC5F7070`

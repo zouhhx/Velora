@@ -1,276 +1,112 @@
-# BUG_TRACKER.md — 已知问题、限制与验证状态
+# BUG_TRACKER.md — 现行已知限制、SDK 硬边界与待验证项
 
-> 基线：**v3.0.0 / versionCode 38** 发版准备（2026-12-06，代码演进至 `00f59f7`）。
-> 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机或真实道路路测；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认。
-## 0.1 当前权威状态（2026-12-06，v3.0.0 / 38）
-
-> 本表优先于下方 2.9.2 历史条目；旧状态只作历史记录。与 `POST_2.9.2_IMPLEMENTATION_STATUS.md` §33–§42 及 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §11/§16/§18 一致。
-
-| 项 | 当前状态 |
-|---|---|
-| MAP-01 退出后 POI/单指拖动（地图恢复验收） | 🟡 **代码已改、待真机复验（`09d23d3`）**：发现旧代码误传专业导航态 `1` 而非浏览态 `0`，已改 `handleMapThemeAndScene(0,0)`/`setNaviMapMode(0)`/`removeNaviMapListener()` + `forceSetMapThemeScene(theme,0)`；不重建 `TextureMapView` |
-| MAP-02 退出后绿边/路线/原生气泡 | ✅ **2.9.4 已真机验证**；`09d23d3` 另补导航期间 `setMultiRouteEnable(false)` 与气泡层清理（待复验） |
-| MAP-04 导航中只显主路线（地图恢复验收） | ⛔ **SDK 硬边界**：`carnavi:9.0.2` 缺 `setIsOnlyDisplayMainRoute` JNI；调用已移除 |
-| MAP-05 退出后立即再导航 | ✅ **2.9.4 短时冒烟已验**；长时连续导航仍为 `O02` 未定项 |
-| NAV-10 导航闲置 2–3 分钟闪退（`BNGlide4`） | 🟡 **真机定位根因，代码已修、待真机复验（`09d23d3`）**：缺 `com.bumptech.glide:glide:4.16.0` 导致 `RGFullViewBtn` 抛 `NoClassDefFoundError` → `System.exit(10)`；已补依赖与 `NaviSdkDependencyTest` |
-| NAV-11 导航中单指拖动车标瞬移跳中 & 取消总览后概率无法拖图 | ✅ **已真机复测通过（`09d23d3` + `b81fd2b`，2026-12-05）**：`MapController.mapStatus` 保留 `yOffset` 平移；`finishExitFullViewHandover()` 250ms 延迟闭包改为可取消句柄并校验 `isNavBrowseStatus()`，触屏经 `ensureNavBrowseUnlocked` 同步真实 C++ 状态，彻底消除总览退出后状态撕裂拖不动问题 |
-| NAV-12 导航页左下角车速卡与 ETA 胶囊压边重叠 & 顶部卡片占比偏大 | ✅ **已真机复测通过（`5c8d497` + `b81fd2b`，2026-12-05）**：重构底部叠放间距；顶部转向卡与嵌入式高对比车道合并并紧凑上移释放约 `45dp` 视野；退出改淡红警示 + `SlmDialog` 二次确认；脱离跟随条件显示「回正」胶囊 |
-| NAV-17 同一位置反复「总览 ↔ 跟随」相机高度漂移不定 | ✅ **已真机复测通过（`b81fd2b`，2026-12-05）**：日志与 `RGStateCar3D` 字节码查明系脱离态覆盖 `savedNativeDrivingStatus`、6 秒自动回正未复位缩放与 SDK `fLevel=-1f` 叠加所致；通过 `NavCameraConfig` 防快照污染、统一滑行回正及「导航视角高度」4 档设置彻底解决（+6 单测） |
-| NAV-18 百度商务高精车道级导航（HD Navi）不可启用 | ⛔ **SDK 商务权限边界（2026-12-05 字节码证实）**：`enableHdNavi` 校验 `ak_permission & 262144`（当前 AK 为 `0`）；已改用免费的「导航视角高度 → 近景 (`20.0`)」调用 `setFixedLevel` 触发标准矢量底图沥青路面与地面车道线渲染（`b81fd2b` 已真机通过） |
-| NAV-19 导航态无电子眼/区间测速及超速提醒未对齐主页 | ✅(UI/交互真机演示复测) / 🟡(真实道路待路测)（`a19f41f`，2026-12-06）：字节码证实 `onCameraInfoChanged` 需 `mAp & 4`（当前 AK 为 `0`）；已打通 `MergedBaiduProvider` 800m 电子眼/区间至 `NavAlertResolver`（+8 单测）与 `NavHud`（顶部内嵌提醒栏 + 左下角竖向三卡 + 触摸穿透全屏四边红光 + 共享阈值/提示音）。UI 排版/动效/交互已通过 Debug 演示页真机复测；真实道路 HTTP 巡航链路**待真实道路路测验证** |
-| CRUISE-06 HTTP 巡航码值 53 误标测速、丢星恢复空等 30s 及已过电子眼 30s 窗口残留 | 🟡 **代码与单测通过、待真实道路路测验证（`a19f41f`，2026-12-06）**：`Enums` 移除 `53`；`BaiduCruiseProvider` 补回 `requestPolicy.resetSession()`；新增 `PassedCameraTracker` 保守本地过点淘汰（+9 单测），尚未实车经过测速点验证 |
-| UI-03 主页左侧限速牌圆环裁切、多胶囊顶起主表侵占小地图、组合车道细线双干与底部悬空 | ✅ **已通过真机演示复测（`a19f41f`，2026-12-06）**：`GaugeWithSign` 补对称安全边距并改为 160 满表动态沿弧定位；竖屏主 `SpeedGauge` 固定锚定不动；`LaneGuide` 统一 `UTURN_COMBO` 单主干全等粗线宽；底部胶囊改为贴底三档自适应缩放（极端并发下区间均速与多方向红绿灯并排，+2 单测） |
-| UI-04 冷启动后首次展开右上角小地图轻微掉帧（体感 ~60fps，二次起流畅） | ✅ **已通过真机冷启动实测（B19 `00f59f7`，2026-12-06）**：`BaiduNavSource` 拆分零 I/O `bindHost` 并将 `BaiduNaviManager.init()` 延后至展开弹簧落稳后触发；首页空闲 750ms 后离布局预热 `MapChrome`；`CruiseScreen` 根部收窄至 6 字段 `CruiseShellSettings` 并收敛状态栏 IPC；`MapScreen` 增补 `setTrafficEnabled`/`marker.position`/`lastAppliedDarkMap` 冗余 JNI 守卫（+4 单测） |
-| NAV-13 进导航后视角/比例尺顿挫跳变 | 🟡 **代码已改、待真机复验（`5c8d497`）**：移除启动期冗余相机写入与重复主题刷新，将 `setAutoScale(true, 0)` 与 `setInterruptOverviewAutoZoom(true)` 前置到 `onCreate` 前配置 |
-| NAV-14 真实左右转图标与语音同时误判“直行” | 🟡 **字节码定位根因，代码 + 单测通过、待真机路试（`5c8d497`）**：`carnavi:9.0.2` 运行时 `turnIconName` 为 `turn_*.png`，旧解析器未剥离 `turn_`/`.png` 导致兜底 `STRAIGHT`；已补齐全部 96 种映射 |
-| NAV-15 起步 >500m 播报距离失真（600m 误报 1000m） | 🟡 **代码 + 单测通过、待真机路试（`5c8d497`）**：`NavVoiceText` 550–1000m 改就近百米四舍五入并按 `cue.key` 去重，501–549m 并入 500 桶；500m 内节点不变 |
-| NAV-16 “直行+左转”等组合车道丢方向 & 箭头造型生硬 | 🟡 **字节码定位根因，代码 + 单测通过、待真机路试（`5c8d497`）**：`LaneDrawableMapper` 补 `2cross`/`3cross` 解码与 `!isGray` 推荐态；`NavHud` 重绘圆角直角分叉与各向矢量箭头 |
-| TTS-01 导航语音双来源、百度原生 4 档与 MiMo 音色 | 🟡 **代码 + 单测通过、待真机实测（`5c8d497`）**：接入 `IBNOuterTTSPlayerCallback`、`BaiduTtsTextSanitizer`、`NativeTtsDispatcher`、`TtsPlayer.speakAndWait` 与 5 种 MiMo-V2.5-TTS 音色；见 POST §36.3 |
-| SEARCH-01 地标缩写（如“昆山南”）被外围停车场霸榜前三 & 联想缺地址/子POI | ✅ **已真机验收通过（`e2106a9`，2026-12-05）**：补齐 `SuggestionSearch` 的 `city + location` 与字段映射，拆分联想/正式搜索链路，`SearchRanking` 区分特定地名（保留百度顺位 + 降权未请求附属设施）与泛品类（距离优先），新增列表与预览子 POI 芯片与 `naviLocation` 落点（+8 单测） |
-| SEARCH-02 路线预览蓝色路线终点直接截断、无收尾圆点 | ✅ **已真机验收通过（`e2106a9`，2026-12-05）**：`MapScreen` 在 `routePts.last()` 新增与起点蓝点呼应的红色 `destinationDot`（`zIndex(11)`），随子 POI / 方案重算同步更新 |
-| THEME-01 导航深色模式无效（始终白底） | 🟡 **字节码定位根因，代码已修、待真机复验（`9db33d5`）**：旧代码未切换自建 `TextureMapView` 的 `BMThemeMode.MapThemeModeDark (21)`/`switchDayOrDarkTheme`，未调官方 `getProfessionalNaviSettingManager().setDayNightMode`，且 `setMapType(MAP_TYPE_NORMAL)` 会重置主题为 `1`；已全链路修复并新增 `ThemePolicy` + 6 JVM 单测 |
-| THEME-02 零百页/弹窗/开始导航按钮深色异常 | 🟡 **代码已改、待真机复验（`9db33d5`）**：移除 `AccelActivity` 硬编码 `darkTheme = false`，补齐 `Theme.kt` M3 深色容器色，修正 `NavSearchScreen`「开始导航」按钮文字为 `Color.White` |
-| UI-01 设置页触摸失效 / 穿透 / 零百打开闪退 / 返回滚回顶部 | 🟡 **代码已改、待真机复验（`287d06b`/`0b18a2c`/`c6b614b`）**：修复 `AccelViewModel` `init` 前属性声明顺序 NPE；改用 `.pointerInput(Unit) {}` 并最终升级为独立 `SettingsActivity`/`DataServicesActivity`，原生返回栈保持滚动位置 |
-| UI-02 设置页与数据服务页转场卡顿掉帧 | 🟡 **代码已改、待真机复验（`c6b614b`）**：原 Compose 浮层在实时 OpenGL `TextureMapView` 离屏层上冷组合；改为独立原生 `SettingsActivity`/`DataServicesActivity`，并异步缓存 `AppSigningInfo.sha1` 与缓存 `SettingsRepository.latest` |
-| CRUISE-05 HTTP 巡航 `lane_info`/区间中点/残留 `cameraSpeedLimit`/配额 302 | 🟡 **代码 + JVM 单测通过、待真机（`287d06b`/`c33ea81`）**：已补 `BaiduMappersTest`/`IntervalTrackerTest`/`ServiceFailurePolicyTest`/`CruiseRequestPolicyTest` |
-| CORE-01 并发/SecretStore 自愈/FGS/TTS 泄漏/`NavTrace` 线程安全 | ✅(室内冒烟+单测) / 🟡(长时/室外待路测)（`d62a4a2`/`2bf7921` + B18 `6ccbf0c`）：B18 进一步完成 `SecretStore` 瞬时异常保盘与恢复合并（H4）、`BaiduNavSource` 算路回调护栏与 `_state` 原子更新、`TtsPlayer` 离主线程 `prepare()` 与孤儿 WAV 清理（M10/M11）、`BaiduHorizonProvider` 红绿灯 1Hz 去冻结（H2）、`CruiseUiState` 明文密钥脱敏（H5）及零百定位引用计数与 FUSED 卫星数对齐（+30 单测，2026-12-06 室内冒烟通过） |
-| F10 / F01 / G03 | 🟡 代码 + JVM；2.9.4 正常路径装机通过，极端窄窗与道路时钟假设顺路观察 |
-| F02 真实导航/演示互斥 | ✅ 演示入口已移除；真实导航启动与退出门控保留 |
-| HTTP 302 静止节流 & `[AUTH]` 脱敏 | ✅ `CruiseRequestPolicy` + 掩码日志（单测确认）；旧历史日志仍需按需轮换凭据 |
-
-> 本文件下方 `NAV-xx`/`MAP-xx` 是 2.9.2 时代的历史编号；其中 `MAP-01`（跨城搜索）与 `archive/MAP_RESTORE_ACCEPTANCE.md` 的 `MAP-01`（地图恢复）不是同一项，阅读时以本表和归档 MAP 组为准。
-
-## 0.2 exp/nav-activity 实验结项（2026-11-29，已失败归档）
-
-> 实验分支已归档，NavActivity 实验代码不合并；有效代码已提纯到 `main`。详细根因/修复见 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §29/§30 与 `archive/EXP_NAV_ACTIVITY.md` §9/§10。
-
-**正式结论：已结项 — 架构硬边界导致失败。即使补上 `externalLocation(true)`，百度原生 MapView 依然不工作；退出时即使调用 `restoreCruiseScene`，主屏 `TextureMapView` 依然无法恢复样式 A。未来禁止在该方向重蹈覆辙。**
-
-| 项 | 状态 | 根因/修复 |
-|---|---|---|
-| LOC-EXP-01 室内无 GPS 提前显示速度计、2/3/5 km/h 漂移 | ✅ 有效代码已提纯到 main，待真机 | FUSED 速度没有卫星证明；缓存 seed 带 speed。已加 `satelliteCount` 门槛、缓存 seed 去 speed、稳定位置样本 + 合成 GPS 速度 |
-| UI-EXP-02 定位流频繁跳变导致 UI 重组/卡顿 | ✅ 有效代码已提纯到 main，待真机 | `emitBest` 在 FUSED/GPS 间切整个样本、status 每 500ms 因 ageMs 发布。已改为稳定位置样本、`accuracyM` 5m 量化、age-only 不发布 status |
-| MAP-EXP-01 NavActivity 地图卡北京、HUD 正常但无路线 | ❌ 实验失败，已归档 | 已补 `externalLocation(true)`、挂载、WGS84 喂点、BD09 首次相机；真机地图仍在北京市。guide 原生 MapView 与主屏共享 native engine，独立 Activity 无法改变 |
-| MAP-EXP-02 退出 NavActivity 后样式 B + 叠加导航路线 | ❌ 实验失败，已归档 | 独立 Activity 只隔离 view/window，不隔离 native engine。`restoreCruiseScene` 只能清全局路线层，控制不了主屏 `TextureMapView` 的 POI/2D/手势 scene；真机仍为 B |
-| UI-EXP-01 “0”字重变粗、仪表出现动画生硬 | ✅ 有效代码已提纯到 main，待真机 | `SpeedGauge` 仍是 `FontWeight.Light`；室内 `showSpeed` 误开导致 0 从启动就存在。仅在调用点外包 `AnimatedVisibility` 淡入/缩放/淡出，布局/字号/字重未改 |
-| MAP-01 POI/单指拖动 | ⛔ SDK 边界，B 方案失败 | 真机确认退出仍 B；未来禁止用独立 NavActivity/externalLocation/restoreCruiseScene 修 `MAP-01`，不要重建 `TextureMapView` |
-
-> **“代码存在”不等于“已修复”；没有真机证据的一律不写 ✅。**
->
-> **2026-11-19 用户 2.9.2 真机结论：当前进入“冻结修补、只做报告”阶段。** 退出残留、默认比例尺、导航红绿灯、只显主路线仍失败；第二次导航极卡；HUD 尺寸/跨城搜索通过；搜索排序发现新问题；车信确认商业收费、不再讨论；个性化地图未排期、用户认可当前样式。详见 §0。
+> 基线：**v3.0.0 / versionCode 38**（发行 tag `v3.0.0` → `069c57f`，2026-12-07 整理）。
+> 本文**只保留当前仍生效的已知限制、SDK/商务硬边界、以及待真机/真实道路验证项**。
+> 已修复并已验证的历史条目、2.9.2 时代正文与冻结期结论已冷归档至 **`archive/BUG_TRACKER_2.9.2_TO_2.9.5.md`**（完整保留，含编号历史）。
+> 状态：✅ 真机/单测确认（必注明验证方式）；🟡 代码已改/已实现、待真机或**真实道路路测**；⛔ 外部阻塞；❌ 未修/已知缺口；ℹ️ 非 Bug/架构边界；❓ 待确认；⏸ 暂缓。
 
 ---
 
-## 0. 2.9.2 真机结论（2026-11-19，历史）
+## 0. 编号约定（消除历史冲突，2026-12-07 起生效）
 
-| 项 | 结果 | 状态 |
+2.9.2 时代同一编号曾被用于两件事，现已**废弃旧义**：
+
+| 编号 | 现行唯一含义 | 旧义（已废弃，仅存在于归档） |
 |---|---|---|
-| 退出导航残留 | 仍存在 | ❌ 未修 |
-| 导航默认比例尺 | 仍不对，太大，无法显示车道级 | ❌ 未修 |
-| 导航红绿灯 | 仍不行；地图没有原生红绿灯 | ❌ 未达成；ℹ️ 用户接受“无原生红绿灯”现状 |
-| 只显主路线 | 仍不行 | ❌ 未修 |
-| HUD 尺寸 | 基本合适 | ✅ 用户确认 |
-| 跨城搜索 | 可以 | ✅ 用户确认 |
-| 搜索排序/精准度 | 健身房 1km 结果排到几百 km 外；充电 2.3km 在 1.1km 前 | ❌ 新确认问题（MAP-04） |
-| 第二次导航性能 | 第一次流畅；退出导航但不退 App，再搜索新目的地导航会极卡，重启 App 恢复 | ❌ 新确认问题（NAV-09） |
-| 巡航车道/车信 | 百度明确商业收费；不再讨论 | ⛔ 关闭/不采购 |
-| 个性化地图 | 未排期；用户认可当前样式 | ⏸ 暂缓 |
-
-> 用户同时表示：导航怎么优化都做不好，**有点想放弃**。这不是正式“删除导航”的产品决议；当前明确的是**暂不修补**，保留现状，先做文档/交接。
+| `MAP-01` | 退出导航后底图 POI / 单指拖动恢复 | ~~跨城搜索能力~~ → 现归 `SEARCH` 组 |
+| `MAP-04` | 导航中只显主路线（SDK JNI 缺失） | ~~搜索排序/精准度~~ → 现为 `SEARCH-01` |
+| `SEARCH-01` | 目的地搜索排序 / 子 POI / 交互 | — |
+| `O02` | 同进程长时连续导航性能（未定位） | 旧称 `NAV-09` |
 
 ---
 
-## 1. 导航（已冻结修补；保留记录）
+## 1. SDK / 商务硬边界（⛔ / ℹ️，不可按 Bug 处理）
 
-### NAV-01 导航中单指拖动地图无效
+| 项 | 状态 | 事实与证据 |
+|---|---|---|
+| **MAP-04 导航中只显主路线** | ⛔ SDK 硬边界 | `BNRouteGuider.setIsOnlyDisplayMainRoute` 的 Java 方法存在，但 `carnavi:9.0.2` 的 .so 未实现 JNI，真机抛 `UnsatisfiedLinkError`；调用已移除，改以 `setMultiRouteEnable(false)` + 气泡层清理抑制备选气泡。**不要再重新接入。** |
+| **NAV-18 商业高精车道级导航（HD Navi）** | ⛔ 商务权限边界 | 字节码证实 `IBNProfessionalNaviSetting.enableHdNavi(true)` 强校验 `BNaviAuthManager.hasHdNaviPermission()`（位掩码 `mAkPermission & 262144`）；当前普通 AK 鉴权回包 `ak_permission = 0`。已改用免费的「导航视角高度 → 近景 `20.0`」（`setFixedLevel`）触发标准矢量底图沥青路面与地面车道线。**不得在 UI 命名上误导为“车道级导航开关”。** |
+| **导航态 SDK 电子眼回调** | ⛔ 商务权限边界 | `carnavi:9.0.2` 的 `IBNaviListener.onCameraInfoChanged` 强校验 `hasCarCameraInfoPermission()`（`mAp & 4`），当前 AK 为 `0` 恒返回 `null`；`onSpeedUpdate` 无门控可下发道路限速；SDK 无区间测速回调。故导航态电子眼/区间改由巡航链路透出（见 `DECISIONS_AND_BOUNDARIES.md` §12.8）。 |
+| **CRUISE-02 巡航车道不显示** | ⛔ 关闭/不采购 | 巡航车道依赖百度车信 `lane_arrow`；百度明确为商业收费/授权能力，用户已决定不再讨论、不采购。**不是解析漏读，也不要写成“等待技术修复”。** 导航态 drawable 车道不受影响。 |
+| **导航地图原生红绿灯** | ℹ️ 用户接受现状 | `setMapTrafficLightEnable(true)` 仍保留，但真机确认地图无原生红绿灯灯态/倒计时；HUD 灯是独立链路。不作为承诺，也不要再写成待修 Bug。 |
+| **16 KB 页大小** | ℹ️ 兼容模式，非真正修复 | 6 个 arm64 原生库中 5 个已 16 KB 对齐，唯一不达标是百度导航库 `libapp_BaiduNaviApplib.so`（`0x1000`）。现用 `compileSdk 36` + `android:pageSizeCompat="enabled"` 让 Android 16 以兼容模式运行并抑制启动对话框；`targetSdk` 仍 34。真正修复需百度提供 16 KB 对齐版本。校验工具 `tools/check_16kb_alignment.py <apk>`，升级百度 SDK 后必须重跑。 |
+| **ENG-02 APK 含密钥** | ℹ️ 已知安全事实 | `BuildConfig` 内含 `HORIZON_AK` / `MIMO_API_KEY`（来自 `local.properties`）；调试包**不能外发**。公开发布包不含服务端 AK/SK（见 `IMPLEMENTATION_STATUS.md` §2）。 |
+| **个性化地图** | ⏸ 未排期 | 用户认可当前地图样式；`.sty` 不影响主页静态图，公开使用需审核/不能沿用标准审图号。不要自行开始重绘实验。 |
 
-- 现象：导航中双指缩放/旋转正常，单指平移无反应。
-- 复现：展开地图 → 搜索 → 开始导航 → 单指拖地图。
-- 影响：导航中不能自由看周边；但可通过「总览」或退出后浏览。
-- 定性：**当前架构的 SDK 能力边界**，不是开关写错。`ADD_MAP=false` + 外部 `TextureMapView` 时，导航引擎独占相机/平移；触摸确实到达地图（双指有效），`isScrollGesturesEnabled` 也确认开启，程序化 `setMapStatus` 也会被覆盖。
-- 证据：`MapScreen`/`BaiduNavSource`；2.9.2 文档 §7.1；2.9.3 实验（ADD_MAP=true）证明独立 SDK 地图可拖，但 2.9.3/2.10.0 已回退/留档。
-- 状态：ℹ️ 接受为限制；**不要列为待修 Bug**，除非重新立项“独立导航页”。
+---
 
-### NAV-02 退出导航后路线/图钉/配色/比例尺残留
+## 2. 已知缺口 / 未定位问题
 
-- 现象：退出导航返回地图/首页，仍显示导航配色、目的地图钉、路线/备选线、导航比例尺。
-- 复现：开始导航 → 退出（含 SDK 自己结束引导的情况）。
-- 根因（2.9.2 判断）：旧 `stop()` 把整段清理包在 `if (manager != null)` 里；`guideManager` 已 null 时整段跳过。
-- 2.9.2 处理：
-  - `stop()` 的 `post-destroy` 清理 + `sceneRevision++` **无条件执行**；
-  - `restoreCruiseScene` 清 `setLayerMode(BROWSE_MAP)`、`showLayer(ROUTE,false)`、终点图钉、车标、2D、浅色；
-  - 600ms 后 `verify` 再清一次。
-- 证据：`BaiduNavSource.stop()`、`MapSceneController.restoreCruiseScene()`；2.9.2 文档 §7.2。
-- 状态：**部分闭环（2.9.3/2.9.4）**：绿边/路线/原生气泡已清；底图 POI 与单指拖动仍为 SDK 边界（MAP-01）。
+| 项 | 状态 | 说明 |
+|---|---|---|
+| **O02 同进程长时连续导航卡顿** | ❌ 未定位、未修 | 现象：退出导航但不退 App，再次搜索新目的地进入导航会极卡，杀进程后恢复。短时二次导航冒烟正常（2.9.4）。可能方向（**未验证，不要当结论**）：百度 guide/native 引擎 `onDestroy` 后仍保留 GL/路线层/会话资源；`MapSceneController` 清理不彻底；监听器/guideView/TTS 生命周期未彻底释放。需真机 profiler/内存/GPU/`[SCENE]` 日志才能定位。 |
+| **ENG-05 2.9.2 开发日志与代码冲突** | ❌ 文档一致性问题 | `docs/VELORA_MAP_SPEC_2.9.2.md`（**不在本次整理范围**）仍写“导航地图红绿灯/只显主路线未启用”“`gradle.properties` 读 AK”，与代码事实不符；代码事实优先，该 spec 未改。见 `OPEN_QUESTIONS.md` Q-03。 |
 
-### NAV-03 2.9.1 退出后白屏
+---
 
-- 现象：退出导航后地图持续白屏，只能重启进程。
-- 根因：2.9.1 为清残留，在退出 0.9s 后重建 `TextureMapView`；销毁视图拆掉共享 GL 上下文，新视图拿不到帧。
-- 2.9.2 处理：**回滚重建**，恢复“同一个地图视图始终存在”。
-- 证据：2.9.2 文档 §7.3；`MapScreen` 当前无 `mapGeneration`/重建 effect。
-- 状态：✅ 代码已回滚/构建通过；2.9.2 **未真机**复验（但白屏回归的机制已明确）。
+## 3. 待真机 / 待真实道路验证（🟡）
 
-### NAV-04 导航默认比例尺“先对后缩”、车标贴底
+> **原则：以下各项均为“代码 + 单测通过”，未拿到真机/真实道路实测结果前不得标记为已验证。**
+> 「真机演示/室内冒烟」与「真实道路路测」是不同证据等级，不得互相替代。
 
-- 现象：进导航瞬间比例尺正确，约 1s 后缩小；车标在屏幕底部。
-- 根因（较可能）：`BNMapController.setLevel(18f)` 是导航档位，不是地图 zoom；按 zoom 直觉传 18 反而推远。
-- 2.9.2 处理：删除 start 中的 `setLevel`；onStart 后 1.2s 用地图 SDK `newLatLngZoom(target,17.5f)`，3.7s 打日志。
-- 证据：`MapScreen` 导航相机 effect；`MapSceneController.applyNaviZoom()` 未被调用。
-- 状态：ℹ️ **接受为已知边界**：2.9.4 未再调整比例尺；不列为待修 Bug。
+### 3.1 真实道路路测（P0）
 
-### NAV-05 导航地图原生红绿灯没有灯态/倒计时
+| 项 | 状态 | 待验证内容 |
+|---|---|---|
+| **NAV-19 导航态电子眼 / 区间测速 / 超速提醒**（`a19f41f`） | ✅ UI/动效/交互（Debug 演示页真机复测）/ 🟡 真实道路 | 真实道路上 `MergedBaiduProvider` 的 HTTP 巡航下发、顶部内嵌提醒栏、左下角竖向三卡、`SEVERE` 全屏四边红光与提示音、共享阈值联动 |
+| **CRUISE-06 HTTP 巡航：码值 53 / 丢星重置 / 过点淘汰**（`a19f41f`） | 🟡 | 实车经过单点测速与区间测速路段：确认 `53` 非测速过滤、丢星/隧道 >5s 恢复即时重查（不再空等 30s）、`PassedCameraTracker` 通过后约 25–40m 自动淘汰且路口等红灯不误删、不淘汰区间起终点（`rawType 5/9`） |
+| **CRUISE-03 区间测速** | 🟡 | 跨 link、终点缺失、60s cooldown、70% 速度覆盖率隐藏平均圆盘 |
+| **CRUISE-04 电子眼 800m / 无电子眼语义** | 🟡 | 800m 逐段验证；「无电子眼不标红」口径已确认 |
+| **CRUISE-05 HTTP 巡航 `lane_info` / 区间中点 / 残留 `cameraSpeedLimit` / 配额 302** | 🟡 | `287d06b`/`c33ea81` 代码 + 单测通过，待真机 |
+| **CRUISE-01 巡航红绿灯稳定性** | 🟡 | 倒计时是否仍抖动、胶囊首次出现距离是否稳定（300m 是上限不是保证） |
 
-- 现象：导航中地图上的红绿灯可能只有图标/没有灯态/没有倒计时；HUD 胶囊可能为空。
-- 代码事实（2.9.2）：
-  - `BaiduNavSource.startGuide()` 调用 `applyNaviDisplaySettings(true)`；
-  - 该方法调用 `BaiduNaviManagerFactory.getProfessionalNaviSettingManager().setMapTrafficLightEnable(true)`；
-  - stop 时置 false；
-  - `TrafficLightListener` 驱动 `NavHud` 的 `TrafficLightCapsule`。
-- **与开发日志冲突**：2.9.2 文档 §6/§7.5 说 `setMapTrafficLightEnable` “从未调用/未启用”；当前代码已调用。
-- 状态：ℹ️ **接受**：地图无原生红绿灯；HUD 灯独立链。2.9.4 不再要求修复。
-- 不要写成“百度不提供”，也不要写“已解决”；这是**用户接受现状**，不是功能修好。
+### 3.2 导航路试与语音（P0）
 
-### NAV-06 导航中仍显示备选路线
+| 项 | 状态 | 待验证内容 |
+|---|---|---|
+| **NAV-14 真实左右转图标/语音误判“直行”**（`5c8d497`） | 🟡 | 字节码已定位根因（运行时 `turnIconName` 为 `turn_*.png`，旧解析器未剥离前缀导致兜底 `STRAIGHT`），已补齐 96 种映射；**待真机路试** |
+| **NAV-15 起步 >500m 播报距离失真**（`5c8d497`） | 🟡 | 550–1000m 就近百米四舍五入 + `cue.key` 去重、501–549m 并入 500 桶；**待真机路试** |
+| **NAV-16 组合车道丢方向 / 箭头造型**（`5c8d497`） | 🟡 | `2cross`/`3cross` 解码与 `!isGray` 推荐态、丁字路口直角分叉箭头；**待真机路试** |
+| **NAV-13 进导航视角/比例尺顿挫跳变**（`5c8d497`） | 🟡 | 移除启动期冗余相机写入与重复主题刷新后的静止起步观感 |
+| **TTS-01 导航语音双来源 / 百度原生 4 档 / MiMo 5 音色** | ✅(室内冒烟+单测) / 🟡(听感) | 「精简播报」↔「百度原生（详细/简洁/仅警示/静音）」与 5 音色切换：队列衔接无截断、抢占打断自然、无残留拼音/音效占位词、退出导航立即停播；锁屏/切后台继续播报 |
 
-- 历史代码事实：2.9.2 曾在 `applyNaviDisplaySettings(true)` 调用 `setIsOnlyDisplayMainRoute(true)`；2.9.4 已因 JNI 缺失移除。
-- 2.9.2 文档 §6/§7.6 说“未启用”，与代码冲突。
-- 状态：⛔ **SDK 硬边界**：`carnavi:9.0.2` 未实现 `setIsOnlyDisplayMainRoute` JNI；调用已移除，接受现状。
+### 3.3 主题 / 设置 / 地图（P0–P1）
 
-### NAV-07 车道组合方向图标错误
+| 项 | 状态 | 待验证内容 |
+|---|---|---|
+| **THEME-01 导航深色模式无效**（`9db33d5`） | 🟡 | 字节码已定位根因并全链路修复（`BMThemeMode 21/1` + `switchDayOrDarkTheme` + 官方 `setDayNightMode` + `setMapType` 后重应用）；**待真机白天/夜间实测** |
+| **THEME-02 零百页/弹窗/开始导航按钮深色异常**（`9db33d5`） | 🟡 | 深色模式下无白底、无低对比度文字；冷启动恢复上次外观模式 |
+| **MAP-01 退出导航后底图 POI / 单指拖动恢复**（`09d23d3`） | 🟡 | 已改浏览态参数 `0`（`handleMapThemeAndScene(0,0)`/`setNaviMapMode(0)`/`removeNaviMapListener()` + `forceSetMapThemeScene(theme,0)`）；**待真机复验**。绿边/路线/原生气泡已在 2.9.4 验证；`09d23d3` 另补导航期 `setMultiRouteEnable(false)` 与气泡层清理（待复验）。**仍严禁重建 `TextureMapView`。** |
+| **NAV-10 导航闲置 2–3 分钟闪退（`BNGlide4`）**（`09d23d3`） | 🟡 | 真机已定位根因（缺 `glide:4.16.0` → `RGFullViewBtn` 抛 `NoClassDefFoundError` → `System.exit(10)`），已补依赖与 `NaviSdkDependencyTest`；**待真机复验** |
+| **UI-01 设置页触摸/穿透/零百闪退/返回滚回顶部** | 🟡 | `287d06b`/`0b18a2c`/`c6b614b` 代码已改；平台默认转场与设置页跟手度已真机复测通过（`a4f4f9f`），其余待复验 |
+| **UI-02 设置页/数据服务页转场掉帧**（`c6b614b`） | ✅/🟡 | 已改独立原生 Activity；跟手度已真机通过，GitHub 链接跳转待复验 |
+| **MAP-05 退出后立即再导航** | ✅/🟡 | 2.9.4 短时冒烟已验；长时连续导航见 §2 `O02` |
+| **F10 / F01 / G03** | 🟡 | 2.9.4 正常路径装机通过；极窄后台窗口、320ms 边界与真实道路 `loc.ts` 时钟假设顺路观察 |
+| **LOC-01 定位多源/三级** | 🟡 | `6ccbf0c` 补齐 `LocationOwnerGate` 共享生命周期；2.9.4 正常路径冒烟通过，室内/高架/隧道极端场景未测 |
+| **零百实车 0–100 精度** | 🟡 | 历史记录面板/展开分段/单删清空已真机复测（`b81fd2b`）；`6ccbf0c` 补定位引用计数与 FUSED 卫星数对齐并室内冒烟通过；实车精度待路测 |
+| **主页仪表与胶囊排版实车联调**（`a19f41f`） | ✅(演示页) / 🟡(实车) | 160 满表动态限速牌无裁切、主表锚定、贴底三档自适应已在 Debug 演示页真机复测；实车道路动态联调待路测 |
+| **CORE-01 并发 / `SecretStore` / FGS / TTS / `NavTrace`** | ✅(室内冒烟+单测) / 🟡(长时/室外) | B18（`6ccbf0c`）已完成瞬时异常保盘、算路回调护栏、`_state` 原子更新、`TtsPlayer` 离主线程 `prepare()` 与孤儿 WAV 清理、红绿灯 1Hz 去冻结、`CruiseUiState` 脱敏、零百定位引用计数；长时与室外待路测 |
 
-- 历史：2.6.2 的组合方向映射把「左+右」画成「直行+右转」，其他组合一律直行。
-- 2.9.0 修复：`laneGlyphFor()` 纯函数 + `LaneGlyph` 枚举；5 条单测锁定；几何/尺寸也做了修正。
-- 证据：`NavHud.kt` 的 `laneGlyphFor`/`LaneGlyph`；`LaneGlyphTest`；2.9.2 文档 §7.7。
-- 状态：✅ 单测确认映射；🟡 真机视觉未复验。
+---
 
-### NAV-08 导航 HUD 尺寸/布局
+## 4. 文档与代码一致性复核（2026-12-07，只读复核，未改代码）
 
-- 2.9.2 代码：转向图标 56dp、距离 40sp、车道盒 46×54dp/图标 32dp、速度 34sp、ETA 19/13sp、总览/退出 14sp；转向卡与车道行改为同一 Column 动态排列，避免固定 top 被压。
-- 证据：`NavHud.kt`；2.9.2 文档 §5/§9。
-- 状态：✅ **2026-11-19 用户确认“基本合适”**；不再调整。
+> 以下为本次文档整理时对照 v3.0.0 源码逐条核验发现的**技术债 / 文档偏差**，均**未修改代码**，仅登记以免下次误判。
 
-### NAV-09 同一 App 会话内第二次导航严重卡顿
+| 项 | 状态 | 事实 |
+|---|---|---|
+| **搜索附属设施降权的「门」意图判定** | ❌ 与 `DECISIONS_AND_BOUNDARIES.md` §2.14 描述的意图不符 | `data/search/SearchRanking.kt:43` 的 `AUXILIARY_INTENT_TOKENS` 含**裸字符 `"门"`**，而 `:85` 用 `q.contains(it)` 判定 → **任何含「门」的查询**（如「厦门」「澳门」「厦门北站」）都会被当作“用户明确要门/出入口”，从而**完全关闭附属设施降权**，外围停车场可重新压过主实体。现有单测以「中山门」「天安门」作为**名称**覆盖，未覆盖含「门」的**查询**。 |
+| **`RoadData.confidence` 无消费点** | ❓ 待决策 | `BaiduHorizonProvider.kt:602` 由 `pos.probability` 产出、`MergedBaiduProvider.kt:50-55` 合并，但全仓**无任何读取处** → 低概率绑路仍以 `isValid = true` 照常显示限速/相机。需决策：加概率门控，或明确记录「不做置信度门控」是刻意取舍。 |
+| **ENG-04 `MapSceneController.applyNaviZoom()` 死代码** | ❓ 技术债 | `MapSceneController.kt:332` 仍存在但无生产调用点；**不要在没有真机证据时重新接入**。 |
+| **`LimitTransitionDetector` 未实例化** | ℹ️ 死代码 | `domain/engine/LimitTransitionDetector.kt` 全仓仅有自身声明，无调用方。 |
+| **`JsonlDebugLogger` 未接线** | ℹ️ 未接线 | `BaiduCruiseProvider` 仅保留可空 `logger` 形参（`:41`），`main` 中从未构造；`ARCHITECTURE.md` 已标注为“可选”。 |
+| **`AppGraph.useRemote()` 已不存在** | ℹ️ 文档已更正 | 网关实现已按 Q-26 决策 A 删除，`DECISIONS_AND_BOUNDARIES.md` 现行版已不再声称其存在。 |
+| **无 Baseline Profile / `profileinstaller`** | ℹ️ 可选优化（未做） | v3.0.0 复核：任何 gradle 文件中均无 `profileinstaller` / `baselineProfile`，也无 macrobenchmark 模块。首次执行的 Compose 组合/布局/绘制代码仍走解释器→JIT。B19（`00f59f7`）已通过延后导航初始化 + `MapChrome` 预热消除可观测的首次展开掉帧，此项属进一步优化空间。 |
+| **release 签名不在仓库内** | ℹ️ 工程事实 | `app/build.gradle` 无 `signingConfigs`（全仓无 `signingConfig` 字符串），`assembleRelease` 产出未签名 APK；公开包签名是仓库外独立步骤。改动构建配置时不要假定 `gradlew assembleRelease` 可直接产出可分发包。 |
+| **单测基线 308 与源码一致** | ✅ 已核实 | 按源码统计 `@Test` 方法：`app/src/test` **304**（55 个文件）+ `app/src/testDebug` **4**（`CruiseDemoScenarioTest` / `NavAlertDemoScenarioTest`）= **308**，与文档基线一致；本次未重跑测试。 |
 
-- 现象（2026-11-19 用户真机，2.9.2）：
-  1. 第一次导航流畅；
-  2. 退出导航，但**不退出 App**；
-  3. 直接搜索新目的地、再次进入导航 → 特别特别卡，几乎不可用；
-  4. 杀掉 App/重启后再导航 → 恢复正常。
-- 影响：连续导航基本不可用；用户需要重启 App 规避。
-- 当前状态：🟡 **短时二次导航冒烟正常（2.9.4）；长时连续导航卡顿仍未定位、未修（O02）**。
-- 已确认边界：
-  - 不是“第一次进入导航”的启动崩溃/缺依赖问题；第一次正常；
-  - 可能与 NAV-02（退出残留/引擎未复位）同源，但**未证实**；
-  - 重启 App 恢复，说明与**进程内导航/地图/GL/路线资源未彻底释放或二次会话复用**有关，而不是路线数据/搜索本身。
-- 可能方向（未验证，不要当结论）：
-  - 百度导航 guide/native 引擎 `onDestroy` 后仍保留 GL/路线层/会话资源，第二次 `onCreate` 复用半释放上下文；
-  - `MapSceneController` 的路线/图层清理不完整，导致第二次导航叠加残留图层；
-  - `NavHud`/`TtsPlayer`/监听器/guideView 生命周期未彻底释放（`TtsPlayer` 在 `MapChromeHost` 用 `remember` 持有，导航结束不 release）；
-  - 搜索预览 `TextureMapView` 与常驻地图/导航引擎的二次会话时序。
-- 不要写成“性能优化”就完事；这是可复现的功能级 Bug，需真机 profiler/内存/GPU/`[SCENE]` 日志才能定位。当前只记录。
+---
 
-## 2. 巡航/红绿灯/区间
+## 5. 已修复并已验证的历史（索引）
 
-### CRUISE-01 巡航红绿灯倒计时跳动/胶囊时机
-
-- 2.3.8：红/黄/绿 + 倒计时用户真机确认显示。
-- 2.3.9：倒计时改用百度 `timestamp`；`static_lamp_search` 发当前+前向轨迹点；空结果清灯。
-- 2.9.2：`TrafficLightCapsule` 灯点/字号放大（9/13dp、14.5/18sp）。
-- 状态：✅ 2.3.8 显示；🟡 2.3.9/2.9.2 稳定性/时机/视觉未真机。
-- 限制：300m 是上限；`static_lamp_search` 不是 2km 前向探路，首次出现距离不保证。
-
-### CRUISE-02 巡航车道不显示
-
-- 现象：巡航底部没有车道胶囊。
-- 根因：超视距 WS 不下发 `lane_arrow`；HTTP 巡航 `lane_info=0`；百度车信为授权/商务能力。
-- 证据：历史日志 + 百度工单回复（“授权内用户/商务”）；`BaiduHorizonProvider`/`BaiduCruiseProvider` 无可用车道数据。
-- 状态：⛔ **关闭/不采购**：百度明确商业收费，用户不再讨论；未改解析、未标记已修复。导航态 drawable 车道不受影响。
-
-### CRUISE-03 区间测速
-
-- 2.3.8 新增 `IntervalTracker`：起点 rawType=5、终点 rawType=9；APPROACH/INSIDE/NONE；平均速/剩余距离/60s cooldown；6 项单测。
-- 状态：🟡 代码完成，未真机；跨 link、终点缺失、cooldown 需路测。
-
-### CRUISE-04 电子眼 800m/无电子眼语义
-
-- 800m 门控：`CAMERA_ALERT_RANGE_M=800`；区间 INSIDE 强制显示。
-- 无电子眼不标红：`OverspeedDetector` 返回 NORMAL；用户已确认。
-- 状态：🟡 800m 未真机逐段验证；无电子眼语义已确认。
-
-## 3. 搜索/地图/定位
-
-### MAP-01 跨城搜索能力
-
-- 2.9.2 `NavSearchScreen` 改为 nearby + nationwide suggestion 并行合并，30 条上限、2.5s 超时、seq 丢弃过期。
-- 状态：✅ **2026-11-19 用户确认跨城搜索可以**；但排序/精准度问题另见 MAP-04。
-
-### MAP-02 路线预览比例尺
-
-- 2.9.2 `MapScreen` 用 `newLatLngBounds(bounds, fitW, fitH)`，fitW/H=view 尺寸-28dp×2，记录 `[FIT] applied/zoom`。
-- 状态：🟡 代码完成，未真机；看 18km 路线 zoom 是否约 13–14、切路线是否不再“越来越近”。
-
-### MAP-03 导航中单指拖动
-
-见 NAV-01；不重复。
-
-### LOC-01 定位多源/三级
-
-- 2.8.0：fused/gps/network，tier→accuracy→recency，sticky；`LocationQuality` 有单测。
-- 状态：🟡 2.8.0 已提交；2.9.2 未真机复验 indoor/高架/隧道。
-
-### MAP-04 搜索排序/精准度
-
-- 现象（2026-11-19 真机）：
-  1. 搜“健身房”，1km 内的目标没有排在前面，几百公里外另一个城市的健身房排在前面，要拉到列表底部才看到近的；
-  2. 搜“充电”，2.3km 的结果排在 1.1km 的结果之前；对“充电”这种目的地类型高度相关、范围很广的关键词，用户预期**距离优先于泛相关度**。
-- 当前实现：`NavSearchScreen` 将 nearby（距离升序）与 nationwide suggestion 合并；本地噪声时全国结果置顶；合并上限 30。代码的具体排序权重需在修复时再核对。
-- 影响：跨城能力可用，但“附近优先”的产品预期不成立；驾驶场景下会误导用户选远处地点。
-- 状态：✅ **已真机验收通过（2026-12-05，`e2106a9`）**：双模式排序（地标缩写尊重百度顺位并降权未请求附属子点、泛品类距离优先）+ 子 POI 芯片 + 18 条搜索单测。
-
-## 4. 工程/配置/安全
-
-### ENG-01 版本控制/基线
-
-- 当前分支 `main`（**v3.0.0 / 38 发版准备**，功能代码至 `00f59f7`）；历史发行 tag `v2.9.5`（`d589dcd`）/`v2.9.4`/`v2.9.3`/`v2.9.2`；本机另有 `backup/full-audit-20261203`。
-- 状态：✅ 2.9.2 起已纳入规范 Git 提交（历史未提交风险已消除）。
-
-### ENG-02 APK 含密钥
-
-- `BuildConfig.HORIZON_AK` / `MIMO_API_KEY` 来自 `local.properties`，会进 APK。
-- 状态：ℹ️ 已知安全事实；APK 不能外发。
-
-### ENG-03 旧 `directAk` 可能覆盖新默认
-
-- `SettingsRepository` 的 `directAk` 优先读 noBackup 的已保存值，再回退 `BuildConfig.HORIZON_AK`；设置页已无 AK 输入。
-- 状态：✅ **已补重置入口（Q-25/E03）**：设置→关于“重置巡航 AK 为内置”；旧设备切源待日常观察。
-
-### ENG-04 `MapSceneController.applyNaviZoom()` 未被调用
-
-- 该方法仍存在，但 start 不再调用；当前使用 `MapScreen` 的 `newLatLngZoom(17.5)`。
-- 状态：❓ 技术债/死代码；不要在没有真机证据时重新接入。
-
-### ENG-05 2.9.2 日志与代码冲突
-
-- 日志 §6/§7.5/§7.6 说导航地图红绿灯/只显主路线“未启用”；当前代码已调用两者。
-- 状态：❌ 文档一致性问题；已在 OPEN_QUESTIONS 记录。代码事实优先，效果待真机。
-
-## 5. 已确认不是问题 / 已回退
-
-- 2.9.1 地图重建：已回滚，见 NAV-03。
-- 2.9.3 `ADD_MAP=true` 最小验证：五类问题，已作废/留档；不是当前基线。
-- 2.10.0 独立 `NavActivity`：已回退/留档；不是当前基线。
-- “导航闪退无栈”的根因：RxJava 1.x 缺失；2.4.1 已修，`NaviSdkDependencyTest` 守护。不要把 `add_map`/SUCCESS 时序重新当根因。
-- 车道 drawable 映射：2.9.0 已用纯函数+单测修正；不是“当前未修”。
-
-## 6. 冻结前的验收顺序（仅历史参考）
-
-1. 退出导航复位（NAV-02）与白屏（NAV-03）；
-2. 默认比例尺/车标（NAV-04）；
-3. 导航原生红绿灯/备选路线（NAV-05/06）——同时确认是否重复/副作用；
-4. 2.3.9 红绿灯倒计时/胶囊（CRUISE-01）；
-5. 区间/800m（CRUISE-03/04）；
-6. 搜索排序/路线 fit（MAP-04/02）；
-7. 定位三级（LOC-01）。
-
-> 2026-11-19 起用户明确不修补 Bug；以上顺序只说明当时的验证计划，不代表现在要继续修。
+以下条目**已修复且有验证证据**，正文已冷归档至 `archive/BUG_TRACKER_2.9.2_TO_2.9.5.md` §0.1（含提交、日期与验证方式）：`NAV-11`（导航中单指拖动 `yOffset` + 总览退出竞态，`b81fd2b` 真机复测通过）、`NAV-12`（导航 HUD 重叠，`5c8d497`+`b81fd2b` 真机通过）、`NAV-17`（总览↔跟随高度漂移，`b81fd2b` 真机通过）、`SEARCH-01`（地标缩写霸榜，`e2106a9` 真机验收）、`SEARCH-02`（路线终点圆点，`e2106a9` 真机验收）、`UI-03`（主页限速牌裁切/胶囊顶起/车道双干，`a19f41f` 演示页真机通过）、`UI-04`（冷启动首次展开小地图掉帧，B19 `00f59f7` 真机冷启动实测通过）、`F02`（真实导航/演示互斥）、HTTP 302 静止节流与 `[AUTH]` 脱敏（单测确认）、`exp/nav-activity` 实验结项（失败归档，结论：独立 NavActivity 方向禁止重蹈）。

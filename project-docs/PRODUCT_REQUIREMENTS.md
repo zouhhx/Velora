@@ -1,6 +1,6 @@
 # PRODUCT_REQUIREMENTS.md — 产品定位、功能需求与当前验收状态
 
-> 版本基线：**v3.0.0 / versionCode 38** 发版准备（2026-12-06，功能代码至 `00f59f7`）。
+> 版本基线：**v3.0.0 / versionCode 38**（发行 tag `v3.0.0` → `069c57f`，2026-12-07 整理）。
 > 本文只写“产品要什么/现在做到什么”；技术实现见 `ARCHITECTURE.md`，Bug 见 `BUG_TRACKER.md`，未决问题见 `OPEN_QUESTIONS.md`。
 
 ---
@@ -164,7 +164,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 | 设置/TTS 与多模式播报 | DataStore + MiMo + `IBNOuterTTSPlayerCallback` | ✅(室内+单测)/🟡 | `5c8d497` 新增精简/百度原生（4 档）切换、MiMo 5 音色、清洗与顺序队列单测；`6ccbf0c` 将 `MediaPlayer.prepare()` 移出主线程并补齐孤儿 WAV 清理及 `SecretStore`/`CruiseUiState` 脱敏保盘（2026-12-06 室内冒烟通过，长时路试听感待实测） |
 | 诊断导出 | NavTrace/NavDiagActivity | 🟡 | 代码存在；诊断日志已多次成功导出 |
 
-> **2026-12-06 状态结论**：`app/build.gradle` 已升级至 **v3.0.0（versionCode 38）**（待 HTML 展示页与 `README.md` 更新后统一打 `v3.0.0` tag 推送）；累计合入 B9–B19 全量演进，公开 Release 包 `D:/1/Velora-v3.0.0-public.apk` 已完成 16 KB 对齐、原签名证书校验与无服务端 AK/SK/Debug 页核验；真实道路 HTTP 巡航电子眼、区间测速与已驶过淘汰待实车路测；全量单测 **308** 条（306 通过 / 2 真网跳过 / 0 失败）。
+> **2026-12-07 状态结论**：`app/build.gradle` = **v3.0.0（versionCode 38）**，发行 tag `v3.0.0` → `069c57f` 已打并推送，GitHub Release 已上线；累计合入 B9–B19 全量演进；公开 Release 包（工作区父目录 `Velora-v3.0.0-public.apk`，不纳入 Git）已完成 16 KB 对齐、原签名证书校验与无服务端 AK/SK/Debug 页核验；**真实道路 HTTP 巡航电子眼、区间测速与已驶过淘汰仍待实车路测**；全量单测 **308** 条（306 通过 / 2 真网跳过 / 0 失败；`app/src/test` 304 + `app/src/testDebug` 4）。逐批实施明细见 `archive/IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md`。
 
 ## 4. 非目标 / 明确不做
 
@@ -189,4 +189,4 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 
 - 真机确认 > 单测 > 代码存在。
 - 任何“已修复”必须注明版本、日期、验证方式；没有真机证据的只能写“代码完成，未验证”。
-- 2.9.4 已完成装机冒烟，但不是逐项正式道路验收；未覆盖项见 POST/HANDOFF。
+- 2.9.4 已完成装机冒烟，但不是逐项正式道路验收；未覆盖项见 `BUG_TRACKER.md` §3 与 `HANDOFF.md` §3。

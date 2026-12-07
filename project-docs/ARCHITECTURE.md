@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：**v3.0.0 / versionCode 38** 发版准备（2026-12-06，代码演进至 `00f59f7`）。
+> 基线：**v3.0.0 / versionCode 38**（发行 tag `v3.0.0` → `069c57f`，2026-12-07 整理）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -41,18 +41,18 @@ AppGraph (direct-only)
 |---|---|---|
 | `ui/` | Activity、Compose 屏幕、ViewModel、主题 | `MainActivity`、`CruiseScreen`、`CruiseViewModel`、`SettingsActivity`、`DataServicesActivity`、`SettingsScreen`、`MapScreen`、`ThemePolicy`、`Theme`、`Color` |
 | `ui/nav/` | 导航 HUD/搜索/启动门控 | `NavHud`、`NavSearchScreen`、`NavStartGate` |
-| `ui/component/` | 可复用视觉组件 | `SpeedGauge`、`LimitSign`、`LaneGuide`、`CameraCapsule`、`TrafficLightCapsule`、`IntervalAvgCircle`、`MapBackdrop` |
+| `ui/component/` | 可复用视觉组件 | `SpeedGauge`、`LimitSign`、`LaneGuide`、`CameraCapsule`、`TrafficLightCapsule`、`IntervalAvgCircle`、`MapBackdrop`、`SlmSwitch`、`SlmSegmented`、`SlmDialog`、`SlmToast`、`SlmTopBar`（规范见 `DESIGN_SYSTEM.md`） |
 | `provider/` | 数据提供者接口/合并 | `SpeedLimitProvider`、`NoOpProvider`、`MergedBaiduProvider` |
 | `provider/baidu/` | 百度 HTTP/超视距/lamp 实现 | `BaiduCruiseProvider`、`BaiduHorizonProvider`、`BaiduMappers`、`LampDynamicClient`、`CruiseRequestPolicy` |
 | `data/location/` | 多源定位与可用性 | `MultiSourceLocationSource`、`LocationRepository`、`LocationQuality` |
 | `data/nav/` | 导航桥接/启动门控/相机策略 | `BaiduNavSource`、`MapSceneController`、`NavCameraConfig`、`GuideStartGate`、`LaneDrawableMapper`、`NavSentinels`、`NavTrace` |
-| `data/map/baidu/` | 百度地图初始化/协议/缓存/时间门控 | `BaiduMapSdk`、`BaiduCruiseApi`、`HorizonProtocol`、`HorizonLocStamp`、`MapImageCache`、`CoordUtil` |
+| `data/map/baidu/` | 百度地图初始化/协议/缓存/时间门控 | `BaiduMapSdk`、`BaiduCruiseApi`、`BaiduHorizonProtocol`、`HorizonLocStamp`、`MapImageCache`、`CoordUtil` |
 | `data/settings/` | DataStore 与加密凭据存储 | `SettingsRepository`、`SecretStore`、`AppSigningInfo`、`SecretRedaction`、`GatewaySettingsMigration`（仅迁移） |
 | `data/search/` | 搜索模型/子POI/历史/双模式排序 | `SearchPlace`、`SearchChildPlace`、`SearchHistoryStore`、`SearchRanking` |
 | `data/tts/` | MiMo 语音与播报调度 | `TtsPlayer`、`NavSpeaker`、`NavVoiceText`、`VoiceConfig`、`NativeTtsDispatcher` |
 | `data/audio/` | 超速提示音 | `BeepPlayer` |
 | `domain/model/` | 数据模型 | `RoadData`、`GpsSample`、`TrafficLightInfo`、`IntervalSnapshot`、`NavUiState`、`Lane`、`CameraInfo` |
-| `domain/engine/` | 纯逻辑 | `OverspeedDetector`、`SpeedFilter`、`IntervalEngine`、`IntervalTracker`、`NavAlertResolver`、`PassedCameraTracker`、`TrafficLightResolver`、`LimitTransitionDetector`、`DistanceFormat` |
+| `domain/engine/` | 纯逻辑 | `OverspeedDetector`、`SpeedFilter`、`IntervalEngine`、`IntervalTracker`、`NavAlertResolver`、`PassedCameraTracker`、`TrafficLightResolver`、`DistanceFormat`（`LimitTransitionDetector` 为**死代码**，全仓无实例化） |
 | `service/` | 前台巡航服务 | `CruiseService` |
 | `di/` | 依赖装配 | `AppGraph` |
 
@@ -194,7 +194,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `HorizonDiagActivity`（debug）：超视距/lamp 诊断。
 - `NavAlertDemoActivity` / `CruiseDemoActivity`（debug，`app/src/debug/java/.../diag/`）：仅 Debug 构建可见的导航提醒（8 段）与主页巡航胶囊（10 段）沉浸式演示沙盒，直接复用生产 `NavAlertResolver` / `NavHud` / `CruiseContent` / `BeepPlayer` 与实时 Settings，零侵入正式巡航/导航状态机。
 - 以上入口均隐藏于：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」。release 构建不含这四个 Activity。
-- `JsonlDebugLogger`：可选的 JSONL 调试日志（设置 `debugLog`）。
+- `JsonlDebugLogger`：**当前未接线**（`BaiduCruiseProvider` 仅保留可空 `logger` 形参，`main` 中从未构造）。
 
 ### 3.9 零百性能测试（独立功能）
 
@@ -213,7 +213,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 | `rxjava:1.3.8` | 导航引导页 `RGBottomSheet` 的 `BehaviorSubject` | **不能移除**；缺失会 `NoClassDefFoundError` + `System.exit(10)`（`NaviSdkDependencyTest` 守护） |
 | `glide:4.16.0` | `BNGlide4`（`RGFullViewBtn` 闲置 2–3 分钟图标加载） | **不能移除**；缺失会 `NoClassDefFoundError: RequestOptions` + `System.exit(10)`（`NaviSdkDependencyTest` 守护） |
 | `okhttp:4.12` | HTTP/WS/lamp/TTS | — |
-| Compose BOM 2024.06.00 | UI | — |
+| Compose BOM 2025.12.00 | UI（Compose 1.10 / Material3 1.4） | — |
 | DataStore 1.1.1 + security-crypto 1.0.0 | 设置与加密密钥存储 | — |
 | Lottie 3.6.0 | 动画资产（如使用） | — |
 
@@ -229,10 +229,10 @@ providerFlow.flatMapLatest { observeRoadData() }
 ## 6. 工程/构建
 
 - `applicationId`/`namespace` 固定 `com.zouhu.speedlimit`；改包名或签名会让百度 AK 失效。
-- `minSdk 26`、`targetSdk 34`、`compileSdk 36`；`arm64-v8a` 单 ABI；debug/release 均 `minifyEnabled false`。
-- `build.ps1` → `dist/Velora-preview-debug.apk`；`test.ps1` → `testDebugUnitTest`。
-- 当前开源发行基线：`2.9.5/37`（tag `v2.9.5`）；无 remote。
-- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，当前以 `v2.9.5` 为准。
+- `minSdk 26`、`targetSdk 34`、`compileSdk 36`；`arm64-v8a` 单 ABI；debug/release 均 `minifyEnabled false`；**仓库内无 `signingConfigs`**（公开包签名是仓库外独立步骤）。
+- `build.ps1` → `dist/Velora-preview-debug.apk`；`test.ps1` → `testDebugUnitTest`；开发验证构建用 `gradlew.bat assembleDebug`。
+- 当前发行基线：**3.0.0 / 38**（tag `v3.0.0` → `069c57f`）；远端 `origin` = `https://github.com/zouhhx/Velora.git`。
+- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，当前以 `v3.0.0` 为准。
 
 ## 7. 架构边界（不要误判为 Bug）
 
@@ -243,6 +243,6 @@ providerFlow.flatMapLatest { observeRoadData() }
 5. **不要在 Compose 父容器消费 `PointerEventPass.Final`**：会破坏子控件点击与滚动；应使用 `.pointerInput(Unit) {}` 或独立 Activity。
 6. **巡航车道不等于导航车道**：巡航依赖车信 `lane_arrow`（未授权）；导航用 drawable mapper。
 7. **共享引擎**：导航退出必须按 `appDark` 清理图层/场景并复位 `TextureMapView` 控制器。
-8. **架构描述不等于验收**：post-v2.9.5 全部代码改动目前为单测/编译通过，仍待真机实测。
+8. **架构描述不等于验收**：本文只描述结构；各项的验证状态与证据等级统一见 `BUG_TRACKER.md` §3 与 `HANDOFF.md` §3（多项已真机复测通过，其余为代码 + 单测通过、待真机/真实道路验证）。
 9. **启动门控**：`GuideStartGate` 要求宿主 RESUMED；`NavStartGate` 管 320ms token。
 10. **长时重复导航性能未解决**：短时二次导航冒烟正常，但同进程长时间连续导航仍可能卡顿（O02）；未定位、未修。
