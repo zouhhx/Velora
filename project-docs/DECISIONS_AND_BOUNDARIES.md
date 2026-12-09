@@ -140,7 +140,7 @@
 - 当前发行基线：**3.0.0（versionCode 38）**，发行 tag `v3.0.0` → `069c57f`（v3.0.0 发版提交），GitHub Release 已上线；历史 tag `v2.9.5`（`d589dcd`）/ `v2.9.4`/`v2.9.3`/`v2.9.2` 保留。
 - **2.10.0 已跳过**（版本号由 `2.9.5` 直接升至 `3.0.0`）；后续版本不得使用 `2.10.0`。
 - 远端：`origin` = `https://github.com/zouhhx/Velora.git`。
-- 公开发行包 `Velora-v3.0.0-public.apk`（工作区父目录，已上传 GitHub Release，不纳入 Git）：`debuggable=false`，按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，沿用原签名 SHA-1）；**Git 源码仓库仍严格保持零密钥**。
+- 公开发行包 `Velora-v3.0.0-public.apk`（已上传 GitHub Release 存档，本地不保留，不纳入 Git）：`debuggable=false`，按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，沿用原签名 SHA-1）；**Git 源码仓库仍严格保持零密钥**。
 - 开发暂告一段落；**未验证项不得写成已解决**，后续只在实车道路数据齐备后重启道路项。
 
 ### 2.16 开源凭据与高级服务降级

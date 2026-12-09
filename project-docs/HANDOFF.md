@@ -1,7 +1,7 @@
 # HANDOFF.md — Velora 开发交接基线（v3.0.0 / versionCode 38）
 
 > 版本：`app/build.gradle` = **3.0.0 / versionCode 38**；发行 tag **`v3.0.0` → `069c57f`**（v3.0.0 发版提交，GitHub Release 已上线），基于历史 tag `v2.9.5` / `d589dcd` 累计完成 B9–B19 共 11 批演进；`2.10.0` 按既定规则跳过。
-> 产物：公开发布包 `Velora-v3.0.0-public.apk`（工作区父目录，已上传 GitHub Release `v3.0.0`，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变，**不纳入 Git**）；本机调试包 `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖。
+> 产物：公开发布包 `Velora-v3.0.0-public.apk`（已上传 GitHub Release `v3.0.0` 存档，本地已清理，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变，**不纳入 Git**）；本机调试包按需由 `gradlew.bat assembleDebug` 生成（`app/build/outputs/apk/debug/app-debug.apk`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖。
 > 自动化：JVM **308 / 306 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 304 + `app/src/testDebug` 4）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` **只读不改**。
 
@@ -16,10 +16,10 @@ v3.0.0 **已正式发版**。在 `v2.9.5` 基础上累计完成：全量四模�
 
 | 项 | 值 |
 |---|---|
-| 分支 / 发版提交 / tag | `main` / `069c57f`（v3.0.0 发版提交；此后 `main` 仅含文档整理与根 `README.md` 更新，无功能代码变更） / **`v3.0.0`（38）** |
+| 分支 / 发版提交 / tag | `main` / `069c57f`（v3.0.0 发版提交；此后 `main` 推进至 `8daf10c`，含文档整理、Apple 风格展示短片上线与精简 `README.md`，无功能代码变更；`docs/` 下有本地未跟踪短片草稿，不推送） / **`v3.0.0`（38）** |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git` |
 | 历史发行 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；`v2.9.4` / `v2.9.3` / `v2.9.2` 保留 |
-| 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档 |
+| 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档；旧公开快照分支 `public-main` 已于 2026-12-09 删除 |
 | 自动化验证 | JVM **308 / 306 passed / 0 failures / 2 live skipped**；`assembleRelease` 通过 |
 | instrumentation | `NavStartWindowTest`（2.9.4 SM-S9210 历史 4/4；UI 重构阶段未重跑） |
 | 发布包签名 | 仓库内**无 `signingConfigs`**；公开包签名是仓库外独立步骤（`OPEN_QUESTIONS.md` Q-31） |

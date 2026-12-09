@@ -1,7 +1,7 @@
 # Velora 项目文档
 
 > 本目录是 **Velora 项目的长期知识库（当前发行版本 v3.0.0 / versionCode 38，tag `v3.0.0` → `069c57f`）**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-12-07**（文档大瘦身与冷热归档：UI 重构总纲、v2.9.2→v3.0.0 实施明细、2.9.2 时代 Bug 正文 / 问题集 / 决策已冷归档；主目录仅保留 v3.0.0 现行内容）。
+> 最后核对时间：**2026-12-09**（同步展示短片上线、公开包与调试包本地清理及本地分支现状；2026-12-07 已完成文档大瘦身与冷热归档，主目录仅保留 v3.0.0 现行内容）。
 > 依据：当前工作区代码 + `git log/status` + 冷归档历史文档。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -9,7 +9,8 @@
 
 ## 0. UI 演示与截图
 
-- **交互式 UI 演示**：[`../docs/index.html`](../docs/index.html)（v3.0.0 版，单文件、零依赖；桌面左右分栏，手机上下自适应）。
+- **在线产品短片**：[`../docs/index.html`](../docs/index.html)（Apple 风格网页产品短片，GitHub Pages 主入口）；旧交互式 UI 演示已归档至 [`../docs/interactive.html`](../docs/interactive.html)。
+- **百度 AK 申请图解**：[`../docs/BAIDU_AK_GUIDE.md`](../docs/BAIDU_AK_GUIDE.md)。
 - **GitHub Pages**：仓库 Settings → Pages → Source 选 `main` 分支的 `/docs` 目录。
 - **截图**：`../docs/images/`（v3.0.0 统一浅色产品演示图 12 张 + 百度控制台参考图 5 张）。
 - 演示页与截图**不得**包含真实车牌、住址、账号或密钥。
@@ -28,14 +29,14 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | **3.0.0 / versionCode 38**（`2.10.0` 已跳过）；发行 tag `v3.0.0` → `069c57f`（v3.0.0 发版提交），GitHub Release 已上线 |
+| 当前版本 | **3.0.0 / versionCode 38**（`2.10.0` 已跳过）；发行 tag `v3.0.0` → `069c57f`（v3.0.0 发版提交），GitHub Release 已上线；此后 `main` 推进至 `8daf10c`（文档整理、展示短片上线与精简 README，无功能代码变更） |
 | 历史发行 tag | `v2.9.5`（`d589dcd`）；`v2.9.4` / `v2.9.3` / `v2.9.2` 保留；2.9.2 代码基线 commit `bbdc2a6` |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI；`pageSizeCompat="enabled"` 兼容百度 4 KB 导航库 |
 | 自动化基线 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 304 + `app/src/testDebug` 4）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4） |
-| 公开发行包 | `Velora-v3.0.0-public.apk`（工作区父目录，不纳入 Git；118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与 Debug 页，签名 SHA-1 不变；Git 源码保持零密钥） |
-| 调试包 | `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物 |
-| 工作区 | `main` 干净；本机备份分支 `backup/full-audit-20261203`；`exp/nav-activity` 已结项归档 |
+| 公开发行包 | `Velora-v3.0.0-public.apk`（已上传 GitHub Release `v3.0.0` 存档，本地已清理，不纳入 Git；118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与 Debug 页，签名 SHA-1 不变；Git 源码保持零密钥） |
+| 调试包 | 按需经 `gradlew.bat assembleDebug` 本地构建（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖 |
+| 工作区 | `main` 已同步 `origin/main`（`docs/` 下有本地未跟踪短片草稿，不推送）；本机保留备份分支 `backup/full-audit-20261203`、`exp/nav-activity`（已结项归档）；旧公开快照分支 `public-main` 已于 2026-12-09 删除 |
 | 近期真机验收 | B19 冷启动首次展开小地图流畅度（`00f59f7`，真机冷启动实测通过）；B18 加固（`6ccbf0c`，室内冒烟通过）；导航态与主页 UI/动效/交互（`a19f41f`，经 Debug 双演示页真机复测通过）；零百历史/一键回正/路况开关/导航 HUD/总览相机/视角高度（`b81fd2b`）；搜索排序与终点圆点（`e2106a9`）；设置页跟手度（`a4f4f9f`） |
 | **待真实道路路测** | 导航态 HTTP 巡航电子眼 / 区间测速 / `PassedCameraTracker` 过点淘汰、码值 `53` 过滤、丢星恢复重查；实车 0–100 精度；其余见 `BUG_TRACKER.md` §3 |
 

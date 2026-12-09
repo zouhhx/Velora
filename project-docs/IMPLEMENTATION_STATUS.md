@@ -24,9 +24,9 @@
 | 发行 tag | `v3.0.0` → `069c57f`（v3.0.0 发版提交）；历史 tag `v2.9.5`（`d589dcd`）/`v2.9.4`/`v2.9.3`/`v2.9.2` 保留 |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git`（GitHub Release 已上线） |
 | 自动化基线 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites，含 `testDebug`）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 4/4 为 2.9.4 历史记录。**本次文档整理未重跑任何测试**，该数字沿用 2026-12-06 记录值 |
-| 公开发行包 | `Velora-v3.0.0-public.apk`（位于工作区父目录，已上传 GitHub Release `v3.0.0`，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，**不含** `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变；不纳入 Git，Git 源码保持零密钥） |
-| 本机调试包 | `app/build/outputs/apk/debug/app-debug.apk`（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖 |
-| 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档 |
+| 公开发行包 | `Velora-v3.0.0-public.apk`（已上传 GitHub Release `v3.0.0` 存档，本地已清理，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，**不含** `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变；不纳入 Git，Git 源码保持零密钥） |
+| 本机调试包 | 按需经 `gradlew.bat assembleDebug` 本地构建（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖 |
+| 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档；旧公开快照分支 `public-main` 已于 2026-12-09 删除 |
 
 ### 2.1 v3.0.0 由哪些批次组成（摘要，明细见归档）
 
@@ -61,9 +61,9 @@
 > 新批次在此追加，格式沿用归档文件的「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式。
 > 记录时必须写明：提交 hash、日期、涉及符号、**证据等级**（单测 / 室内冒烟 / 真机演示 / 真实道路路测），以及未验证项的去向（`BUG_TRACKER.md` 或 `OPEN_QUESTIONS.md`）。
 
-### 4.1 待办（截至 2026-12-07）
+### 4.1 待办（截至 2026-12-09）
 
 - 无新增实施批次；v3.0.0 已发版。
-- `main` 在发版提交 `069c57f` 之后仅含文档整理（本次 `project-docs/` 瘦身与冷热归档）与根 `README.md` 更新，**无功能代码变更**。
+- `main` 在发版提交 `069c57f` 之后仅含文档整理（`project-docs/` 瘦身与冷热归档）、Apple 风格产品短片上线（`docs/index.html`，旧交互演示归档至 `docs/interactive.html`）、新增 `docs/BAIDU_AK_GUIDE.md` 与根 `README.md` 精简（`c78ac71` / `8daf10c`），**无功能代码变更**。
 - 未决与待真实道路验证项统一维护在 `OPEN_QUESTIONS.md`（未决/待验证）与 `BUG_TRACKER.md`（已知限制 / SDK 硬边界 / 待路测）。
 - 发版后待办见 `HANDOFF.md` §3。
