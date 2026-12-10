@@ -44,6 +44,8 @@ public final class ZeroHundredSession {
     private static final long ACCEL_CONFIRM_NS = 2_000_000_000L;
     private static final double ACCEL_THRESHOLD_MPS2 = 1.2;
     private static final double GYRO_MAX_RAD_S = 0.8;
+    private static final double FINISH_CONFIRM_MAX_DROP_KMH = 12.0;
+    private static final double MAX_FINISH_CROSSING_ACCEL_MPS2 = 25.0;
 
     private final List<GnssFix> roll = new ArrayList<>();
     private final List<TestSample> samples = new ArrayList<>();
@@ -77,6 +79,7 @@ public final class ZeroHundredSession {
 
     private long accelSustainStartNs;
     private boolean assistCandidateActive;
+    private long assistOnsetNs;
     private long assistCandidateNs;
     private long assistDeadlineNs;
     private double assistPeak;
@@ -122,6 +125,7 @@ public final class ZeroHundredSession {
         if (!enabled) {
             accelSustainStartNs = 0L;
             assistCandidateActive = false;
+            assistOnsetNs = 0L;
             assistDeadlineNs = 0L;
         }
         notifyUpdate();
@@ -168,6 +172,22 @@ public final class ZeroHundredSession {
 
     public double getLastSpeedKmh() {
         return lastSpeedKmh;
+    }
+
+    public double getMaxRunSpeedKmh() {
+        return maxRunSpeedKmh;
+    }
+
+    /**
+     * Live interpolated 0–60 km/h crossing time (ms) during or after a 0–100 run.
+     * Returns {@link Double#NaN} until raw GNSS speed has crossed 60 km/h.
+     */
+    public double getCrossing60Ms() {
+        if (t0Ns <= 0L || mode != TestMode.ZERO_100 || maxRunSpeedKmh < 60.0) {
+            return Double.NaN;
+        }
+        PerformanceCalculator.Crossing c = PerformanceCalculator.crossing(samples, 60.0);
+        return c != null && c.tMs > 0.0 ? c.tMs : Double.NaN;
     }
 
     public double getEndSpeedKmh() {
@@ -458,7 +478,21 @@ public final class ZeroHundredSession {
             return;
         }
 
-        t0Ns = Math.round(t0);
+        long gnssT0Ns = Math.round(t0);
+        if (!rolling && assistCandidateActive) {
+            long delta = firstMoving.elapsedNanos - assistCandidateNs;
+            assistValidated = delta >= -200_000_000L && delta <= ACCEL_CONFIRM_NS;
+            if (assistValidated) {
+                assistLeadMs = Math.round((gnssT0Ns - assistCandidateNs) / 1e6);
+            }
+            assistCandidateActive = false;
+            assistOnsetNs = 0L;
+            assistDeadlineNs = 0L;
+        }
+
+        // Keep t0 strictly in the GNSS clock domain so any constant GNSS/FUSED pipeline
+        // latency cancels out with tEndNs and gradual launches never forge fast times.
+        t0Ns = gnssT0Ns;
         startWallMs = interpolateWall(referenceBelow, firstMoving, t0);
         tEndNs = 0L;
         endWallMs = 0L;
@@ -489,16 +523,6 @@ public final class ZeroHundredSession {
             distanceAtLastSample = (thresholdKmh / 3.6 + firstMoving.speedMps) / 2.0 * dtSec;
             distanceSampleTMs = Math.round((firstMoving.elapsedNanos - t0Ns) / 1e6);
             distanceSampleSpeedMps = firstMoving.speedMps;
-        }
-
-        if (!rolling && assistCandidateActive) {
-            long delta = firstMoving.elapsedNanos - assistCandidateNs;
-            assistValidated = delta >= -200_000_000L && delta <= ACCEL_CONFIRM_NS;
-            if (assistValidated) {
-                assistLeadMs = Math.round((t0Ns - assistCandidateNs) / 1e6);
-            }
-            assistCandidateActive = false;
-            assistDeadlineNs = 0L;
         }
 
         state = State.RUNNING;
@@ -569,6 +593,11 @@ public final class ZeroHundredSession {
                 invalidate("终点样本间隔过大");
                 return;
             }
+            double crossingAccel = ((kmh - vPrev) / 3.6) / (gap / 1000.0);
+            if (crossingAccel > MAX_FINISH_CROSSING_ACCEL_MPS2) {
+                invalidate("终点速度跳变异常");
+                return;
+            }
 
             double fraction = (mode.endKmh - vPrev) / (kmh - vPrev);
             double tEndMs = previous.tMs + fraction * gap;
@@ -624,7 +653,7 @@ public final class ZeroHundredSession {
                 invalidate("终点后速度回落，疑似跳变");
                 return;
             }
-        } else if (kmh < mode.endKmh - 2.0) {
+        } else if (kmh < mode.endKmh - FINISH_CONFIRM_MAX_DROP_KMH) {
             invalidate("终点后速度回落，疑似跳变");
             return;
         }
@@ -763,6 +792,7 @@ public final class ZeroHundredSession {
             if (eventNs - accelSustainStartNs >= ACCEL_SUSTAIN_NS) {
                 if (!assistCandidateActive) {
                     assistCandidateActive = true;
+                    assistOnsetNs = accelSustainStartNs;
                     assistCandidateNs = eventNs;
                     assistDeadlineNs = eventNs + ACCEL_CONFIRM_NS;
                     assistTriggeredEver = true;
@@ -779,6 +809,7 @@ public final class ZeroHundredSession {
         if (state == State.WAITING_LAUNCH && assistCandidateActive
                 && nowElapsedNs > assistDeadlineNs) {
             assistCandidateActive = false;
+            assistOnsetNs = 0L;
             assistDeadlineNs = 0L;
             accelSustainStartNs = 0L;
             assistRejected++;
@@ -822,6 +853,7 @@ public final class ZeroHundredSession {
     public void reset() {
         state = mode.isRolling() ? State.WAITING_ROLL_START : State.WAITING_STANDSTILL;
         assistCandidateActive = false;
+        assistOnsetNs = 0L;
         assistTriggeredEver = false;
         assistValidated = false;
         assistLeadMs = 0L;

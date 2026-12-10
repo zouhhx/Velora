@@ -1,6 +1,6 @@
-# DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界（v3.0.0 现行版）
+# DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界（v3.1.0 现行版）
 
-> 基线：**v3.0.0 / versionCode 38**（发行 tag `v3.0.0` → `069c57f`，2026-12-07 整理）。
+> 基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0`，2026-12-10 更新）。
 > 本文只保留**当前仍生效**的决策与禁止/高风险边界，并已与 v3.0.0 源码逐条对齐。
 > 已被后续版本推翻的历史阶段性决策（如 2.9.2 冻结期规则）已冷归档至 `archive/DECISIONS_2.9.2_TO_2.9.5.md`；未决问题见 `OPEN_QUESTIONS.md`。
 > **编号刻意沿用历史编号**（§1–§12），以便其它文档与归档文件中的交叉引用继续有效；§9 已改为归档指针。
@@ -135,12 +135,12 @@
 - 子 POI 芯片（最多 4 个）、无坐标子点按需 `searchPoiDetail(uid)`（1.8s 超时回退父坐标）、算路优先 `naviLocation` 与真实终点名、路线预览终点红色 `destinationDot`。
 - ⚠️ **已知偏差（2026-12-07 复核）**：`AUXILIARY_INTENT_TOKENS` 含裸字符 `"门"`，导致任何含「门」的查询（如「厦门」）都被判定为“用户要门意图”而**完全关闭附属设施降权**，与本条意图不符。详见 `BUG_TRACKER.md` §4。
 
-### 2.15 版本与发布节奏（2026-12-07 更新）
+### 2.15 版本与发布节奏（2026-12-10 更新）
 
-- 当前发行基线：**3.0.0（versionCode 38）**，发行 tag `v3.0.0` → `069c57f`（v3.0.0 发版提交），GitHub Release 已上线；历史 tag `v2.9.5`（`d589dcd`）/ `v2.9.4`/`v2.9.3`/`v2.9.2` 保留。
+- 当前发行基线：**3.1.0（versionCode 39）**，发行 tag `v3.1.0`，GitHub Release 已上线；历史 tag `v3.0.0`（`069c57f`）/ `v2.9.5`（`d589dcd`）/ `v2.9.4`/`v2.9.3`/`v2.9.2` 保留。
 - **2.10.0 已跳过**（版本号由 `2.9.5` 直接升至 `3.0.0`）；后续版本不得使用 `2.10.0`。
 - 远端：`origin` = `https://github.com/zouhhx/Velora.git`。
-- 公开发行包 `Velora-v3.0.0-public.apk`（已上传 GitHub Release 存档，本地不保留，不纳入 Git）：`debuggable=false`，按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，沿用原签名 SHA-1）；**Git 源码仓库仍严格保持零密钥**。
+- 公开发行包 `Velora-v3.1.0-public.apk`（已上传 GitHub Release 存档，本地不保留，不纳入 Git）：`debuggable=false`，按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与任何 Debug 诊断/演示/模拟页，沿用原签名 SHA-1）；**Git 源码仓库仍严格保持零密钥**。
 - 开发暂告一段落；**未验证项不得写成已解决**，后续只在实车道路数据齐备后重启道路项。
 
 ### 2.16 开源凭据与高级服务降级
@@ -151,14 +151,17 @@
 - 服务端 AK 为空时不创建 Horizon/HTTP/lamp 请求；鉴权失败/到期进入长退避并在设置页温和提示，**不伪造限速、电子眼或红绿灯数据**。
 - **Git 历史已于 2026-12-01 用 `git filter-repo` 全 refs 重写**（作者改为 GitHub noreply，移除密钥与身份信息）；密钥轮换按用户决定暂缓。详见 `archive/IMPLEMENTATION_STATUS_2.9.2_TO_2.9.5.md` §19。
 
-### 2.17 零百性能测试
+### 2.17 零百性能测试（v3.1.0 更新）
 
 - 零百只从 **设置 → 工具与服务 → 零百加速** 进入独立 `AccelActivity`；巡航主页/地图/导航不得新增入口、按钮或浮层。
 - 测试只读订阅现有 `LocationRepository`（经 `OWNER_ACCEL` 引用计数共享），不新建定位会话、不发百度请求、不消耗配额。
-- 旧零百核心状态机/计算/记录放在 `feature/accel/core`，不复用旧项目的赛车仪表盘 UI。
-- 随全局外观模式切换 `LightSlmColors` / `DarkSlmColors` 并同步状态栏图标对比度。
-- 历史记录面板（`velora_accel.db`）：最佳与历次成绩、时间、信号质量、点击单条平滑展开 0–60 与 10 km/h 分段明细、单条删除及一键清空二次确认。
+- 测速核心状态机/计算/记录放在 `feature/accel/core`，不复用旧项目的赛车仪表盘 UI；**`t0Ns` 严格保持在纯 GNSS 时钟域**（不混用跨时钟域 IMU 时间戳，防止未校准时钟偏差或缓起步伪造虚假纪录）；终点确认允许正常松油门/动能回收回落不超过 `12 km/h`（`≥ 88 km/h`），过终点帧仍防异常跳变（`25 m/s²`）。
+- 自动待命交互：进页自动待命，无需手动「开始准备」/「重置」；日常低速误触（`< 40 km/h`）静默回退待命且不写入历史库。
+- 离线语音播报：预制 5 套 MiMo 音色 × 60/100 本地 WAV（`res/raw/accel_*.wav`），经 `SoundPool` 离线低延迟播报并带 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 混音压低；**默认使用「冰糖」音色**（独立存 `velora_accel_prefs`，不影响导航或设置页音色）；严格依据原生 GNSS 速度触发。
+- 随全局外观模式切换 `LightSlmColors` / `DarkSlmColors` 并同步状态栏图标对比度；表盘视觉与主页 `SpeedGauge` 统一。
+- 历史记录面板（`velora_accel.db`）：最佳与历次成绩、时间、信号质量（不展示多余采样率）、点击单条平滑展开 0–60 与 10 km/h 分段明细、单条删除带极简 `SlmDialog` 二次确认及一键清空二次确认。
 - 测速样本判定 `isUsableAccelSample` 必须与 `LocationQuality.canShowSpeed` 保持一致（要求卫星数 ≥4 或可靠 GPS/GNSS 来源）（B18）。
+- Debug 专属桌面模拟面板（`AccelDebugSimulator` / `AccelDebugControls`）严格留在 `app/src/debug/`，release 侧为 `app/src/release/` 空壳桩，绝不进入发布包。
 
 ---
 

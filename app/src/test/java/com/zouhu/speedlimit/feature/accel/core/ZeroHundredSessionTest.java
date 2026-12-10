@@ -237,6 +237,64 @@ public class ZeroHundredSessionTest {
         assertEquals(TestRecord.QUALITY_INSUFFICIENT, recorder.record.quality);
     }
 
+    @Test
+    public void pureGnssStartTimeAndModerateBrakingAfter100ConfirmValid() {
+        Recorder recorder = new Recorder();
+        ZeroHundredSession session = new ZeroHundredSession(recorder);
+        session.setAssistEnabled(true);
+
+        fix(session, 0.0, 0.0);
+        fix(session, 1.0, 0.0);
+        fix(session, 2.0, 0.0);
+        fix(session, 3.0, 0.0);
+        assertEquals(ZeroHundredSession.State.WAITING_LAUNCH, session.getState());
+
+        // IMU detects launch mid-interval; validated for telemetry, while t0 stays strictly
+        // in the GNSS clock domain so receiver/FUSED offset cancels with tEndNs.
+        session.onAccel(3.5f, 0.05f, BASE_NS + 3_500_000_000L);
+        session.onAccel(3.8f, 0.05f, BASE_NS + 3_660_000_000L);
+
+        fix(session, 4.0, 18.0);
+        assertEquals(ZeroHundredSession.State.RUNNING, session.getState());
+        assertEquals(BASE_NS + 3_027_777_778L, session.getT0Ns(), 2_000L);
+        assertTrue(session.isAssistValidated());
+
+        fix(session, 5.0, 50.0);
+        fix(session, 6.0, 80.0);
+        // Live 0–60 crossing should already be available while RUNNING.
+        double c60 = session.getCrossing60Ms();
+        assertTrue(Double.isFinite(c60) && c60 > 2_000.0 && c60 < 2_600.0);
+
+        fix(session, 7.0, 100.0);
+        // Lifting off / EV regen right after hearing "100" (90 >= 88) should still confirm valid.
+        fix(session, 8.0, 90.0);
+
+        assertEquals(ZeroHundredSession.State.FINISHED, session.getState());
+        assertNotNull(recorder.record);
+        assertTrue(recorder.record.valid);
+        assertEquals(3972L, recorder.record.durationMs, 5L);
+    }
+
+    @Test
+    public void finishConfirmationStillRejectsSevereSpikeCollapse() {
+        Recorder recorder = new Recorder();
+        ZeroHundredSession session = new ZeroHundredSession(recorder);
+
+        fix(session, 0.0, 0.0);
+        fix(session, 1.0, 0.0);
+        fix(session, 2.0, 0.0);
+        fix(session, 3.0, 20.0);
+        fix(session, 4.0, 60.0);
+        fix(session, 5.0, 100.0);
+        assertEquals(ZeroHundredSession.State.FINISH_PENDING, session.getState());
+
+        // Drop below 88 km/h (e.g. single-frame GPS spike collapsing back) is rejected.
+        fix(session, 6.0, 85.0);
+        assertEquals(ZeroHundredSession.State.INVALID, session.getState());
+        assertNotNull(recorder.record);
+        assertTrue(!recorder.record.valid);
+    }
+
     private static void fix(ZeroHundredSession session, double seconds, double kmh) {
         session.onGnssFix(new GnssFix(
                 BASE_NS + Math.round(seconds * 1_000_000_000.0),

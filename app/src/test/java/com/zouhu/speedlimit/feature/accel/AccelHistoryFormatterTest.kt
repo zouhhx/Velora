@@ -101,4 +101,14 @@ class AccelHistoryFormatterTest {
         assertEquals("—", detail.zeroTo60Text)
         assertEquals("未启用", detail.assistText)
     }
+
+    @Test
+    fun `shortInvalidBadge compresses verbose session reasons to concise labels`() {
+        assertEquals("信号中断", AccelHistoryFormatter.shortInvalidBadge("GPS 中断"))
+        assertEquals("信号中断", AccelHistoryFormatter.shortInvalidBadge("终点确认时 GPS 中断"))
+        assertEquals("中途减速", AccelHistoryFormatter.shortInvalidBadge("中途减速，成绩无效"))
+        assertEquals("定位异常", AccelHistoryFormatter.shortInvalidBadge("定位误差过大"))
+        assertEquals("数据异常", AccelHistoryFormatter.shortInvalidBadge("终点后速度回落，疑似跳变"))
+        assertEquals("已超时", AccelHistoryFormatter.shortInvalidBadge("超时"))
+    }
 }

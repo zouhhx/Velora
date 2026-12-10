@@ -1,26 +1,26 @@
-# HANDOFF.md — Velora 开发交接基线（v3.0.0 / versionCode 38）
+# HANDOFF.md — Velora 开发交接基线（v3.1.0 / versionCode 39）
 
-> 版本：`app/build.gradle` = **3.0.0 / versionCode 38**；发行 tag **`v3.0.0` → `069c57f`**（v3.0.0 发版提交，GitHub Release 已上线），基于历史 tag `v2.9.5` / `d589dcd` 累计完成 B9–B19 共 11 批演进；`2.10.0` 按既定规则跳过。
-> 产物：公开发布包 `Velora-v3.0.0-public.apk`（已上传 GitHub Release `v3.0.0` 存档，本地已清理，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变，**不纳入 Git**）；本机调试包按需由 `gradlew.bat assembleDebug` 生成（`app/build/outputs/apk/debug/app-debug.apk`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖。
-> 自动化：JVM **308 / 306 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 304 + `app/src/testDebug` 4）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4）。
+> 版本：`app/build.gradle` = **3.1.0 / versionCode 39**；发行 tag **`v3.1.0`**（GitHub Release 已上线），在 `v3.0.0`（`069c57f` / 38）基础上完成零百加速极简重构、本地预制 MiMo 离线 60/100 语音播报（默认冰糖）、历史单删二次确认、Debug 专属零百桌面模拟器，以及设置页去除「导航视角高度」下方说明小字；`2.10.0` 按既定规则跳过。
+> 产物：公开发布包 `Velora-v3.1.0-public.apk`（已上传 GitHub Release `v3.1.0` 存档，本地已清理，`124,387,043` bytes / 118.62 MiB，SHA-256 `8152D31B3E58912CCEC7319384D4088CAB9687BA86B2B2BA7402B3BDC5A59038`，`debuggable=false`，已内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与任何 Debug 诊断/演示/模拟页，签名 SHA-1 不变，**不纳入 Git**）；本机调试包按需由 `gradlew.bat assembleDebug` 生成（`app/build/outputs/apk/debug/app-debug.apk`，含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖。
+> 自动化：JVM **320 / 318 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 312 + `app/src/testDebug` 8）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4）。
 > `dist/` 按 `.gitignore` 不纳入 Git；`archive/VELORA_TECHNICAL_AUDIT_MASTER_REPORT_2.9.2.md` **只读不改**。
 
 ---
 
 ## 1. 一句话现状
 
-v3.0.0 **已正式发版**。在 `v2.9.5` 基础上累计完成：全量四模块 Bug 审计修复、设置页独立原生 Activity 化、全局外观模式与百度导航夜间防眩目、导航路试修复与双来源语音 / MiMo 5 音色、UI/UX 阶段 0–4 系统重构、目的地搜索重构与终点圆点、零百历史记录 / 一键回正 / 实时路况开关 / 导航 HUD 精修 / 总览相机与拖图修复 / 导航视角高度（`b81fd2b`）、导航态提醒对齐主页 + HTTP 巡航修复与过点淘汰 + 主页 160 满表动态限速牌与贴底自适应 + Debug 双演示沙盒（`a19f41f`）、B18 历史审计高危项加固（`6ccbf0c`，室内冒烟通过）、B19 冷启动首次展开小地图掉帧优化（`00f59f7`，真机冷启动实测通过）。
-**逐批实施明细已冷归档**至 `archive/IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md`（§32–§42）；历史索引见 `IMPLEMENTATION_STATUS.md` §3。
+v3.1.0 **已正式发版**。在 `v3.0.0` 基础上完成：零百加速极简界面重做（统一 `SlmTopBar` 与主页 `SpeedGauge` 渐变环/呼吸态/60 刻度、自动待命去除「开始准备」「重置」与冗长提示、历史单删 `SlmDialog` 二次确认与去 `1.0 Hz` 采样率小字）、本地预制 5 套 MiMo 音色 60/100 离线 `SoundPool` 语音播报（默认「冰糖」，独立于导航音色，带 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 混音压低）、纯 GNSS `t0` 时钟域保持与终点 `12 km/h` 减速容差调整、低速 `<40 km/h` 误触静默重置不写历史、Debug 专属零百桌面模拟器（Release 空壳零残留），以及设置页删除「导航视角高度」下方小字。以上零百 UI/交互/模拟流程与语音试听**已在真机经 Debug 模拟面板验收**；**因当前无车，所有涉及真实道路/实车行驶的部分仍为【未验证】**。
+v3.0.0 及之前演进明细见 `archive/IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md`（§32–§42）；v3.1.0 实施明细见 `IMPLEMENTATION_STATUS.md` §4.1。
 
 ## 2. 当前事实快照
 
 | 项 | 值 |
 |---|---|
-| 分支 / 发版提交 / tag | `main` / `069c57f`（v3.0.0 发版提交；此后 `main` 推进至 `8daf10c`，含文档整理、Apple 风格展示短片上线与精简 `README.md`，无功能代码变更；`docs/` 下有本地未跟踪短片草稿，不推送） / **`v3.0.0`（38）** |
+| 分支 / 发版 tag | `main` / **`v3.1.0`（39）**（`docs/` 下有本地未跟踪短片草稿，不推送） |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git` |
-| 历史发行 tag | `v2.9.5`（`d589dcd`，2.9.5 / 37）；`v2.9.4` / `v2.9.3` / `v2.9.2` 保留 |
+| 历史发行 tag | `v3.0.0`（`069c57f`，3.0.0 / 38）；`v2.9.5`（`d589dcd`，2.9.5 / 37）；`v2.9.4` / `v2.9.3` / `v2.9.2` 保留 |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档；旧公开快照分支 `public-main` 已于 2026-12-09 删除 |
-| 自动化验证 | JVM **308 / 306 passed / 0 failures / 2 live skipped**；`assembleRelease` 通过 |
+| 自动化验证 | JVM **320 / 318 passed / 0 failures / 2 live skipped**；`assembleRelease` 通过 |
 | instrumentation | `NavStartWindowTest`（2.9.4 SM-S9210 历史 4/4；UI 重构阶段未重跑） |
 | 发布包签名 | 仓库内**无 `signingConfigs`**；公开包签名是仓库外独立步骤（`OPEN_QUESTIONS.md` Q-31） |
 
@@ -34,12 +34,13 @@ v3.0.0 **已正式发版**。在 `v2.9.5` 基础上累计完成：全量四模�
 1. **导航态真实道路 HTTP 巡航电子眼 / 区间测速与已驶过淘汰路测**（`a19f41f`）：UI 排版/动效/交互/阈值联动/提示音**已通过 Debug 双演示页真机复测**；真实道路上的 HTTP 巡航下发、`53` 非测速过滤、隧道/丢星 >5s 恢复即时重查、`PassedCameraTracker` 30s 窗口内已过摄像头本地淘汰**仍待真实道路路测**。
 2. **导航路试修复与语音模式实测**：真实左右转/丁字路口转向图标与语音不再误报“直行”；起步 600–900m 播报就近百米且 500m 内节点准确；`2cross`/`3cross` 组合车道完整显示、直角分叉箭头自然；静止起步相机/比例尺无突兀跳变；「精简播报」↔「百度原生（详细/简洁/仅警示/静音）」与 5 种 MiMo 音色切换的队列衔接、抢占打断、无残留拼音/音效占位词、退出导航立即停播、锁屏/切后台继续播报。
 3. **主题与导航夜间防眩目实测**：三档外观模式即时生效与冷启动恢复；深色模式白天进导航底图变深色；浅色模式夜间（`18:00–06:00` 或改系统时间）进导航自动深色 + 深色 `NavHud` + 浅色状态栏图标、退出恢复浅色；主页/设置/数据服务/零百/搜索/弹窗无白底或低对比度文字。
+4. **零百加速实车验证（v3.1.0 新增，当前无车【未验证】）**：UI、自动待命逻辑、5 音色离线试听与历史单删弹窗**已通过真机 Debug 桌面模拟验收**；但真实道路上的 1 Hz 0–100 成绩表现、听到「一百」立即松油门/电车动能回收减速与 `12 km/h` 终点容差匹配、实车振动下 `AccelAssistSensor` 误触情况、以及车载蓝牙闲置唤醒是否吞字**均未实车验证**。
 
 ### P1（真机复测 / 观察）
 
-4. **设置页与原生转场**：地图 ↔ 设置 ↔ 数据服务 / 零百转场流畅不掉帧（**已回退到平台默认转场**）、返回保持滚动位置、「关于 → GitHub」跳转；连点版本号 7 次唤出「开发者选项」（含 4 个 debug 页）、停顿 >3 秒重新计数。
-5. **全量 Bug 修复真机复测**：退出导航后底图 POI 与单指拖动是否恢复（`MAP-01`）；导航中单指拖动不跳中且松手自动回正、退出总览正常、无备选气泡；导航闲置 >3 分钟不再因 `BNGlide4` 闪退；零百正常进入不闪退；室外实车顺路收集 `VA-C01`/`VA-G01`/`VA-L01` 道路日志与长时二次导航（`O02`）观察。
-6. **发版后维护**：未验证项不得写成已解决；道路项只在实车数据齐备后重启。后续版本号不得使用 `2.10.0`。
+5. **设置页与原生转场**：地图 ↔ 设置 ↔ 数据服务 / 零百转场流畅不掉帧（**已回退到平台默认转场**）、返回保持滚动位置、「关于 → GitHub」跳转；连点版本号 7 次唤出「开发者选项」（含 4 个 debug 页）、停顿 >3 秒重新计数。
+6. **全量 Bug 修复真机复测**：退出导航后底图 POI 与单指拖动是否恢复（`MAP-01`）；导航中单指拖动不跳中且松手自动回正、退出总览正常、无备选气泡；导航闲置 >3 分钟不再因 `BNGlide4` 闪退；零百正常进入不闪退；室外实车顺路收集 `VA-C01`/`VA-G01`/`VA-L01` 道路日志与长时二次导航（`O02`）观察。
+7. **发版后维护**：未验证项不得写成已解决；道路项只在实车数据齐备后重启。后续版本号不得使用 `2.10.0`。
 
 ## 4. 关键技术边界与禁止事项
 
@@ -60,7 +61,8 @@ v3.0.0 **已正式发版**。在 `v2.9.5` 基础上累计完成：全量四模�
 - 导航与地图场景：`data/nav/BaiduNavSource.kt`（`bindHost` / `attach` / `shouldTriggerNaviInit` / `runGuardedRouteCallback`）、`MapSceneController.kt`、`NavCameraConfig.kt`、`LaneDrawableMapper.kt`、`domain/engine/NavAlertResolver.kt`、`domain/engine/PassedCameraTracker.kt`、`ui/nav/NavHud.kt`、`ui/nav/NavSearchScreen.kt`、`data/search/SearchRanking.kt`、`SearchHistoryStore.kt`、`ui/screen/MapScreen.kt`、`ui/screen/CruiseScreen.kt`（`CruiseShellSettings` / `MapChrome` 预热）。
 - 定位与数据：`data/location/LocationRepository.kt`（`LocationOwnerGate`）、`MultiSourceLocationSource.kt`、`LocationQuality.kt`、`provider/baidu/BaiduCruiseProvider.kt`（`PassedCameraTracker` / `resetSession`）、`BaiduHorizonProvider.kt`（`hasNearbyTrafficLight`）、`MergedBaiduProvider.kt`、`data/map/baidu/LampDynamicClient.kt`。
 - 语音播报链路：`data/tts/VoiceConfig.kt`、`NativeTtsDispatcher.kt`、`NavVoiceText.kt`、`NavSpeaker.kt`、`TtsPlayer.kt`（`TtsCacheCleaner`）。
-- Debug 专属演示与诊断（`app/src/debug/`）：`diag/NavAlertDemoActivity.kt`、`NavAlertDemoScenario.kt`、`CruiseDemoActivity.kt`、`CruiseDemoScenario.kt`、`HorizonDiagActivity.kt`、`NavDiagActivity.kt`。
+- 零百加速：`feature/accel/{AccelViewModel,AccelMilestoneTracker,AccelVoiceCuePlayer,AccelAssistSensor,AccelAssistPolicy}.kt`、`feature/accel/core/{ZeroHundredSession,PerformanceCalculator,TestStore}.java`、`AccelSpeedFilter.kt`、`feature/accel/ui/{AccelActivity,AccelScreen}.kt`、`res/raw/accel_*.wav`（5 音色 × 60/100，默认冰糖）。
+- Debug 专属演示与诊断（`app/src/debug/`）：`diag/NavAlertDemoActivity.kt`、`NavAlertDemoScenario.kt`、`CruiseDemoActivity.kt`、`CruiseDemoScenario.kt`、`HorizonDiagActivity.kt`、`NavDiagActivity.kt`、`feature/accel/AccelDebugSimulator.kt`、`feature/accel/ui/AccelDebugControls.kt`（release 对应 `app/src/release/` 空壳桩）。
 - 诊断日志：`diag/nav-trace.log`、`diag/camera-trace.jsonl`、`diag/horizon-diag.log`（设置 →「关于」→ 连点版本号 7 次 →「开发者选项」）。**`nav-trace.log` / `crash.log` 的文件写入仅 debug**；release 保留 `Log.i("VeloraNavTrace", …)` 与 `CrashHandler`，不写磁盘。
 
 ## 6. 交接顺序（建议阅读路径）

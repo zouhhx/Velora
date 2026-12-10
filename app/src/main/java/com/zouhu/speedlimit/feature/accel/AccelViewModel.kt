@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.location.LocationQuality
 import com.zouhu.speedlimit.data.location.LocationRepository
 import com.zouhu.speedlimit.di.AppGraph
@@ -31,9 +32,8 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 enum class AccelAction {
-    START,
-    CANCEL_STANDBY,
-    END,
+    NONE,
+    CANCEL,
     RETRY,
 }
 
@@ -105,6 +105,20 @@ internal object AccelHistoryFormatter {
         TestRecord.QUALITY_INTERRUPTED -> "信号中断"
         TestRecord.QUALITY_ABORTED -> "已取消"
         else -> "数据不足"
+    }
+
+    fun shortInvalidBadge(rawReason: String?): String {
+        val text = rawReason?.trim().orEmpty()
+        return when {
+            text.isEmpty() -> "无效"
+            text.contains("中断") || text.contains("超时") && text.contains("确认") -> "信号中断"
+            text.contains("定位") -> "定位异常"
+            text.contains("减速") -> "中途减速"
+            text.contains("超时") -> "已超时"
+            text.contains("跳变") || text.contains("回落") -> "数据异常"
+            text.contains("取消") || text.contains("后台") -> "已取消"
+            else -> "无效"
+        }
     }
 
     fun formatGpsRate(rateHz: Double): String {
@@ -207,39 +221,32 @@ internal object AccelHistoryFormatter {
 
 /**
  * Structured status so the UI never branches on display copy.
- *
- * `statusTitle` / `statusDetail` come from `ZeroHundredSession` as human-readable strings;
- * comparing them (`== "完成"`) would silently break the moment that copy changes.
  */
 enum class AccelStatusKind {
     WAITING_GPS,
-    READY,
-    STANDBY,
+    WAITING_STANDSTILL,
+    READY_LAUNCH,
     RUNNING,
     FINISHED_VALID,
     FINISHED_INVALID,
 }
 
 data class AccelUiState(
-    val modeLabel: String = "0–100 km/h",
-    val statusTitle: String = "等待 GPS",
-    val statusDetail: String = "首次定位约 5–30 秒",
     val statusKind: AccelStatusKind = AccelStatusKind.WAITING_GPS,
     val timerText: String = "0.00",
     val speedKmh: Int = 0,
     val progress: Float = 0f,
     val hasFix: Boolean = false,
+    val zeroTo60Text: String = "—",
+    val zeroTo100Text: String = "—",
     val bestText: String = "—",
     val bestDateMs: Long? = null,
-    val assistEnabled: Boolean = false,
+    val voiceEnabled: Boolean = true,
+    val assistEnabled: Boolean = true,
     val assistAvailable: Boolean = true,
     val assistToggleEnabled: Boolean = true,
-    val action: AccelAction = AccelAction.START,
-    val result: AccelResultUi? = null,
-    /** Populated only for an invalid run; previously computed but never surfaced. */
-    val resultReason: String? = null,
-    /** Signal-quality label for the last run; previously computed but never surfaced. */
-    val resultQuality: String? = null,
+    val action: AccelAction = AccelAction.NONE,
+    val invalidBadge: String? = null,
     val isNewBest: Boolean = false,
     val history: List<AccelHistoryItem> = emptyList(),
     val historyValidCount: Int = 0,
@@ -251,8 +258,9 @@ data class AccelUiState(
 /**
  * Read-only adapter around Velora's existing location flow.
  *
- * It never starts a network provider and never touches Baidu; the old zero-to-100
- * state machine and calculator consume the same GpsSample values as the cruise UI.
+ * Auto-arms on foreground so the driver never taps "Start" or "Reset": stop 2 s -> launch ->
+ * local MiMo voice calls "60" and "100" -> locks final result. Low-speed casual driving aborts
+ * silently re-arm without polluting history.
  */
 class AccelViewModel(app: Application) : AndroidViewModel(app) {
     private val mode = TestMode.ZERO_100
@@ -262,10 +270,13 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     private val filter = AccelSpeedFilter()
     private val recent = ArrayDeque<GnssFix>()
     private val prefs = app.getSharedPreferences("velora_accel_prefs", Context.MODE_PRIVATE)
-    private var assistEnabled = prefs.getBoolean(KEY_ASSIST, false)
+    private var assistEnabled = prefs.getBoolean(KEY_ASSIST, true)
+    private var voiceEnabled = prefs.getBoolean(KEY_VOICE, true)
     private val assistSensor = AccelAssistSensor(app) { linear, gyro, eventNs ->
         session?.onAccel(linear, gyro, eventNs)
     }
+    private val voiceCuePlayer = AccelVoiceCuePlayer(app)
+    private val milestoneTracker = AccelMilestoneTracker()
     private var assistAvailable = assistSensor.available
 
     private var session: ZeroHundredSession? = null
@@ -278,6 +289,9 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
     private var lastFixNanos = 0L
     private var foreground = false
     private var newBest = false
+    private var manualCancelling = false
+    private var debugSimActive = false
+    private var debugPersistRuns = false
 
     private val _state = kotlinx.coroutines.flow.MutableStateFlow(AccelUiState())
     val state: kotlinx.coroutines.flow.StateFlow<AccelUiState> = _state
@@ -288,15 +302,45 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onTestFinished(record: TestRecord?) {
-            lastRecord = record
-            newBest = false
+            val peakKmh = session?.maxRunSpeedKmh ?: 0.0
+            val wasManualCancel = manualCancelling
+            manualCancelling = false
+
             if (record != null && record.valid) {
+                lastRecord = record
                 val oldBest = bestRecord?.durationMs
                 newBest = oldBest == null || oldBest <= 0L || record.durationMs < oldBest
+                maybeSpeakCue(ZeroHundredSession.State.FINISHED, 100.0)
+                assistSensor.stop()
+                updateState()
+                if (!debugSimActive || debugPersistRuns) {
+                    saveRecord(record)
+                }
+                return
             }
-            updateState()
+
+            // Silent re-arm for manual cancels, pre-launch rejections, or casual low-speed
+            // driving (<40 km/h) so normal traffic never stalls the screen or clutters history.
+            if (wasManualCancel || record == null || peakKmh < AUTO_REARM_PEAK_KMH) {
+                if (foreground) {
+                    armSession(usePreRoll = false)
+                } else {
+                    session = null
+                    lastRecord = null
+                    newBest = false
+                    milestoneTracker.reset()
+                    assistSensor.stop()
+                    updateState()
+                }
+                return
+            }
+
+            // High-speed pull failed (e.g. GPS drop at 80 km/h): show concise badge until retry,
+            // without polluting SQLite history with invalid entries.
+            lastRecord = record
+            newBest = false
             assistSensor.stop()
-            if (record != null) saveRecord(record)
+            updateState()
         }
     }
 
@@ -307,7 +351,8 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             while (isActive) {
-                delay(50L)
+                val active = foreground && (session?.isRunningLike == true || filter.displayKmh() > 0.5)
+                delay(if (active) 50L else 200L)
                 if (foreground) {
                     session?.tick(SystemClock.elapsedRealtimeNanos())
                     updateState()
@@ -318,16 +363,27 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onHostStart() {
         foreground = true
-        syncAssistSensor()
-        updateState()
+        voiceCuePlayer.prepare(currentConfiguredMimoVoice())
+        if (session == null) {
+            armSession(usePreRoll = true)
+        } else {
+            syncAssistSensor()
+            updateState()
+        }
     }
 
     fun onHostStop() {
         foreground = false
         assistSensor.stop()
-        // Same contract as the old zero-to-100 page: leaving while timing invalidates
-        // the run; waiting/finished sessions stay visible if the screen comes back.
+        voiceCuePlayer.stop()
         session?.let { if (it.isRunningLike) it.stopAndInvalidate() }
+        updateState()
+    }
+
+    fun setVoiceEnabled(enabled: Boolean) {
+        voiceEnabled = enabled
+        prefs.edit().putBoolean(KEY_VOICE, enabled).apply()
+        if (!enabled) voiceCuePlayer.stop()
         updateState()
     }
 
@@ -404,6 +460,125 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun onPrimaryAction() {
+        val current = session
+        when {
+            current == null -> armSession(usePreRoll = true)
+            current.isRunningLike -> {
+                manualCancelling = true
+                voiceCuePlayer.stop()
+                current.cancel()
+            }
+            current.isFinishedLike -> armSession(usePreRoll = true)
+            else -> Unit
+        }
+    }
+
+    /** Debug-only hooks (strictly no-op in release builds) for bench testing without a car. */
+    internal fun setDebugSimulationMode(active: Boolean, persistRuns: Boolean = false) {
+        if (!BuildConfig.DEBUG) return
+        debugSimActive = active
+        debugPersistRuns = active && persistRuns
+        if (active) {
+            filter.reset()
+            lastFixNanos = 0L
+            recent.clear()
+            armSession(usePreRoll = false)
+        } else {
+            filter.reset()
+            lastFixNanos = 0L
+            recent.clear()
+            voiceCuePlayer.prepare(currentConfiguredMimoVoice())
+            armSession(usePreRoll = false)
+        }
+    }
+
+    internal fun injectDebugFix(speedKmh: Double, elapsedNanos: Long = SystemClock.elapsedRealtimeNanos()) {
+        if (!BuildConfig.DEBUG || !debugSimActive) return
+        val clampedNanos = if (lastFixNanos > 0L && elapsedNanos <= lastFixNanos) {
+            lastFixNanos + 1_000_000L
+        } else {
+            elapsedNanos
+        }
+        val fix = GnssFix(
+            clampedNanos,
+            System.currentTimeMillis(),
+            speedKmh / 3.6,
+            3.0,
+            0.2,
+            32.0603,
+            118.7969,
+        )
+        lastFixNanos = fix.elapsedNanos
+        filter.onFix(fix.speedMps, fix.elapsedNanos)
+        if (foreground) {
+            val current = session
+            if (current != null) {
+                current.onGnssFix(fix)
+                maybeSpeakCue(current.state, fix.speedKmh())
+            }
+            updateState()
+        }
+    }
+
+    internal fun injectDebugAccel(
+        linearMps2: Float,
+        gyroRadS: Float = 0.05f,
+        eventNs: Long = SystemClock.elapsedRealtimeNanos(),
+    ) {
+        if (!BuildConfig.DEBUG || !debugSimActive) return
+        session?.onAccel(linearMps2, gyroRadS, eventNs)
+    }
+
+    internal fun debugClearFix() {
+        if (!BuildConfig.DEBUG) return
+        filter.reset()
+        lastFixNanos = 0L
+        armSession(usePreRoll = false)
+    }
+
+    internal fun debugAuditionVoice(voiceId: String, cue: AccelVoiceCue) {
+        if (!BuildConfig.DEBUG) return
+        voiceCuePlayer.prepare(voiceId)
+        voiceCuePlayer.play(cue)
+    }
+
+    internal fun debugRestoreConfiguredVoice() {
+        if (!BuildConfig.DEBUG) return
+        voiceCuePlayer.prepare(currentConfiguredMimoVoice())
+    }
+
+    internal fun currentConfiguredMimoVoice(): String =
+        AccelVoiceAssets.normalizeVoice(prefs.getString(KEY_VOICE_ID, AccelVoiceAssets.DEFAULT_VOICE))
+
+    private fun armSession(usePreRoll: Boolean) {
+        session = null
+        lastRecord = null
+        newBest = false
+        manualCancelling = false
+        milestoneTracker.reset()
+        voiceCuePlayer.stop()
+
+        val next = ZeroHundredSession(listener, mode)
+        next.setAssistEnabled(assistEnabled)
+        next.setForcedStart(false)
+        next.setAssistSensorMissing(!assistAvailable)
+        if (usePreRoll && mode.isStationary) {
+            val cutoff = SystemClock.elapsedRealtimeNanos() - 4_000_000_000L
+            for (fix in recent) {
+                if (fix.elapsedNanos >= cutoff) {
+                    next.onGnssFix(fix)
+                }
+            }
+            if (next.isFinishedLike) {
+                next.reset()
+            }
+        }
+        session = next
+        syncAssistSensor()
+        updateState()
+    }
+
     private fun syncAssistSensor() {
         if (!assistAvailable) {
             assistSensor.stop()
@@ -429,70 +604,8 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         session?.setAssistEnabled(assistEnabled)
     }
 
-    fun onPrimaryAction() {
-        val current = session
-        when {
-            current == null -> startPrepare()
-            current.isRunningLike -> current.cancel()
-            current.isFinishedLike -> {
-                resetSession()
-                startPrepare()
-            }
-            else -> {
-                // Cancel standby before the run has started.
-                session = null
-                lastRecord = null
-                assistSensor.stop()
-                updateState()
-            }
-        }
-    }
-
-    fun reset() {
-        session?.reset()
-        session = null
-        lastRecord = null
-        newBest = false
-        assistSensor.stop()
-        filter.reset()
-        updateState()
-    }
-
-    private fun startPrepare() {
-        if (session != null) return
-        val next = ZeroHundredSession(listener, mode)
-        next.setAssistEnabled(assistEnabled)
-        next.setForcedStart(false)
-        next.setAssistSensorMissing(!assistAvailable)
-        if (mode.isStationary) {
-            // Reuse the old page's pre-roll injection so a driver who just stopped
-            // does not have to wait another full two seconds after pressing start.
-            // Feed ALL recent fixes in chronological order (not just stationary ones)
-            // so any intervening or current movement properly resets standstill state.
-            val cutoff = SystemClock.elapsedRealtimeNanos() - 4_000_000_000L
-            for (fix in recent) {
-                if (fix.elapsedNanos >= cutoff) {
-                    next.onGnssFix(fix)
-                }
-            }
-        }
-        lastRecord = null
-        newBest = false
-        session = next
-        syncAssistSensor()
-        updateState()
-    }
-
-    private fun resetSession() {
-        session?.reset()
-        session = null
-        lastRecord = null
-        newBest = false
-        assistSensor.stop()
-        updateState()
-    }
-
     private fun onLocation(sample: GpsSample) {
+        if (debugSimActive) return
         if (!isUsableAccelSample(sample)) return
         if (lastFixNanos > 0L && sample.elapsedRealtimeNanos <= lastFixNanos) return
 
@@ -512,8 +625,19 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         }
         filter.onFix(sample.speedMps, fix.elapsedNanos)
         if (foreground) {
-            session?.onGnssFix(fix)
+            val current = session
+            if (current != null) {
+                current.onGnssFix(fix)
+                maybeSpeakCue(current.state, fix.speedKmh())
+            }
             updateState()
+        }
+    }
+
+    private fun maybeSpeakCue(state: ZeroHundredSession.State, rawSpeedKmh: Double) {
+        val cue = milestoneTracker.evaluate(state, rawSpeedKmh) ?: return
+        if (voiceEnabled && foreground) {
+            voiceCuePlayer.play(cue)
         }
     }
 
@@ -522,87 +646,99 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
         val current = session
         val hasFix = lastFixNanos > 0L && now - lastFixNanos <= 3_000_000_000L
         val displayKmh = if (hasFix) filter.tick(now) else 0.0
-        val elapsed = current?.getElapsedMs(now) ?: 0.0
-        val timer = formatTimer(elapsed)
-        val progress = when {
-            current?.isFinishedLike == true -> 1f
-            else -> (displayKmh / 100.0).toFloat().coerceIn(0f, 1f)
-        }
-        val title = when {
-            current != null -> current.statusTitle
-            hasFix -> "准备就绪"
-            else -> "等待 GPS"
-        }
-        val detail = when {
-            current != null -> {
-                val base = current.statusDetail
-                if (!hasFix) "$base · GPS 准备中" else base
-            }
-            hasFix -> "停稳 2 秒后起步"
-            else -> "首次定位约 5–30 秒"
-        }
-        val action = when {
-            current == null -> AccelAction.START
-            current.isRunningLike -> AccelAction.END
-            current.isFinishedLike -> AccelAction.RETRY
-            else -> AccelAction.CANCEL_STANDBY
-        }
-        val builtResult = lastRecord?.let { buildResult(it) }
+        val record = lastRecord
+
         val statusKind = when {
-            current == null -> if (hasFix) AccelStatusKind.READY else AccelStatusKind.WAITING_GPS
-            current.isRunningLike -> AccelStatusKind.RUNNING
+            current == null -> if (hasFix) AccelStatusKind.WAITING_STANDSTILL else AccelStatusKind.WAITING_GPS
             current.isFinishedLike ->
-                if (lastRecord?.valid == true) AccelStatusKind.FINISHED_VALID
+                if (record?.valid == true) AccelStatusKind.FINISHED_VALID
                 else AccelStatusKind.FINISHED_INVALID
-            else -> AccelStatusKind.STANDBY
+            current.isRunningLike -> AccelStatusKind.RUNNING
+            !hasFix -> AccelStatusKind.WAITING_GPS
+            current.state == ZeroHundredSession.State.WAITING_LAUNCH -> AccelStatusKind.READY_LAUNCH
+            else -> AccelStatusKind.WAITING_STANDSTILL
         }
+
+        val timerText = when {
+            statusKind == AccelStatusKind.FINISHED_VALID && record != null ->
+                AccelHistoryFormatter.formatDuration(record.durationMs, record.gpsRateHz)
+            current != null && (current.isRunningLike || statusKind == AccelStatusKind.FINISHED_INVALID) ->
+                formatTimer(current.getElapsedMs(now))
+            else -> "0.00"
+        }
+
+        val progress = when {
+            statusKind == AccelStatusKind.FINISHED_VALID -> 1f
+            statusKind == AccelStatusKind.FINISHED_INVALID -> 0f
+            hasFix -> (displayKmh / 100.0).toFloat().coerceIn(0f, 1f)
+            else -> 0f
+        }
+
+        val action = when (statusKind) {
+            AccelStatusKind.RUNNING -> AccelAction.CANCEL
+            AccelStatusKind.FINISHED_VALID, AccelStatusKind.FINISHED_INVALID -> AccelAction.RETRY
+            else -> AccelAction.NONE
+        }
+
+        val zeroTo60Text = when {
+            statusKind == AccelStatusKind.FINISHED_VALID && record != null -> {
+                val c60 = PerformanceCalculator.crossing(record.samples, 60.0)?.tMs
+                if (c60 != null) {
+                    AccelHistoryFormatter.formatDurationWithUnit(c60.roundToLong(), record.gpsRateHz)
+                } else {
+                    "—"
+                }
+            }
+            statusKind == AccelStatusKind.RUNNING && current != null -> {
+                val c60 = current.crossing60Ms
+                if (c60.isFinite() && c60 > 0.0) {
+                    AccelHistoryFormatter.formatDurationWithUnit(c60.roundToLong(), current.gpsRateHz)
+                } else {
+                    "—"
+                }
+            }
+            else -> "—"
+        }
+
+        val zeroTo100Text = if (statusKind == AccelStatusKind.FINISHED_VALID && record != null) {
+            AccelHistoryFormatter.formatDurationWithUnit(record.durationMs, record.gpsRateHz)
+        } else {
+            "—"
+        }
+
         val best = bestRecord?.takeIf { it.durationMs > 0L }
+        val bestText = best?.let {
+            AccelHistoryFormatter.formatDurationWithUnit(it.durationMs, it.gpsRateHz)
+        } ?: "—"
+
+        val invalidBadge = if (statusKind == AccelStatusKind.FINISHED_INVALID) {
+            AccelHistoryFormatter.shortInvalidBadge(record?.reason ?: current?.invalidReason)
+        } else {
+            null
+        }
+
         _state.value = AccelUiState(
-            modeLabel = mode.label,
-            statusTitle = title,
-            statusDetail = detail,
             statusKind = statusKind,
-            timerText = timer,
+            timerText = timerText,
             speedKmh = displayKmh.roundToInt().coerceAtLeast(0),
             progress = progress,
             hasFix = hasFix,
-            bestText = best?.let { AccelHistoryFormatter.formatDurationWithUnit(it.durationMs, it.gpsRateHz) } ?: "—",
+            zeroTo60Text = zeroTo60Text,
+            zeroTo100Text = zeroTo100Text,
+            bestText = bestText,
             bestDateMs = best?.startedAtMs?.takeIf { it > 0L },
+            voiceEnabled = voiceEnabled,
             assistEnabled = assistEnabled,
             assistAvailable = assistAvailable,
             assistToggleEnabled = AccelAssistPolicy.canToggle(current?.isRunningLike == true),
             action = action,
-            result = builtResult,
-            resultReason = builtResult?.reason,
-            resultQuality = builtResult?.qualityText,
-            isNewBest = builtResult?.isNewBest == true,
+            invalidBadge = invalidBadge,
+            isNewBest = statusKind == AccelStatusKind.FINISHED_VALID && newBest,
             history = historyItems,
             historyValidCount = historyItems.count { it.valid },
             expandedHistoryId = expandedHistoryId,
             expandedDetail = expandedDetail,
             loadingDetailId = loadingDetailId,
-        )
-    }
-
-    private fun buildResult(record: TestRecord): AccelResultUi {
-        val rate = record.gpsRateHz
-        val zeroTo60 = PerformanceCalculator.crossing(record.samples, 60.0)?.tMs
-        val quality = AccelHistoryFormatter.qualityLabel(record.quality)
-        return AccelResultUi(
-            durationText = if (record.valid) AccelHistoryFormatter.formatDurationWithUnit(record.durationMs, rate) else "—",
-            zeroTo60Text = if (record.valid && zeroTo60 != null) {
-                AccelHistoryFormatter.formatDurationWithUnit(zeroTo60.roundToLong(), rate)
-            } else {
-                "—"
-            },
-            zeroTo100Text = if (record.valid) AccelHistoryFormatter.formatDurationWithUnit(record.durationMs, rate) else "—",
-            bestText = bestRecord?.takeIf { it.durationMs > 0L }?.let {
-                AccelHistoryFormatter.formatDurationWithUnit(it.durationMs, it.gpsRateHz)
-            } ?: "—",
-            valid = record.valid,
-            qualityText = quality,
-            reason = record.reason?.takeIf { !record.valid && it.isNotBlank() },
-            isNewBest = newBest && record.valid,
         )
     }
 
@@ -640,11 +776,14 @@ class AccelViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val KEY_ASSIST = "zero100_assist"
+        const val KEY_VOICE = "zero100_voice"
+        const val KEY_VOICE_ID = "zero100_voice_id"
+        const val AUTO_REARM_PEAK_KMH = 40.0
     }
 
     override fun onCleared() {
         assistSensor.stop()
-        // Close SQLite only after any queued saveRecord() completes, off the main thread.
+        voiceCuePlayer.release()
         storeExecutor.execute { runCatching { store.close() } }
         storeExecutor.shutdown()
         super.onCleared()

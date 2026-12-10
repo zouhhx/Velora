@@ -1,6 +1,6 @@
 # PRODUCT_REQUIREMENTS.md — 产品定位、功能需求与当前验收状态
 
-> 版本基线：**v3.0.0 / versionCode 38**（发行 tag `v3.0.0` → `069c57f`，2026-12-07 整理）。
+> 版本基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0`，2026-12-10 更新）。
 > 本文只写“产品要什么/现在做到什么”；技术实现见 `ARCHITECTURE.md`，Bug 见 `BUG_TRACKER.md`，未决问题见 `OPEN_QUESTIONS.md`。
 
 ---
@@ -156,7 +156,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 | 展开地图实时路况开关 | `MapScreen` + `CruiseScreen` + `SettingsRepository` | ✅ | 2026-12-05 真机复测通过（`b81fd2b`）：默认关闭持久化，仅展开浏览地图右下角归中上方提供独立 `48dp` 开关 |
 | 全局外观模式 & 导航夜间防眩目 | `ThemePolicy` + `MapSceneController` + `MapScreen` | ✅(单测)/🟡 | `9db33d5` 落地三模式 + 夜间防眩目 + 6 条 `ThemePolicyTest`；**待真机白天/夜间实测** |
 | 设置页 & 原生转场 & GitHub 链接 | `SettingsActivity` / `DataServicesActivity` / `SettingsScreen` | ✅/🟡 | 平台默认转场与设置页跟手度已真机复测通过（`a4f4f9f`）；「导航视角高度」已真机通过（`b81fd2b`）；GitHub 链接待复验 |
-| 零百加速与历史记录 | `AccelActivity` / `AccelViewModel` / `AccelScreen` | ✅/🟡 | 2026-12-05 真机复测通过历史记录面板/展开分段/单删与清空（`b81fd2b`，+4 单测）；2026-12-06 B18（`6ccbf0c`）补齐定位引用计数释放与 FUSED 卫星数对齐（+9 单测）并室内进出冒烟通过；实车 0–100 精度待路测 |
+| 零百加速与历史记录 | `AccelActivity` / `AccelViewModel` / `AccelScreen` / `AccelVoiceCuePlayer` | ✅(真机模拟)/🟡(实车未验证) | 2026-12-10 v3.1.0 重做为与主页统一的极简表盘与自动待命流程，新增本地预制 MiMo 离线 60/100 语音播报（默认冰糖）、历史单删二次确认与去 `1.0 Hz` 小字，经真机 Debug 桌面模拟验收；**实车 0–100 精度、终点 `12 km/h` 减速容差、实车振动与车载蓝牙播报均未实车验证** |
 | 导航红绿灯（HUD） | `NavHud` + `TrafficLightListener` | 🟡/接受 | 巡航灯已正常；导航灯不作为 2.9.4 承诺 |
 | 导航地图原生红绿灯 | `setMapTrafficLightEnable(true)` | ℹ️/接受 | 无原生红绿灯；用户接受现状，不修 |
 | 只显主路线 | — | ⛔(SDK) | `carnavi:9.0.2` 缺 JNI；调用已移除，接受现状 |
@@ -164,7 +164,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 | 设置/TTS 与多模式播报 | DataStore + MiMo + `IBNOuterTTSPlayerCallback` | ✅(室内+单测)/🟡 | `5c8d497` 新增精简/百度原生（4 档）切换、MiMo 5 音色、清洗与顺序队列单测；`6ccbf0c` 将 `MediaPlayer.prepare()` 移出主线程并补齐孤儿 WAV 清理及 `SecretStore`/`CruiseUiState` 脱敏保盘（2026-12-06 室内冒烟通过，长时路试听感待实测） |
 | 诊断导出 | NavTrace/NavDiagActivity | 🟡 | 代码存在；诊断日志已多次成功导出 |
 
-> **2026-12-07 状态结论**（2026-12-09 同步产物口径）：`app/build.gradle` = **v3.0.0（versionCode 38）**，发行 tag `v3.0.0` → `069c57f` 已打并推送，GitHub Release 已上线；累计合入 B9–B19 全量演进；公开 Release 包（`Velora-v3.0.0-public.apk`，已上传 GitHub Release `v3.0.0` 存档，本地已清理，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，不纳入 Git）已完成 16 KB 对齐、原签名证书校验，内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key（无 `HORIZON_SK`、无 Debug 页，Git 源码保持零密钥）；**真实道路 HTTP 巡航电子眼、区间测速与已驶过淘汰仍待实车路测**；全量单测 **308** 条（306 通过 / 2 真网跳过 / 0 失败；`app/src/test` 304 + `app/src/testDebug` 4）。逐批实施明细见 `archive/IMPLEMENTATION_STATUS_2.9.5_TO_3.0.0.md`。
+> **2026-12-10 状态结论（v3.1.0 / versionCode 39）**：`app/build.gradle` = **v3.1.0（versionCode 39）**，发行 tag `v3.1.0` 已打并推送，GitHub Release 已上线；在 v3.0.0 基础上完成零百极简界面与自动待命重构、本地预制 MiMo 离线 60/100 语音（默认冰糖）、历史页单删二次确认与去采样率小字、以及设置页删除「导航视角高度」下方说明小字；公开 Release 包（`Velora-v3.1.0-public.apk`，已上传 GitHub Release `v3.1.0` 存档，本地已清理，`124,387,043` bytes / 118.62 MiB，SHA-256 `8152D31B3E58912CCEC7319384D4088CAB9687BA86B2B2BA7402B3BDC5A59038`，不纳入 Git）已完成 16 KB 对齐、原签名证书校验，内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key（无 `HORIZON_SK`、无 Debug/模拟页，Git 源码保持零密钥）；**真实道路 HTTP 巡航电子眼/区间测速/过点淘汰，以及零百实车 0–100 精度/终点减速容差/车载蓝牙播报均仍待实车路测（未验证）**；全量单测 **320** 条（318 通过 / 2 真网跳过 / 0 失败；`app/src/test` 312 + `app/src/testDebug` 8）。
 
 ## 4. 非目标 / 明确不做
 

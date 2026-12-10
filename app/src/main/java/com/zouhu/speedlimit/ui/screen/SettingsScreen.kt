@@ -235,7 +235,6 @@ fun SettingsScreen(
                         options = NAV_CAMERA_HEIGHT_LABELS,
                         selectedIndex = NAV_CAMERA_HEIGHT_MODES.indexOf(state.navCameraHeight).coerceAtLeast(0),
                         onSelect = { onNavCameraHeight(NAV_CAMERA_HEIGHT_MODES[it]) },
-                        hint = "近景可清晰显示地面车道线，高速行驶建议用自动或标准",
                     )
                 }
 

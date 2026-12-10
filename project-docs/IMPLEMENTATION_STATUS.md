@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — v3.0.0+ 实施记录与历史索引
 
-> 基线：**v3.0.0 / versionCode 38**（发行 tag `v3.0.0` → `069c57f`，2026-12-06）。
+> 基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0`，2026-12-10）。
 > 本文只记录 **v3.0.0 及之后** 的实施；v2.9.2 → v3.0.0 的全部历史明细已冷归档（见 §3 历史索引）。
 > 纪律：**代码修改不等于问题解决；未执行的测试不记为通过。**
 
@@ -16,15 +16,15 @@
 
 ---
 
-## 2. v3.0.0 基线事实
+## 2. 当前发版基线事实（v3.1.0 / 39）
 
 | 项 | 值 |
 |---|---|
-| 版本 | `versionName "3.0.0"` / `versionCode 38`（`2.10.0` 按既定规则跳过） |
-| 发行 tag | `v3.0.0` → `069c57f`（v3.0.0 发版提交）；历史 tag `v2.9.5`（`d589dcd`）/`v2.9.4`/`v2.9.3`/`v2.9.2` 保留 |
+| 版本 | `versionName "3.1.0"` / `versionCode 39`（`2.10.0` 按既定规则跳过） |
+| 发行 tag | `v3.1.0`；历史 tag `v3.0.0`（`069c57f`）/`v2.9.5`（`d589dcd`）/`v2.9.4`/`v2.9.3`/`v2.9.2` 保留 |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git`（GitHub Release 已上线） |
-| 自动化基线 | JVM **308 / 306 passed / 0 failures / 2 live skipped**（60 suites，含 `testDebug`）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 4/4 为 2.9.4 历史记录。**本次文档整理未重跑任何测试**，该数字沿用 2026-12-06 记录值 |
-| 公开发行包 | `Velora-v3.0.0-public.apk`（已上传 GitHub Release `v3.0.0` 存档，本地已清理，`124,083,369` bytes / 118.34 MiB，SHA-256 `256EFBA87F567FF532C6F2026E151441BDBEA5987EA24D81B4B94BBA443A4BB5`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，**不含** `HORIZON_SK` 与任何 Debug 诊断/演示页，签名 SHA-1 不变；不纳入 Git，Git 源码保持零密钥） |
+| 自动化基线 | JVM **320 / 318 passed / 0 failures / 2 live skipped**（`app/src/test` 312 + `app/src/testDebug` 8）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 4/4 为 2.9.4 历史记录 |
+| 公开发行包 | `Velora-v3.1.0-public.apk`（已上传 GitHub Release `v3.1.0` 存档，本地已清理，`124,387,043` bytes / 118.62 MiB，SHA-256 `8152D31B3E58912CCEC7319384D4088CAB9687BA86B2B2BA7402B3BDC5A59038`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，**不含** `HORIZON_SK` 与任何 Debug 诊断/演示/模拟页，签名 SHA-1 不变；不纳入 Git，Git 源码保持零密钥） |
 | 本机调试包 | 按需经 `gradlew.bat assembleDebug` 本地构建（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖 |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档；旧公开快照分支 `public-main` 已于 2026-12-09 删除 |
 
@@ -61,9 +61,29 @@
 > 新批次在此追加，格式沿用归档文件的「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式。
 > 记录时必须写明：提交 hash、日期、涉及符号、**证据等级**（单测 / 室内冒烟 / 真机演示 / 真实道路路测），以及未验证项的去向（`BUG_TRACKER.md` 或 `OPEN_QUESTIONS.md`）。
 
-### 4.1 待办（截至 2026-12-09）
+### 4.1 v3.1.0（versionCode 39）零百加速重构、本地 MiMo 离线语音与设置页收口（2026-12-10，tag `v3.1.0`）
 
-- 无新增实施批次；v3.0.0 已发版。
-- `main` 在发版提交 `069c57f` 之后仅含文档整理（`project-docs/` 瘦身与冷热归档）、Apple 风格产品短片上线（`docs/index.html`，旧交互演示归档至 `docs/interactive.html`）、新增 `docs/BAIDU_AK_GUIDE.md` 与根 `README.md` 精简（`c78ac71` / `8daf10c`），**无功能代码变更**。
-- 未决与待真实道路验证项统一维护在 `OPEN_QUESTIONS.md`（未决/待验证）与 `BUG_TRACKER.md`（已知限制 / SDK 硬边界 / 待路测）。
-- 发版后待办见 `HANDOFF.md` §3。
+- **背景**：零百加速原界面文字过载（顶栏双文字胶囊、圆环 3 行堆叠、下方说明与双操作按钮）且与主页仪表视觉不统一；加速过程缺少低延迟离线 60/100 语音提示；终点确认 `endKmh - 2.0` 对真实驾驶松油门/电车动能回收过严；历史记录单条删除缺防误触确认且显示多余的 `1.0 Hz`；设置页「导航视角高度」下方小字偏繁琐。
+- **实际改动（严格限定零百模块 + 设置页 1 行删除，不触碰导航/巡航/定位/共享组件）**：
+  1. **测速核心与状态机**（`ZeroHundredSession.java`、`AccelViewModel.kt`）：
+     - `FINISH_PENDING` 放宽正常减速容差至 `12 km/h`（0–100 时下一帧 `≥ 88 km/h` 确认有效），同时在过终点帧增加 `25 m/s²` 瞬移防护；`t0Ns` 严格保持在纯 GNSS 时钟域（不混用跨时钟域 IMU 时间戳）；新增运行中实时 `getCrossing60Ms()`；
+     - 自动待命流程（进页自动待命，去除「开始准备」「重置」）；日常低速误触（`< 40 km/h`）静默回退待命、不弹错误、不写入 SQLite 历史；修复 `INVALID` 时进度弧误跳 100% 的问题。
+  2. **本地预制 MiMo 离线语音**（`AccelMilestoneTracker.kt`、`AccelVoiceCuePlayer.kt`、`res/raw/accel_*.wav`）：
+     - 预生成 5 套 MiMo 音色（默认/冰糖/茉莉/苏打/白桦）×「六十」「一百」共 10 个裁剪后 WAV（总计 291.4 KiB），经 `SoundPool` 离线低延迟播报并申请 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 混音压低；
+     - 严格由原生 GNSS 速度触发（不用预测显示速度）；零百默认使用**冰糖**音色（独立存 `velora_accel_prefs`，不影响导航与设置页音色）。
+  3. **零百极简 UI 重做与历史页精修**（`AccelScreen.kt`）：
+     - 顶栏改用统一 `SlmTopBar` + 纯图标语音/历史按钮；表盘对齐主页 `SpeedGauge` 渐变弧、`Light` 字重、无定位呼吸态 `—` 与 60 km/h 刻度点；精简下方说明与底部按钮（按需仅显「取消」/「重测」）；
+     - 历史页单条删除 `×` 增加极简 `SlmDialog` 二次确认（「删除这条记录？」+「取消 / 删除」），元信息行去除 `1.0 Hz` 采样率文字。
+  4. **Debug 专属零百桌面模拟器**（`app/src/debug/.../feature/accel/{AccelDebugSimulator,ui/AccelDebugControls}.kt` + `app/src/release/` 空壳桩）：
+     - 仅在 Debug 包提供「模拟」面板（5 套 1 Hz 合成剧本 + 5 音色离线试听 + 可选写入历史），Release 包零包含（DEX 类描述符实测 0 命中）。
+  5. **设置页微调**（`SettingsScreen.kt`）：仅删除「导航视角高度」下方 1 行 `hint` 小字。
+  6. **发版配置与文档**：`app/build.gradle` 升至 `3.1.0 / 39`，同步根 `README.md` 与 `project-docs/`，构建并签发 `Velora-v3.1.0-public.apk`。
+- **验证状态（严格区分证据等级）**：
+  - **【单测确认】**：JVM **320 / 318 passed / 0 failures / 2 live skipped**（+12 条：`AccelMilestoneTrackerTest` 5、`ZeroHundredSessionTest` 2、`AccelHistoryFormatterTest` 1、`AccelDebugSimulatorTest` 4）。
+  - **【构建与安全核验确认】**：`assembleRelease`（含 `lintVitalRelease`）、`zipalign -P 16`、`apksigner verify`（原签名 SHA-1 不变）、16 KB 核验、`debuggable=false`、DEX 零 Debug/模拟类残留、10 个 WAV 打包、源码零密钥核验均通过。
+  - **【真机模拟确认（2026-12-10）】**：用户在真机通过 Debug 桌面模拟面板与试听器验收通过零百界面、深浅色风格、自动待命交互、离线冰糖语音效果与历史页单删弹窗。
+  - **【未验证（等待真实道路 / 有车后实测）】**：真实道路 1 Hz 0–100 成绩精度、实车 100 km/h 听语音松油门/电车动能回收减速与 `12 km/h` 终点容差匹配、实车振动下 `AccelAssistSensor` 误触率、车载蓝牙闲置唤醒是否吞字 —— 均保留为待验证项，登记于 `BUG_TRACKER.md` §3.3 与 `HANDOFF.md` §3。
+
+### 4.2 待办（截至 2026-12-10）
+
+- `v3.1.0` 已发版；未决与待真实道路验证项统一维护在 `OPEN_QUESTIONS.md` 与 `BUG_TRACKER.md`，发版后待办见 `HANDOFF.md` §3。

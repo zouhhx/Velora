@@ -3,12 +3,19 @@ package com.zouhu.speedlimit.feature.accel.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,15 +34,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,8 +54,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -56,7 +69,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -70,7 +82,6 @@ import com.zouhu.speedlimit.feature.accel.AccelHistoryItem
 import com.zouhu.speedlimit.feature.accel.AccelStatusKind
 import com.zouhu.speedlimit.feature.accel.AccelUiState
 import com.zouhu.speedlimit.feature.accel.AccelViewModel
-import com.zouhu.speedlimit.ui.component.SlmBackButton
 import com.zouhu.speedlimit.ui.component.SlmDialog
 import com.zouhu.speedlimit.ui.component.SlmTopBar
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
@@ -81,7 +92,14 @@ import com.zouhu.speedlimit.ui.theme.SlmSpace
 import com.zouhu.speedlimit.ui.theme.SlmTypeTokens
 import com.zouhu.speedlimit.ui.theme.SlmTypography
 import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
+import com.zouhu.speedlimit.ui.theme.slmFloatingCard
 import com.zouhu.speedlimit.ui.theme.slmPressable
+import kotlin.math.cos
+import kotlin.math.sin
+
+private const val GAUGE_START_ANGLE_DEG = 45f
+private const val GAUGE_SWEEP_ANGLE_DEG = 270f
+private const val GAUGE_TICK_60_FRAC = 0.60f
 
 @Composable
 fun AccelScreen(
@@ -93,10 +111,13 @@ fun AccelScreen(
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showDebugPanel by rememberSaveable { mutableStateOf(false) }
 
     BackHandler {
         if (showHistory) {
             showHistory = false
+        } else if (showDebugPanel) {
+            showDebugPanel = false
         } else {
             onBack()
         }
@@ -120,13 +141,15 @@ fun AccelScreen(
         ) { inHistory ->
             if (!inHistory) {
                 AccelMeasureView(
+                    viewModel = viewModel,
                     state = state,
                     locationGranted = locationGranted,
+                    debugPanelOpen = showDebugPanel,
+                    onToggleDebugPanel = { showDebugPanel = !showDebugPanel },
                     onBack = onBack,
-                    onToggleAssist = viewModel::setAssistEnabled,
+                    onToggleVoice = { viewModel.setVoiceEnabled(!state.voiceEnabled) },
                     onOpenHistory = { showHistory = true },
                     onPrimaryAction = viewModel::onPrimaryAction,
-                    onReset = viewModel::reset,
                 )
             } else {
                 AccelHistoryView(
@@ -143,299 +166,473 @@ fun AccelScreen(
 
 @Composable
 private fun AccelMeasureView(
+    viewModel: AccelViewModel,
     state: AccelUiState,
     locationGranted: Boolean,
+    debugPanelOpen: Boolean,
+    onToggleDebugPanel: () -> Unit,
     onBack: () -> Unit,
-    onToggleAssist: (Boolean) -> Unit,
+    onToggleVoice: () -> Unit,
     onOpenHistory: () -> Unit,
     onPrimaryAction: () -> Unit,
-    onReset: () -> Unit,
 ) {
     val canOpenHistory = state.statusKind != AccelStatusKind.RUNNING
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val gaugeSize = if (maxWidth < 340.dp) (maxWidth - 34.dp).coerceAtLeast(220.dp) else 296.dp
+        val gaugeSize = minOf(
+            if (maxWidth < 340.dp) (maxWidth - 34.dp).coerceAtLeast(220.dp) else 296.dp,
+            (maxHeight * (if (debugPanelOpen) 0.34f else 0.44f)).coerceIn(200.dp, 296.dp),
+        )
         Column(Modifier.fillMaxSize()) {
-            Header(
-                state = state,
-                canOpenHistory = canOpenHistory,
+            SlmTopBar(
+                title = "零百加速",
                 onBack = onBack,
-                onOpenHistory = onOpenHistory,
-                onToggleAssist = onToggleAssist,
+                trailing = {
+                    AccelDebugTrigger(
+                        active = debugPanelOpen,
+                        onClick = onToggleDebugPanel,
+                    )
+                    VoiceIconButton(
+                        enabled = state.voiceEnabled,
+                        onClick = onToggleVoice,
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    HistoryIconButton(
+                        hasRecords = state.history.isNotEmpty(),
+                        enabled = canOpenHistory,
+                        onClick = onOpenHistory,
+                    )
+                },
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = SlmSpace.screenH),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(30.dp))
-                AccelGauge(state, gaugeSize)
-                Spacer(Modifier.height(18.dp))
-                StatusLine(state, locationGranted)
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.weight(1f))
+                AccelGauge(
+                    state = state,
+                    locationGranted = locationGranted || debugPanelOpen,
+                    diameter = gaugeSize,
+                )
+                Spacer(Modifier.weight(1f))
                 ScoreStrip(
                     state = state,
                     canOpenHistory = canOpenHistory,
                     onOpenHistory = onOpenHistory,
                 )
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(SlmSpace.md))
+                ContextualActionSlot(
+                    action = state.action,
+                    onPrimaryAction = onPrimaryAction,
+                )
+                Spacer(Modifier.height(SlmSpace.md))
             }
-            ActionBar(state, onPrimaryAction, onReset)
+            AccelDebugPanel(
+                visible = debugPanelOpen,
+                viewModel = viewModel,
+            )
         }
     }
 }
 
 @Composable
-private fun Header(
-    state: AccelUiState,
-    canOpenHistory: Boolean,
-    onBack: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onToggleAssist: (Boolean) -> Unit,
-) {
-    val colors = LocalSlmColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        SlmBackButton(onClick = onBack)
-        Text(
-            text = "零百加速",
-            color = colors.text,
-            style = SlmTypography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        HistoryPill(
-            count = state.history.size,
-            enabled = canOpenHistory,
-            onClick = onOpenHistory,
-        )
-        AssistPill(state, onToggleAssist)
-    }
-}
-
-@Composable
-private fun HistoryPill(
-    count: Int,
+private fun VoiceIconButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
-    val label = if (count > 0) "记录 $count" else "记录"
+    val iconColor = if (enabled) colors.accent else colors.dim
     Box(
         modifier = Modifier
-            .heightIn(min = SlmSpace.touchMin)
-            .clip(SlmShapes.pill)
-            .background(colors.surface)
-            .border(0.5.dp, colors.hairline, SlmShapes.pill)
+            .size(SlmSpace.touchMin)
+            .clip(CircleShape)
             .semantics {
-                contentDescription = if (count > 0) "历史记录，共 $count 条" else "历史记录"
+                contentDescription = "速度语音提示"
+                stateDescription = if (enabled) "开" else "关"
             }
             .slmPressable(
+                pressedScale = 0.92f,
+                role = Role.Switch,
+                onClickLabel = "切换 60 和 100 语音提示",
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Spacer(
+            modifier = Modifier
+                .size(20.dp)
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val stroke = Stroke(
+                        width = 1.7.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    )
+                    val speaker = Path().apply {
+                        moveTo(w * 0.16f, h * 0.39f)
+                        lineTo(w * 0.34f, h * 0.39f)
+                        lineTo(w * 0.56f, h * 0.21f)
+                        lineTo(w * 0.56f, h * 0.79f)
+                        lineTo(w * 0.34f, h * 0.61f)
+                        lineTo(w * 0.16f, h * 0.61f)
+                        close()
+                    }
+                    onDrawBehind {
+                        drawPath(speaker, color = iconColor, style = stroke)
+                        if (enabled) {
+                            drawArc(
+                                color = iconColor,
+                                startAngle = -42f,
+                                sweepAngle = 84f,
+                                useCenter = false,
+                                topLeft = Offset(w * 0.48f, h * 0.32f),
+                                size = Size(w * 0.26f, h * 0.36f),
+                                style = stroke,
+                            )
+                            drawArc(
+                                color = iconColor,
+                                startAngle = -46f,
+                                sweepAngle = 92f,
+                                useCenter = false,
+                                topLeft = Offset(w * 0.50f, h * 0.20f),
+                                size = Size(w * 0.42f, h * 0.60f),
+                                style = stroke,
+                            )
+                        } else {
+                            drawLine(
+                                color = iconColor,
+                                start = Offset(w * 0.70f, h * 0.38f),
+                                end = Offset(w * 0.90f, h * 0.62f),
+                                strokeWidth = stroke.width,
+                                cap = StrokeCap.Round,
+                            )
+                            drawLine(
+                                color = iconColor,
+                                start = Offset(w * 0.90f, h * 0.38f),
+                                end = Offset(w * 0.70f, h * 0.62f),
+                                strokeWidth = stroke.width,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                },
+        )
+    }
+}
+
+@Composable
+private fun HistoryIconButton(
+    hasRecords: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalSlmColors.current
+    val iconColor = if (enabled) colors.text else colors.dim
+    val dotColor = colors.accent
+    Box(
+        modifier = Modifier
+            .size(SlmSpace.touchMin)
+            .clip(CircleShape)
+            .semantics { contentDescription = "历史记录" }
+            .slmPressable(
                 enabled = enabled,
-                pressedScale = 0.94f,
+                pressedScale = 0.92f,
                 role = Role.Button,
                 onClickLabel = "查看历史记录",
                 onClick = onClick,
-            )
-            .padding(horizontal = SlmSpace.sm),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (enabled) colors.text else colors.dim,
-            style = SlmTypeTokens.tabular.copy(
-                fontSize = SlmTypography.labelSmall.fontSize,
-                lineHeight = SlmTypography.labelSmall.lineHeight,
-                fontWeight = FontWeight.Medium,
             ),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun AssistPill(state: AccelUiState, onToggle: (Boolean) -> Unit) {
-    val colors = LocalSlmColors.current
-    val available = state.assistAvailable
-    val toggleEnabled = available && state.assistToggleEnabled
-    // Shortened from "加速度计辅助计算 …" so the pill stops competing with the title
-    // on a 360dp row; the full meaning is carried by the accessibility label below.
-    val label = when {
-        !available -> "辅助 不可用"
-        state.assistEnabled -> "辅助 开"
-        else -> "辅助 关"
-    }
-    Box(
-        modifier = Modifier
-            .heightIn(min = SlmSpace.touchMin)
-            .clip(SlmShapes.pill)
-            .background(if (state.assistEnabled && available) colors.accentDim else colors.surface)
-            .border(0.5.dp, colors.hairline, SlmShapes.pill)
-            .semantics {
-                contentDescription = "加速度计辅助计算"
-                stateDescription = when {
-                    !available -> "不可用"
-                    state.assistEnabled -> "开"
-                    else -> "关"
-                }
-            }
-            .slmPressable(
-                enabled = toggleEnabled,
-                pressedScale = 0.94f,
-                role = Role.Switch,
-                onClickLabel = "加速度计辅助计算",
-                onClick = { onToggle(!state.assistEnabled) },
-            )
-            .padding(horizontal = SlmSpace.sm),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            color = when {
-                !available -> colors.dim
-                state.assistEnabled -> colors.accent
-                else -> colors.muted
-            },
-            style = SlmTypography.labelSmall,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+        Spacer(
+            modifier = Modifier
+                .size(20.dp)
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val stroke = Stroke(
+                        width = 1.7.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    )
+                    val r = w * 0.38f
+                    val center = Offset(w * 0.50f, h * 0.52f)
+                    onDrawBehind {
+                        drawCircle(
+                            color = iconColor,
+                            radius = r,
+                            center = center,
+                            style = stroke,
+                        )
+                        drawLine(
+                            color = iconColor,
+                            start = center,
+                            end = Offset(center.x, center.y - r * 0.52f),
+                            strokeWidth = stroke.width,
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = iconColor,
+                            start = center,
+                            end = Offset(center.x + r * 0.42f, center.y + r * 0.16f),
+                            strokeWidth = stroke.width,
+                            cap = StrokeCap.Round,
+                        )
+                        if (hasRecords) {
+                            drawCircle(
+                                color = dotColor,
+                                radius = 2.6.dp.toPx(),
+                                center = Offset(w * 0.86f, h * 0.16f),
+                            )
+                        }
+                    }
+                },
         )
     }
 }
 
 @Composable
-private fun AccelGauge(state: AccelUiState, diameter: Dp) {
+private fun AccelGauge(
+    state: AccelUiState,
+    locationGranted: Boolean,
+    diameter: Dp,
+) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
-    // Read in the Canvas draw phase so a 20 Hz progress change never recomposes the tree.
+    val searching = !locationGranted || state.statusKind == AccelStatusKind.WAITING_GPS
+    val searchingAlpha = rememberSearchingBreathAlpha(
+        active = searching && locationGranted,
+        label = "accelSearching",
+    )
+    // Read in the Canvas draw phase so 20 Hz updates never recompose the gauge tree.
     val progressState = animateFloatAsState(
         targetValue = state.progress.coerceIn(0f, 1f),
         animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.AccelGaugeSpring),
         label = "accelGaugeProgress",
     )
-    // toSp() locks the hero numerals to the gauge geometry; raw `.sp` made them scale
-    // with the system font size and burst out of the ring at fontScale >= 1.5.
-    val heroSize = with(LocalDensity.current) { (diameter * 0.30f).toSp() }
+    val heroColor by animateColorAsState(
+        targetValue = when {
+            searching -> colors.muted
+            state.statusKind == AccelStatusKind.FINISHED_INVALID -> colors.amber
+            else -> colors.text
+        },
+        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec),
+        label = "accelHeroColor",
+    )
+    val density = LocalDensity.current
+    val heroSize = with(density) { (diameter * 0.305f).toSp() }
+    val unitSize = with(density) { 12.dp.toSp() }
+
+    val trackColor = colors.gaugeTrack
+    val accent = colors.accent
+    val blue = colors.blue
+    val readyColor = colors.green
+    val tickColor = colors.dim.copy(alpha = 0.55f)
+    val isReady = state.statusKind == AccelStatusKind.READY_LAUNCH
 
     Box(
         Modifier
             .size(diameter)
             .semantics {
-                contentDescription = "零百加速计时 ${state.timerText} 秒，当前时速 ${state.speedKmh} 公里"
+                contentDescription = if (searching) {
+                    "零百加速，等待定位"
+                } else {
+                    "零百加速计时 ${state.timerText} 秒，当前时速 ${state.speedKmh} 公里"
+                }
                 liveRegion = LiveRegionMode.Polite
             },
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
             val stroke = diameter.toPx() * 0.0405f
             val inset = stroke / 2f
             val arcSize = Size(size.width - stroke, size.height - stroke)
             val topLeft = Offset(inset, inset)
+            val trackAlpha = if (searching && locationGranted) searchingAlpha.value else 1f
             drawArc(
-                color = colors.gaugeTrack,
-                startAngle = 45f,
-                sweepAngle = 270f,
+                color = trackColor,
+                startAngle = GAUGE_START_ANGLE_DEG,
+                sweepAngle = GAUGE_SWEEP_ANGLE_DEG,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
+                alpha = trackAlpha,
                 style = Stroke(stroke, cap = StrokeCap.Round),
             )
+            // Subtle 60 km/h milestone notch on the track.
+            val radius = (size.width - stroke) / 2f
+            val angle60Rad = Math.toRadians((GAUGE_START_ANGLE_DEG + GAUGE_SWEEP_ANGLE_DEG * GAUGE_TICK_60_FRAC).toDouble())
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            drawCircle(
+                color = tickColor,
+                radius = stroke * 0.20f,
+                center = Offset(
+                    x = cx + (radius * cos(angle60Rad)).toFloat(),
+                    y = cy + (radius * sin(angle60Rad)).toFloat(),
+                ),
+                alpha = trackAlpha,
+            )
+
             val p = progressState.value
-            if (p > 0f) {
+            if (p > 0.001f) {
                 drawArc(
-                    color = colors.accent,
-                    startAngle = 45f,
-                    sweepAngle = 270f * p,
+                    brush = Brush.linearGradient(listOf(accent, blue)),
+                    startAngle = GAUGE_START_ANGLE_DEG,
+                    sweepAngle = GAUGE_SWEEP_ANGLE_DEG * p,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(stroke, cap = StrokeCap.Round),
                 )
+            } else if (isReady) {
+                // Crisp subtle start dot when standstill-confirmed and ready to launch.
+                val startRad = Math.toRadians(GAUGE_START_ANGLE_DEG.toDouble())
+                drawCircle(
+                    color = readyColor,
+                    radius = stroke * 0.42f,
+                    center = Offset(
+                        x = cx + (radius * cos(startRad)).toFloat(),
+                        y = cy + (radius * sin(startRad)).toFloat(),
+                    ),
+                )
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = state.timerText,
-                color = colors.text,
-                style = SlmTypeTokens.heroNumber(heroSize, FontWeight.ExtraLight),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
+            AnimatedContent(
+                targetState = searching,
+                transitionSpec = {
+                    val enterSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+                    val exitSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+                    fadeIn(enterSpec) togetherWith fadeOut(exitSpec)
+                },
+                label = "accelHeroMode",
+            ) { isSearching ->
+                Text(
+                    text = if (isSearching) "—" else state.timerText,
+                    color = heroColor,
+                    style = SlmTypeTokens.heroNumber(heroSize, FontWeight.Light),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (isSearching && locationGranted) searchingAlpha.value else 1f
+                    },
+                )
+            }
             Text(
                 text = "SEC",
                 color = colors.muted,
-                style = SlmTypography.labelSmall.copy(letterSpacing = 2.6.sp),
+                style = SlmTypography.labelSmall.copy(
+                    fontSize = unitSize,
+                    lineHeight = unitSize,
+                    letterSpacing = 3.sp,
+                ),
                 maxLines = 1,
-                modifier = Modifier.padding(top = 9.dp),
+                softWrap = false,
+                modifier = Modifier.padding(top = 12.dp, start = 1.5.dp),
             )
+            Box(
+                modifier = Modifier
+                    .padding(top = 18.dp)
+                    .height(27.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                GaugeSubSlot(state = state, locationGranted = locationGranted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GaugeSubSlot(
+    state: AccelUiState,
+    locationGranted: Boolean,
+) {
+    val colors = LocalSlmColors.current
+    when {
+        !locationGranted -> MinimalPill(
+            text = "无权限",
+            bg = colors.amberDim,
+            fg = colors.amber,
+        )
+        state.statusKind == AccelStatusKind.WAITING_GPS -> Unit
+        state.statusKind == AccelStatusKind.READY_LAUNCH -> MinimalPill(
+            text = "就绪",
+            bg = colors.greenDim,
+            fg = colors.green,
+        )
+        state.statusKind == AccelStatusKind.WAITING_STANDSTILL -> {
+            if (state.speedKmh > 0) {
+                Text(
+                    text = "${state.speedKmh} km/h",
+                    color = colors.muted,
+                    style = SlmTypeTokens.tabular.copy(
+                        fontSize = SlmTypography.bodySmall.fontSize,
+                        lineHeight = SlmTypography.bodySmall.lineHeight,
+                    ),
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    text = "停稳中",
+                    color = colors.dim,
+                    style = SlmTypography.labelSmall,
+                    maxLines = 1,
+                )
+            }
+        }
+        state.statusKind == AccelStatusKind.RUNNING -> {
             Text(
                 text = "${state.speedKmh} km/h",
                 color = colors.muted,
                 style = SlmTypeTokens.tabular.copy(
-                    fontSize = SlmTypography.labelSmall.fontSize,
-                    lineHeight = SlmTypography.labelSmall.lineHeight,
+                    fontSize = SlmTypography.bodySmall.fontSize,
+                    lineHeight = SlmTypography.bodySmall.lineHeight,
                 ),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 14.dp),
+            )
+        }
+        state.statusKind == AccelStatusKind.FINISHED_VALID -> {
+            if (state.isNewBest) {
+                MinimalPill(
+                    text = "新纪录",
+                    bg = colors.accentDim,
+                    fg = colors.accent,
+                )
+            }
+        }
+        state.statusKind == AccelStatusKind.FINISHED_INVALID -> {
+            MinimalPill(
+                text = state.invalidBadge ?: "无效",
+                bg = colors.amberDim,
+                fg = colors.amber,
             )
         }
     }
 }
 
 @Composable
-private fun StatusLine(state: AccelUiState, locationGranted: Boolean) {
-    val colors = LocalSlmColors.current
-    // Branch on the structured kind; comparing display copy was the previous failure mode.
-    val text = when {
-        // Without this the screen said "等待 GPS 定位" forever and the user could not tell
-        // a denied permission from a missing satellite fix.
-        !locationGranted -> "需要位置权限才能测速"
-        state.statusKind == AccelStatusKind.FINISHED_VALID ||
-            state.statusKind == AccelStatusKind.FINISHED_INVALID ->
-            "${state.statusTitle} · ${state.statusDetail}"
-        state.statusKind == AccelStatusKind.WAITING_GPS -> "等待 GPS 定位"
-        else -> state.statusDetail
-    }
-    val invalid = state.statusKind == AccelStatusKind.FINISHED_INVALID
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun MinimalPill(
+    text: String,
+    bg: Color,
+    fg: Color,
+) {
+    Box(
+        modifier = Modifier
+            .clip(SlmShapes.pill)
+            .background(bg)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
             text = text,
-            color = if (invalid) colors.amber else colors.muted,
-            style = SlmTypography.labelSmall,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            color = fg,
+            style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            softWrap = false,
         )
-        // Previously computed in AccelResultUi but never rendered.
-        val extra = listOfNotNull(
-            state.resultQuality?.takeIf { state.result != null },
-            state.resultReason?.takeIf { !state.isNewBest },
-            if (state.isNewBest) "新纪录" else null,
-        ).joinToString(" · ")
-        if (extra.isNotBlank()) {
-            Text(
-                text = extra,
-                color = if (state.isNewBest) colors.accent else colors.muted,
-                style = SlmTypography.labelSmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
     }
 }
 
@@ -446,30 +643,102 @@ private fun ScoreStrip(
     onOpenHistory: () -> Unit,
 ) {
     val colors = LocalSlmColors.current
-    val result = state.result
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(SlmShapes.lg)
-            // Opaque surface + 0.5dp hairline: the old 72% alpha was unblurred fake glass.
-            .background(colors.surface)
-            .border(0.5.dp, colors.hairline, SlmShapes.lg)
+            .slmFloatingCard(shape = SlmShapes.lg, elevation = 6.dp)
             .slmPressable(
                 enabled = canOpenHistory,
                 pressedScale = 0.99f,
-                pressedAlpha = 0.85f,
+                pressedAlpha = 0.88f,
                 haptic = false,
                 onClickLabel = "查看零百历史记录",
                 onClick = onOpenHistory,
             )
-            .padding(horizontal = SlmSpace.xs, vertical = SlmSpace.sm),
+            .padding(horizontal = SlmSpace.xs, vertical = SlmSpace.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ScoreMetric("0–60", result?.zeroTo60Text ?: "—", Modifier.weight(1f), colors)
+        ScoreMetric("0–60", state.zeroTo60Text, Modifier.weight(1f), colors)
         ThinDivider(colors)
-        ScoreMetric("0–100", result?.zeroTo100Text ?: "—", Modifier.weight(1f), colors)
+        ScoreMetric("0–100", state.zeroTo100Text, Modifier.weight(1f), colors)
         ThinDivider(colors)
-        ScoreMetric("历史最佳", result?.bestText ?: state.bestText, Modifier.weight(1f), colors)
+        ScoreMetric("最佳", state.bestText, Modifier.weight(1f), colors)
+    }
+}
+
+@Composable
+private fun ContextualActionSlot(
+    action: AccelAction,
+    onPrimaryAction: () -> Unit,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = action,
+            transitionSpec = {
+                val enter = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
+                val exit = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+                fadeIn(enter) togetherWith fadeOut(exit)
+            },
+            label = "accelActionSlot",
+        ) { current ->
+            when (current) {
+                AccelAction.NONE -> Spacer(Modifier.height(48.dp))
+                AccelAction.CANCEL -> ActionPill(
+                    label = "取消",
+                    bg = colors.redDim,
+                    fg = colors.red,
+                    border = colors.red.copy(alpha = 0.35f),
+                    onClick = onPrimaryAction,
+                )
+                AccelAction.RETRY -> ActionPill(
+                    label = "重测",
+                    bg = colors.accentDim,
+                    fg = colors.accent,
+                    border = colors.accent.copy(alpha = 0.35f),
+                    onClick = onPrimaryAction,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionPill(
+    label: String,
+    bg: Color,
+    fg: Color,
+    border: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .widthIn(min = 132.dp)
+            .height(44.dp)
+            .clip(SlmShapes.pill)
+            .background(bg)
+            .border(0.5.dp, border, SlmShapes.pill)
+            .slmPressable(
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
+            )
+            .padding(horizontal = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            style = SlmTypography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -513,64 +782,24 @@ private fun ScoreMetric(
 }
 
 @Composable
-private fun ActionBar(
-    state: AccelUiState,
-    onPrimaryAction: () -> Unit,
-    onReset: () -> Unit,
-) {
-    val colors = LocalSlmColors.current
-    val isEnd = state.action == AccelAction.END
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SlmSpace.screenH, vertical = SlmSpace.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(SlmSpace.xs),
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(SlmShapes.pill)
-                .background(if (isEnd) colors.redDim else colors.accentDim)
-                .border(0.5.dp, if (isEnd) colors.red else colors.accent, SlmShapes.pill)
-                .slmPressable(
-                    role = Role.Button,
-                    onClickLabel = actionLabel(state.action),
-                    onClick = onPrimaryAction,
-                )
-                .padding(horizontal = SlmSpace.sm),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = actionLabel(state.action),
-                color = if (isEnd) colors.red else colors.accent,
-                style = SlmTypography.labelLarge,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .heightIn(min = SlmSpace.touchMin)
-                .clip(SlmShapes.pill)
-                .slmPressable(
-                    role = Role.Button,
-                    onClickLabel = "重置",
-                    onClick = onReset,
-                )
-                .padding(horizontal = SlmSpace.md),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "重置",
-                color = colors.muted,
-                style = SlmTypography.bodySmall,
-                maxLines = 1,
-            )
-        }
+private fun rememberSearchingBreathAlpha(active: Boolean, label: String): State<Float> {
+    val reducedMotion = rememberReducedMotion()
+    if (!active) {
+        return remember { mutableFloatStateOf(1f) }
     }
+    if (reducedMotion) {
+        return remember { mutableFloatStateOf(0.60f) }
+    }
+    val infinite = rememberInfiniteTransition(label = label)
+    return infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.78f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_400, easing = SlmMotion.SineBreathEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "${label}_alpha",
+    )
 }
 
 @Composable
@@ -583,10 +812,11 @@ private fun AccelHistoryView(
 ) {
     val colors = LocalSlmColors.current
     var showClearConfirm by remember { mutableStateOf(false) }
+    var pendingDeleteId by remember { mutableStateOf<Long?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         SlmTopBar(
-            title = "历史记录",
+            title = "记录",
             onBack = onBack,
             trailing = {
                 if (state.history.isNotEmpty()) {
@@ -622,21 +852,11 @@ private fun AccelHistoryView(
                     .padding(horizontal = SlmSpace.screenH),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "暂无测试记录",
-                        color = colors.text,
-                        style = SlmTypography.bodyLarge,
-                    )
-                    Text(
-                        text = "完成一次零百加速后将自动保存",
-                        color = colors.muted,
-                        style = SlmTypography.bodySmall,
-                    )
-                }
+                Text(
+                    text = "暂无记录",
+                    color = colors.muted,
+                    style = SlmTypography.bodyLarge,
+                )
             }
         } else {
             LazyColumn(
@@ -669,12 +889,25 @@ private fun AccelHistoryView(
                         detail = detail,
                         loading = loading,
                         onToggleExpand = { onToggleExpand(item.id) },
-                        onDelete = { onDelete(item.id) },
+                        onDelete = { pendingDeleteId = item.id },
                         modifier = Modifier.animateItem(),
                     )
                 }
             }
         }
+    }
+
+    pendingDeleteId?.let { targetId ->
+        SlmDialog(
+            title = "删除这条记录？",
+            onDismiss = { pendingDeleteId = null },
+            confirmLabel = "删除",
+            confirmDestructive = true,
+            onConfirm = {
+                pendingDeleteId = null
+                onDelete(targetId)
+            },
+        ) {}
     }
 
     if (showClearConfirm) {
@@ -689,7 +922,7 @@ private fun AccelHistoryView(
             },
         ) {
             Text(
-                text = "将删除本机保存的全部 ${state.history.size} 条零百记录与历史最佳成绩，此操作不可恢复。",
+                text = "将删除全部 ${state.history.size} 条记录，操作不可恢复。",
                 color = colors.muted,
                 style = SlmTypography.bodyMedium,
             )
@@ -717,7 +950,7 @@ private fun HistorySummaryCard(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "历史最佳",
+                text = "最佳",
                 color = colors.muted,
                 style = SlmTypography.labelSmall,
             )
@@ -789,7 +1022,6 @@ private fun AccelHistoryCard(
     val meta = listOfNotNull(
         timeLabel.takeIf { it.isNotBlank() },
         item.qualityText,
-        item.gpsRateText.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
 
     Column(
@@ -932,7 +1164,7 @@ private fun AccelHistoryCard(
                 Spacer(Modifier.height(10.dp))
                 if (loading && detail == null) {
                     Text(
-                        text = "读取分段明细…",
+                        text = "读取中…",
                         color = colors.muted,
                         style = SlmTypography.bodySmall,
                     )
@@ -949,7 +1181,7 @@ private fun AccelHistoryCard(
                         ThinDivider(colors)
                         DetailMetric("平均加速", detail.totalGText, Modifier.weight(1f), colors)
                         ThinDivider(colors)
-                        DetailMetric("加速度计", detail.assistText, Modifier.weight(1f), colors)
+                        DetailMetric("起步辅助", detail.assistText, Modifier.weight(1f), colors)
                     }
                     if (detail.segments.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
@@ -1031,11 +1263,4 @@ private fun DetailMetric(
             modifier = Modifier.padding(top = 2.dp),
         )
     }
-}
-
-private fun actionLabel(action: AccelAction): String = when (action) {
-    AccelAction.START -> "开始准备"
-    AccelAction.CANCEL_STANDBY -> "取消准备"
-    AccelAction.END -> "取消测试"
-    AccelAction.RETRY -> "再测一次"
 }

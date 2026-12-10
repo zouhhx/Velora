@@ -27,7 +27,7 @@
 
 ## 使用与构建
 
-- **直接安装**：在 [Releases](https://github.com/zouhhx/Velora/releases) 下载 `v3.0.0` 公开包即可使用（已内置地图 AK、服务端 AK 与 MiMo Key）。
+- **直接安装**：在 [Releases](https://github.com/zouhhx/Velora/releases) 下载 `v3.1.0` 公开包即可使用（已内置地图 AK、服务端 AK 与 MiMo Key）。
 - **密钥到期**：百度超视距巡航与红绿灯为 15 天试用，过期后进 **地图页右上角设置 → 数据服务与密钥** 更换自己的服务端 AK（[百度控制台申请图解](docs/BAIDU_AK_GUIDE.md)）。
 - **源码编译**：复制 `local.properties.example` 为 `local.properties` 填入密钥，运行 `.\gradlew.bat assembleDebug`（公开包包名 `com.zouhu.speedlimit`，SHA-1 `BB:27:23:23:0A:06:55:5D:F9:51:2F:D4:F2:FE:07:26:CC:9F:D1:5E`）。
 
