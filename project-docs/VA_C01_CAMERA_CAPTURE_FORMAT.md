@@ -4,7 +4,7 @@
 > 本文只定义**采集与分析口径**，不代表已经实现过滤，也不代表任何阈值已获批准。
 > 代码入口：`data/log/CameraTrace.kt`、`data/log/CameraTraceJson.kt`、`data/map/baidu/BaiduCruiseApi.kt`。
 > 分析脚本：`tools/camera_trace_analyze.py`。
-> 当前基线：**v3.0.0 / 38**；C01 的「前向过滤 / 航向夹角判断」仍处于“采集器可用、暂缓实现”。
+> 当前基线：**v3.1.0 / 39**；C01 的「前向过滤 / 航向夹角判断」仍处于“采集器可用、暂缓实现”。
 > **2026-12-06 更新（`a19f41f`）**：已落地**保守本地过点淘汰** `domain/engine/PassedCameraTracker`（30s 刷新窗口内双通道淘汰；**禁止淘汰区间起终点 `rawType == 5/9`**；静止/蠕行 `<1.5 m/s` 永不淘汰）。因此 §1 第 3 条与 §6 的“只做已驶过点淘汰”选项已**部分实现**，但该实现为**代码与单测通过、待真实道路路测验证**；§6 其余选项（航向夹角/道路方向判断、`cameraAhead` 选择逻辑重构）仍未实现。
 
 ## 1. 为什么需要单独采集
@@ -99,7 +99,7 @@
 
 ## 4. 采集流程（一次路测）
 
-1. 安装**当前 debug 构建**（`app/build/outputs/apk/debug/app-debug.apk`，v3.0.0 / 38）；`dist/Velora-preview-debug.apk` 是封版包，debug 采集仍用 app-debug。
+1. 安装**当前 debug 构建**（`app/build/outputs/apk/debug/app-debug.apk`，v3.1.0 / 39）；`dist/Velora-preview-debug.apk` 是封版包，debug 采集仍用 app-debug。
 2. 打开 App，确认巡航启动、限速/相机有数据；确认 `diag/camera-trace.jsonl` 已生成（可在诊断页看到 tail；诊断页入口：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」）。
 3. 按以下场景驾驶，保持 App 在前台巡航：
    - **S1 直线单相机**：接近一台测速相机，驶过它，继续直行 ≥ 20s；

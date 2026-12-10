@@ -1,6 +1,6 @@
-# DESIGN_SYSTEM.md — Velora 设计系统（v3.0.0 生效版）
+# DESIGN_SYSTEM.md — Velora 设计系统（v3.1.0 生效版）
 
-> 基线：**v3.0.0 / versionCode 38**（2026-12-07 整理）。
+> 基线：**v3.1.0 / versionCode 39**（2026-12-10 更新）。
 > 本文是**改动 UI / 动效前必读**的现行规范；UI 重构阶段 0–4 的完整施工总纲与逐阶段交接日志已冷归档至 `archive/UI_REFACTOR_PLAN.md`。
 > **唯一真源是源码**，本文只做索引与约束摘要，冲突时以 `ui/theme/*`、`ui/component/Slm*.kt` 为准。
 
@@ -85,13 +85,14 @@
 
 ---
 
-## 5. 页面级硬约束（v3.0.0 生效）
+## 5. 页面级硬约束（v3.1.0 生效）
 
 - **主页竖屏主表锚定**：主 `SpeedGauge` 采用 **160 km/h 满表**（`80 km/h` = 正左 `180°`），尺寸与纵坐标仅由安全区决定，**禁止被下方胶囊上推侵占右上角小地图**；`LimitSign` 按当前道路限速沿弧动态定位（40 左下 / 80 正左 / 120 左上）并预留对称安全余量防 `animateContentSize` 裁切。
 - **底部胶囊贴底三档自适应**：`Alignment.BottomCenter` 贴底向上排布，按 `resolveCruiseLowerMetrics` 三档缩放（带可读性下限；极端并发时区间均速圆盘与多方向红绿灯水平并排）。
 - **车道图标一致性**：`LaneGuide` 所有方向与组合车道（含 `UTURN_COMBO`）共享单垂直主干与统一线宽 `w * 0.105f`。
 - **地图展开**：`MapTransitionLayer` 用 `scaleX/scaleY + graphicsLayer` 做 `MapTransitionSpring` 过渡，**同一个 `TextureMapView` 不重建**；`MapChrome` 在首页冷启动空闲 750ms 后离布局预热（隐藏态必须同时 `layout(0, 0) {}` + `clearAndSetSemantics {}` + `emptyFlow()`，零触摸拦截、秒点可立即挂载），展开时切换为纯 GPU `graphicsLayer { alpha }` 淡入。
 - **根部下沉**：`CruiseScreen` 根部只订阅低频 6 字段 `CruiseShellSettings`，**禁止**在根部 `collectAsStateWithLifecycle()` 全量 1Hz `CruiseUiState`。
+- **零百仪表视觉统一**：`AccelScreen` 顶栏使用统一 `SlmTopBar`（右侧仅纯图形语音/历史按钮），表盘与主页 `SpeedGauge` 保持同源（`296dp`、`45°/270°`、`accent → blue` 渐变弧、`Light` 字重、无定位呼吸态 `—`、60 km/h 刻度点），单条/清空删除统一使用 `SlmDialog`。
 
 ---
 

@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：**v3.0.0 / versionCode 38**（发行 tag `v3.0.0` → `069c57f`，2026-12-07 整理）。
+> 基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0` → `4e2e071`，2026-12-10 更新）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -22,8 +22,8 @@ MainActivity (AppCompatActivity + Compose, 全局 appearanceMode)
 独立子页 Activity（共享原生硬件合成转场，均跟随全局 appearanceMode）
   ├─ SettingsActivity (SettingsScreen)
   ├─ DataServicesActivity (DataServicesPage + 异步缓存 AppSigningInfo.sha1)
-  ├─ AccelActivity (AccelScreen + AccelViewModel + feature/accel/core)
-  └─ Debug: HorizonDiagActivity / NavDiagActivity / NavAlertDemoActivity / CruiseDemoActivity
+  ├─ AccelActivity (AccelScreen + AccelViewModel + AccelVoiceCuePlayer + feature/accel/core)
+  └─ Debug: HorizonDiagActivity / NavDiagActivity / NavAlertDemoActivity / CruiseDemoActivity / AccelDebugSimulator
 
 AppGraph (direct-only)
   ├─ LocationRepository ── MultiSourceLocationSource (fused/gps/network)
@@ -199,10 +199,12 @@ providerFlow.flatMapLatest { observeRoadData() }
 ### 3.9 零百性能测试（独立功能）
 
 - 入口仅设置 → 工具与服务 → `AccelActivity`；不进入 `CruiseScreen` 的布局/状态流。
-- `AccelViewModel` 通过 `AccelActivity` 的 `LocationRepository.acquire(OWNER_ACCEL)` / `release(OWNER_ACCEL)` 共享现有定位流，并经 `isUsableAccelSample`（与 `LocationQuality.canShowSpeed` 对齐，接受卫星数 ≥4 的 GPS/FUSED 样本）过滤进入测速引擎；不发百度请求、不独立新建定位会话。
-- `feature/accel/core`：旧项目的 `ZeroHundredSession`、`PerformanceCalculator`、`TestMode` 等纯 Java 核心；`AccelSpeedFilter` 复用旧 SpeedEngine 的短时预测/修正。
-- `TestStore` 保存到本机 `velora_accel.db`（tests/samples/segments）；主测速页保持简洁显示 0–60、0–100、历史最佳，并通过历史记录面板支持查看历次成绩、点击展开 0–60 与 10 km/h 分段明细、单条删除及一键清空确认。
-- UI 随全局 `appearanceMode` 切换 `LightSlmColors` / `DarkSlmColors`，复用 296dp/270° 圆弧几何与极简卡片风格；不显示赛车仪表盘。
+- `AccelViewModel` 通过 `AccelActivity` 的 `LocationRepository.acquire(OWNER_ACCEL)` / `release(OWNER_ACCEL)` 共享现有定位流，并经 `isUsableAccelSample`（与 `LocationQuality.canShowSpeed` 对齐，接受卫星数 ≥4 的 GPS/FUSED 样本）过滤进入测速引擎；不发百度请求、不独立新建定位会话；进页自动待命，日常低速误触（`< 40 km/h`）静默回退待命且不写历史。
+- `feature/accel/core`：`ZeroHundredSession`、`PerformanceCalculator`、`TestMode` 等纯 Java 核心（`t0Ns` 严格保持在纯 GNSS 时钟域，终点确认放宽正常松油门/动能回收回落至 `12 km/h` 并保留过终点瞬移防护）；`AccelSpeedFilter` 仅做 UI 显示平滑预测。
+- 离线语音播报：`AccelMilestoneTracker` 严格依据原生 GNSS 速度在 60 / 100 km/h 各触发一次，`AccelVoiceCuePlayer` 通过 `SoundPool`（带 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`）播放 `res/raw/accel_*.wav` 预制 MiMo 音频（默认「冰糖」音色，独立于导航语音设置）。
+- `TestStore` 保存到本机 `velora_accel.db`（tests/samples/segments）；主测速页仅保留圆环、单槽位状态与 0–60 / 0–100 / 最佳成绩卡，历史记录页支持点击展开 0–60 与 10 km/h 分段明细、单条删除 `SlmDialog` 二次确认与一键清空确认（元信息不展示采样率）。
+- UI 随全局 `appearanceMode` 切换 `LightSlmColors` / `DarkSlmColors`，顶栏改用 `SlmTopBar`（含图标语音/历史按钮），表盘与主页 `SpeedGauge` 统一为 `296dp`、`45°/270°` 渐变弧、`Light` 字重与无定位呼吸态 `—`。
+- Debug 专属桌面模拟面板（`app/src/debug/.../feature/accel/{AccelDebugSimulator,ui/AccelDebugControls}.kt`）在 `app/src/release/` 对应空壳桩，不进入正式发布包。
 
 ## 4. 外部依赖与职责
 
@@ -231,8 +233,8 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `applicationId`/`namespace` 固定 `com.zouhu.speedlimit`；改包名或签名会让百度 AK 失效。
 - `minSdk 26`、`targetSdk 34`、`compileSdk 36`；`arm64-v8a` 单 ABI；debug/release 均 `minifyEnabled false`；**仓库内无 `signingConfigs`**（公开包签名是仓库外独立步骤）。
 - `build.ps1` → `dist/Velora-preview-debug.apk`；`test.ps1` → `testDebugUnitTest`；开发验证构建用 `gradlew.bat assembleDebug`。
-- 当前发行基线：**3.0.0 / 38**（tag `v3.0.0` → `069c57f`）；远端 `origin` = `https://github.com/zouhhx/Velora.git`。
-- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，当前以 `v3.0.0` 为准。
+- 当前发行基线：**3.1.0 / 39**（tag `v3.1.0` → `4e2e071`）；远端 `origin` = `https://github.com/zouhhx/Velora.git`。
+- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，v3.0.0 以 `v3.0.0`（`069c57f`）为准，当前以 `v3.1.0` 为准。
 
 ## 7. 架构边界（不要误判为 Bug）
 
