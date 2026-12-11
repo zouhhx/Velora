@@ -13,6 +13,10 @@ export interface SlmColors {
   sign: string;
   blue: string;
   green: string;
+  mapBg: string;
+  mapRoad: string;
+  mapRoad2: string;
+  mapPark: string;
   hairline: string;
   hairlineStrong: string;
   accentDim: string;
@@ -38,6 +42,10 @@ export const DARK_COLORS: SlmColors = {
   sign: '#FF3B30',
   blue: '#64D2FF',
   green: '#30D158',
+  mapBg: '#0A0A0C',
+  mapRoad: '#2C2C2E',
+  mapRoad2: '#232325',
+  mapPark: '#1C2A1E',
   hairline: 'rgba(255, 255, 255, 0.10)',
   hairlineStrong: 'rgba(255, 255, 255, 0.18)',
   accentDim: 'rgba(10, 132, 255, 0.16)',
@@ -62,6 +70,10 @@ export const LIGHT_COLORS: SlmColors = {
   sign: '#FF3B30',
   blue: '#32ADE6',
   green: '#34C759',
+  mapBg: '#E8E8ED',
+  mapRoad: '#C7C7CC',
+  mapRoad2: '#D8D8DC',
+  mapPark: '#DCE8DC',
   hairline: 'rgba(0, 0, 0, 0.06)',
   hairlineStrong: 'rgba(0, 0, 0, 0.12)',
   accentDim: 'rgba(0, 122, 255, 0.10)',
@@ -81,12 +93,17 @@ export const SLM_MOTION = {
   gaugeSpring: { dampingRatio: 0.9, stiffness: 110 } as SpringSpec,
   /** 20 Hz 0-100 acceleration gauge sweep. */
   accelGaugeSpring: { dampingRatio: 0.9, stiffness: 220 } as SpringSpec,
+  /** Home <-> Expanded map (critically damped, ~580 ms velvety settling, interruptible). */
+  mapTransitionSpring: { dampingRatio: 1.0, stiffness: 170 } as SpringSpec,
   /** Capsules, limit sign, segmented slider. */
   snappySpring: { dampingRatio: 0.82, stiffness: 620 } as SpringSpec,
   /** Physical press feedback. */
   pressSpring: { dampingRatio: 0.7, stiffness: 900 } as SpringSpec,
   fadeInMs: 200,
   fadeOutMs: 140,
+  mapFadeInMs: 320,
+  mapFadeOutMs: 240,
+  pageTransitionMs: 300,
   themeColorMs: 240,
   severeHalfCycleMs: 900,
   searchingHalfCycleMs: 1400,
@@ -136,9 +153,20 @@ export function stepSpring(
   return { value: x, velocity: v, settled: false };
 }
 
+let cachedReducedMotion: boolean | null = null;
+let reducedMotionBound = false;
+
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reducedMotionBound) {
+    reducedMotionBound = true;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    cachedReducedMotion = mq.matches;
+    mq.addEventListener?.('change', (e: MediaQueryListEvent) => {
+      cachedReducedMotion = e.matches;
+    });
+  }
+  return cachedReducedMotion ?? false;
 }
 
 /**

@@ -9,17 +9,19 @@ dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
 const defaultServerAk = process.env.BAIDU_SERVER_AK || '';
+const browserMapAk = process.env.BAIDU_BROWSER_AK || '';
 const staticDir = process.env.STATIC_DIR
   ? path.resolve(process.env.STATIC_DIR)
   : path.resolve(__dirname, '..', '..', 'client', 'dist');
 
 const { server } = createVeloraServer({
   defaultServerAk,
+  browserMapAk,
   staticDir,
 });
 
 server.listen(port, host, () => {
   console.log(
-    `[velora-web-server] listening on http://${host}:${port} (defaultServerAkConfigured=${defaultServerAk.trim().length > 0})`,
+    `[velora-web-server] listening on http://${host}:${port} (defaultServerAkConfigured=${defaultServerAk.trim().length > 0}, browserMapAkConfigured=${browserMapAk.trim().length > 0})`,
   );
 });

@@ -14,16 +14,23 @@ import {
   saveSettings,
 } from './services/settingsStore';
 import { WakeLockController } from './services/wakeLock';
+import { MapTransitionLayer } from './ui/components/MapTransitionLayer';
 import { SevereEdgeGlow } from './ui/components/SevereEdgeGlow';
-import { SettingsButton } from './ui/components/SlmControls';
 import { AccelScreen } from './ui/screens/AccelScreen';
-import { CruiseContent } from './ui/screens/CruiseContent';
 import { CruiseDemoScreen } from './ui/screens/CruiseDemoScreen';
 import { DataServicesScreen } from './ui/screens/DataServicesScreen';
 import { SettingsScreen } from './ui/screens/SettingsScreen';
-import { DARK_COLORS, LIGHT_COLORS } from './ui/theme/tokens';
+import { DARK_COLORS, LIGHT_COLORS, prefersReducedMotion } from './ui/theme/tokens';
 
-type RouteView = 'cruise' | 'settings' | 'data-services' | 'accel' | 'cruise-demo';
+type SubRoute = 'settings' | 'data-services' | 'accel' | 'cruise-demo';
+
+interface StackEntry {
+  id: number;
+  route: SubRoute;
+  exiting: boolean;
+}
+
+const POP_EXIT_MS = 260;
 
 function useSystemDarkTheme(): boolean {
   const [dark, setDark] = useState(() => {
@@ -43,9 +50,14 @@ function useSystemDarkTheme(): boolean {
 }
 
 export function App() {
-  const [route, setRoute] = useState<RouteView>('cruise');
+  const [stack, setStack] = useState<StackEntry[]>([]);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const [settings, setSettings] = useState<WebAppSettings>(() => loadSettings());
   const [devUnlocked, setDevUnlocked] = useState(false);
+  const [serverBrowserMapAk, setServerBrowserMapAk] = useState('');
+
+  const nextIdRef = useRef(0);
+  const exitTimersRef = useRef<number[]>([]);
 
   const systemDark = useSystemDarkTheme();
   const isDark = resolveDarkTheme(settings.appearanceMode, systemDark);
@@ -61,6 +73,66 @@ export function App() {
     }
     meta.content = colors.bg;
   }, [isDark, colors.bg]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/config', { cache: 'no-store' })
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .then((data: { browserMapAk?: string } | null) => {
+        if (!cancelled && data && typeof data.browserMapAk === 'string') {
+          setServerBrowserMapAk(data.browserMapAk.trim());
+        }
+      })
+      .catch(() => {
+        // Offline or unconfigured: falls back cleanly to geometric MapBackdrop
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of exitTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      exitTimersRef.current = [];
+    };
+  }, []);
+
+  const activeEntries = stack.filter((entry) => !entry.exiting);
+
+  const pushRoute = (next: SubRoute) => {
+    setStack((prev) => {
+      const topActive = [...prev].reverse().find((entry) => !entry.exiting);
+      if (topActive?.route === next) return prev;
+      return [...prev, { id: ++nextIdRef.current, route: next, exiting: false }];
+    });
+  };
+
+  const popRoute = () => {
+    setStack((prev) => {
+      let targetIdx = -1;
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (!prev[i].exiting) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx < 0) return prev;
+      const poppedId = prev[targetIdx].id;
+      if (prefersReducedMotion()) {
+        return prev.filter((entry) => entry.id !== poppedId);
+      }
+      const timer = window.setTimeout(() => {
+        setStack((cur) => cur.filter((entry) => entry.id !== poppedId));
+      }, POP_EXIT_MS);
+      exitTimersRef.current.push(timer);
+      return prev.map((entry) =>
+        entry.id === poppedId ? { ...entry, exiting: true } : entry,
+      );
+    });
+  };
 
   const geoRef = useRef<GeolocationService | null>(null);
   const cruiseRef = useRef<WebCruiseProvider | null>(null);
@@ -136,142 +208,158 @@ export function App() {
     [cruiseSnap.road, cruiseSnap.serviceStatus, geoSnap.sample, geoSnap.status, settings],
   );
 
-  if (route === 'settings') {
-    return (
-      <SettingsScreen
-        settings={settings}
-        serviceStatus={cruiseSnap.serviceStatus}
-        serverDefaultAkConfigured={cruiseSnap.serverDefaultAkConfigured}
-        devUnlocked={devUnlocked}
-        colors={colors}
-        onThreshold={(thresholdPct) => updateSettings({ thresholdPct })}
-        onKeepScreenOn={(keepScreenOn) => updateSettings({ keepScreenOn })}
-        onAppearanceMode={(appearanceMode: AppearanceMode) => updateSettings({ appearanceMode })}
-        onAccelVoiceId={(accelVoiceId) => updateSettings({ accelVoiceId })}
-        onToggleAccelAssist={(enabled) => void handleToggleAccelAssist(enabled)}
-        onOpenAccel={() => setRoute('accel')}
-        onOpenDataServices={() => setRoute('data-services')}
-        onUnlockDev={() => setDevUnlocked(true)}
-        onOpenCruiseDemo={() => setRoute('cruise-demo')}
-        onClose={() => setRoute('cruise')}
-      />
-    );
-  }
+  const effectiveBrowserMapAk = settings.customBrowserMapAk.trim() || serverBrowserMapAk;
+  const severeActive =
+    activeEntries.length === 0 && cruiseState.showSpeed && isCruiseSevereAlertActive(cruiseState);
 
-  if (route === 'data-services') {
-    return (
-      <DataServicesScreen
-        customServerAk={settings.customServerAk}
-        serverDefaultAkConfigured={cruiseSnap.serverDefaultAkConfigured}
-        serviceStatus={cruiseSnap.serviceStatus}
-        colors={colors}
-        onSaveCustomAk={(customServerAk) => updateSettings({ customServerAk })}
-        onResetCustomAk={() => updateSettings({ customServerAk: '' })}
-        onBack={() => setRoute('settings')}
-      />
-    );
-  }
-
-  if (route === 'accel') {
-    return (
-      <AccelScreen
-        gpsSample={geoSnap.sample}
-        locationPermission={geoSnap.permission}
-        voiceEnabled={settings.accelVoiceEnabled}
-        voiceId={settings.accelVoiceId}
-        assistEnabled={settings.accelAssistEnabled}
-        devUnlocked={devUnlocked}
-        colors={colors}
-        onToggleVoice={(accelVoiceEnabled) => updateSettings({ accelVoiceEnabled })}
-        onBack={() => setRoute('settings')}
-      />
-    );
-  }
-
-  if (route === 'cruise-demo') {
+  const renderSubRoute = (subRoute: SubRoute) => {
+    if (subRoute === 'settings') {
+      return (
+        <SettingsScreen
+          settings={settings}
+          serviceStatus={cruiseSnap.serviceStatus}
+          serverDefaultAkConfigured={cruiseSnap.serverDefaultAkConfigured}
+          devUnlocked={devUnlocked}
+          colors={colors}
+          onThreshold={(thresholdPct) => updateSettings({ thresholdPct })}
+          onKeepScreenOn={(keepScreenOn) => updateSettings({ keepScreenOn })}
+          onAppearanceMode={(appearanceMode: AppearanceMode) => updateSettings({ appearanceMode })}
+          onAccelVoiceId={(accelVoiceId) => updateSettings({ accelVoiceId })}
+          onToggleAccelAssist={(enabled) => void handleToggleAccelAssist(enabled)}
+          onOpenAccel={() => pushRoute('accel')}
+          onOpenDataServices={() => pushRoute('data-services')}
+          onUnlockDev={() => setDevUnlocked(true)}
+          onOpenCruiseDemo={() => pushRoute('cruise-demo')}
+          onClose={popRoute}
+        />
+      );
+    }
+    if (subRoute === 'data-services') {
+      return (
+        <DataServicesScreen
+          customServerAk={settings.customServerAk}
+          serverDefaultAkConfigured={cruiseSnap.serverDefaultAkConfigured}
+          customBrowserMapAk={settings.customBrowserMapAk}
+          serverBrowserMapAkConfigured={serverBrowserMapAk.length > 0}
+          serviceStatus={cruiseSnap.serviceStatus}
+          colors={colors}
+          onSaveCustomAk={(customServerAk) => updateSettings({ customServerAk })}
+          onResetCustomAk={() => updateSettings({ customServerAk: '' })}
+          onSaveCustomBrowserMapAk={(customBrowserMapAk) => updateSettings({ customBrowserMapAk })}
+          onResetCustomBrowserMapAk={() => updateSettings({ customBrowserMapAk: '' })}
+          onBack={popRoute}
+        />
+      );
+    }
+    if (subRoute === 'accel') {
+      return (
+        <AccelScreen
+          gpsSample={geoSnap.sample}
+          locationPermission={geoSnap.permission}
+          voiceEnabled={settings.accelVoiceEnabled}
+          voiceId={settings.accelVoiceId}
+          assistEnabled={settings.accelAssistEnabled}
+          devUnlocked={devUnlocked}
+          colors={colors}
+          onToggleVoice={(accelVoiceEnabled) => updateSettings({ accelVoiceEnabled })}
+          onBack={popRoute}
+        />
+      );
+    }
     return (
       <CruiseDemoScreen
         thresholdPct={settings.thresholdPct}
         colors={colors}
-        onExit={() => setRoute('cruise')}
+        onExit={popRoute}
       />
     );
-  }
-
-  const severeActive = cruiseState.showSpeed && isCruiseSevereAlertActive(cruiseState);
+  };
 
   return (
-    <main
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: '100%',
-        backgroundColor: colors.bg,
-        overflow: 'hidden',
-      }}
-    >
-      <CruiseContent state={cruiseState} colors={colors} />
-
+    <main className="slm-route-shell">
+      {/* Persistent Cruise + Map shell stays mounted so map & gauge never lose state across transitions */}
       <div
-        style={{
-          position: 'fixed',
-          top: 'calc(env(safe-area-inset-top, 0px) + 12px)',
-          right: 'calc(env(safe-area-inset-right, 0px) + 16px)',
-          zIndex: 30,
-        }}
+        className={`slm-route-layer slm-route-base${activeEntries.length > 0 ? ' slm-route-base-recessed' : ''}`}
+        style={{ zIndex: 10 }}
       >
-        <SettingsButton onClick={() => setRoute('settings')} colors={colors} />
-      </div>
+        <MapTransitionLayer
+          cruiseState={cruiseState}
+          gpsSample={geoSnap.sample}
+          browserMapAk={effectiveBrowserMapAk}
+          darkMap={isDark}
+          trafficEnabled={settings.mapTrafficEnabled}
+          mapExpanded={mapExpanded}
+          colors={colors}
+          onExpandMap={() => setMapExpanded(true)}
+          onCollapseMap={() => setMapExpanded(false)}
+          onToggleTraffic={() => updateSettings({ mapTrafficEnabled: !settings.mapTrafficEnabled })}
+          onOpenSettings={() => pushRoute('settings')}
+        />
 
-      {geoSnap.permission === 'denied' && (
-        <div
-          style={{
-            position: 'fixed',
-            left: 0,
-            right: 0,
-            bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
-            display: 'flex',
-            justifyContent: 'center',
-            zIndex: 35,
-            pointerEvents: 'none',
-          }}
-        >
+        {geoSnap.permission === 'denied' && !mapExpanded && (
           <div
-            className="slm-floating-card-strong slm-capsule-enter"
             style={{
-              borderRadius: '999px',
-              padding: '8px 10px 8px 16px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '12px',
-              pointerEvents: 'auto',
+              position: 'fixed',
+              left: 0,
+              right: 0,
+              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
+              display: 'flex',
+              justifyContent: 'center',
+              zIndex: 35,
+              pointerEvents: 'none',
             }}
           >
-            <span style={{ fontSize: '13px', fontWeight: 500, color: colors.text, whiteSpace: 'nowrap' }}>
-              需要位置权限
-            </span>
-            <button
-              type="button"
-              onClick={() => geoRef.current?.requestRetry()}
-              className="slm-pressable"
+            <div
+              className="slm-floating-card-strong slm-capsule-enter"
               style={{
-                border: 'none',
                 borderRadius: '999px',
-                backgroundColor: colors.accentDim,
-                color: colors.accent,
-                padding: '6px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
+                padding: '8px 10px 8px 16px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '12px',
+                pointerEvents: 'auto',
               }}
             >
-              重试
-            </button>
+              <span style={{ fontSize: '13px', fontWeight: 500, color: colors.text, whiteSpace: 'nowrap' }}>
+                需要位置权限
+              </span>
+              <button
+                type="button"
+                onClick={() => geoRef.current?.requestRetry()}
+                className="slm-pressable"
+                style={{
+                  border: 'none',
+                  borderRadius: '999px',
+                  backgroundColor: colors.accentDim,
+                  color: colors.accent,
+                  padding: '6px 12px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                重试
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <SevereEdgeGlow active={severeActive} colors={colors} />
+        <SevereEdgeGlow active={severeActive} colors={colors} />
+      </div>
+
+      {/* Active and exiting GPU-composited subpage stack (stable keys preserve state during slide-out) */}
+      {stack.map((entry, idx) => {
+        const topActiveId = activeEntries[activeEntries.length - 1]?.id ?? -1;
+        const isRecessed = !entry.exiting && entry.id !== topActiveId;
+        const cls = entry.exiting
+          ? 'slm-route-layer slm-route-overlay slm-page-exit'
+          : `slm-route-layer slm-route-overlay slm-route-base slm-page-enter${isRecessed ? ' slm-route-base-recessed' : ''}`;
+        return (
+          <div key={entry.id} className={cls} style={{ zIndex: 45 + idx * 2 }}>
+            {renderSubRoute(entry.route)}
+          </div>
+        );
+      })}
     </main>
   );
 }

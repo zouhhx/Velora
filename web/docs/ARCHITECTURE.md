@@ -19,6 +19,7 @@ web/server (Node.js 20+ / TypeScript, 监听 127.0.0.1:3000)
   ├─ POST /api/lamp/static       ──► 百度 static_lamp_search（预留，换新 AK 自动生效）
   ├─ GET  /api/lamp/dynamic      ──► 百度 dynamic_lamp_search（预留，换新 AK 自动生效）
   ├─ WS   /ws/horizon            ──► wss://api.map.baidu.com/websocket（预留，服务端注入 AK）
+  ├─ GET  /api/config            ──► 下发可选 BAIDU_BROWSER_AK（用于 BMapGL 小地图/大地图，no-store）
   └─ GET  /api/health            ──► 进程存活与是否已配置默认服务端 AK（脱敏布尔值）
 ```
 
@@ -58,9 +59,10 @@ web/
 │       │   ├── accelVoice.ts    # Web Audio 离线 WAV 预解码 + 首次点击静默解锁（默认冰糖）
 │       │   ├── accelSensor.ts   # DeviceMotionEvent（仅点击开关时申请 iOS 权限）
 │       │   ├── accelStore.ts    # localStorage 零百历史记录持久化
+│       │   ├── externalNav.ts   # 「去导航」跨平台外跳（iOS Apple/高德/百度；Android geo:/高德/百度）
 │       │   └── settingsStore.ts # localStorage 设置与可选 AK 覆盖持久化
 │       ├── demo/                # 隐藏 7 连点模拟剧本（cruiseDemoScenario / accelDemoTimelines）
-│       └── ui/                  # 复刻 Android 设计系统（theme / components / screens，全部按需 rAF）
+│       └── ui/                  # 复刻 Android 设计系统（含 GPU 切页堆栈、纯 GPU SevereEdgeGlow、MapBackdrop / BaiduMapView / MapTransitionLayer）
 └── server/                      # 极薄 Node.js + TypeScript 同域托管与代理
     ├── .env.example             # 仅模板（BAIDU_SERVER_AK= / HOST=127.0.0.1 / PORT=3000），真实 .env gitignored
     ├── src/

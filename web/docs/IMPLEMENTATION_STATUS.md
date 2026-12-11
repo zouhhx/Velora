@@ -103,3 +103,20 @@
   - **【代码确认】**：`web/server`（`npm run typecheck` + `npm run build`）与 `web/client`（`npm run typecheck` + `npm run build`）均零错误通过；全量扫描 `web/` 文本文件未检出真实密钥、`.env` 实体文件或个人本机绝对路径；`git status` 确认未改动任何 Android 目录、`app/`、Gradle、根 `.gitignore`、根 `README.md` 或 `project-docs/`。
   - **【单测确认】**：`web/server` `npm test` 8/8 通过，`web/client` `npm test` 47/47 通过（合计 55 项）。
   - **【未验证】**：`web/deploy/` 模板在真实 Linux VPS 上的 systemd/Caddy 实机部署、公网 HTTPS 访问、iPhone Safari / 主屏幕 PWA 真机模拟验收（`WEB-V01`~`WEB-V05`）及全部实车道路验证（`WEB-R01`~`WEB-R05`）均保持【未验证】。
+
+### 3.6 M4 迭代 — GPU 切页转场、纯 GPU 红光与 1:1 Android 小地图/大地图展开及「去导航」（2026-12-11）
+
+- **背景**：`84ce9e8` 推送并在公网 Ubuntu VPS（Caddy + systemd）首次跑通 HTTPS `/api/health` 后，用户在安卓手机真机试用时反馈「切页硬切」，并决定按 Android v3.1.1 视觉基准补齐「右上角羽化小地图 → 临界阻尼弹簧展开大地图 + 顶栏『去导航』外跳原生导航 App」。
+- **实际改动**：
+  1. **服务端与部署模板（`web/server/`、`web/deploy/`）**：新增可选 `BAIDU_BROWSER_AK` 环境变量与 `GET /api/config` 下发接口（`no-store`，不泄露服务端 AK）；`Caddyfile.example` 将 `Referrer-Policy` 调整为 `strict-origin-when-cross-origin` 以兼容百度浏览器端 AK 的 Referer 白名单校验；新增 `server.test.ts` 第 9 项单测。
+  2. **动效与渲染优化（`tokens.ts`、`global.css`、`SevereEdgeGlow.tsx`、`App.tsx`）**：缓存 `prefersReducedMotion()` 避免 rAF 每帧调用 `matchMedia`；`SevereEdgeGlow` 改造为纯 GPU 静态渐变 + inset 描边 + 仅动画 `opacity`（零每帧全屏 Canvas 重绘）；`App.tsx` 改造为稳定 key 的 GPU 推入/弹出切页堆栈（主巡航/地图壳常驻不重建）。
+  3. **1:1 Android 地图与外跳导航（`MapBackdrop.tsx`、`BaiduMapView.tsx`、`MapTransitionLayer.tsx`、`externalNav.ts`、`DataServicesScreen.tsx`、`settingsStore.ts`）**：
+     - 1:1 移植 `homeScale = 0.38`、`MapTransitionSpring(1.0, 170)`、`HOME_MAP_ZOOM = 18` → `detailMapZoom = 16.604` 视觉比例尺连贯公式、CSS `mask-image` 羽化边缘与 `MapBackdrop` 几何降级底纹；
+     - 接入 `BMapGL` 活地图（WGS-84 → BD-09 蓝点定位、精度死区跟随、浅色默认/深色自定义 `styleJson`、展开态实时路况开关与一键归中）；
+     - 顶栏中胶囊设为「去导航」：`externalNav.ts` 按平台提供外跳入口（iOS：Apple 地图 / 高德 / 百度；Android：系统导航选择器 `geo:` 自动列出已装 App + 高德 / 百度）；
+     - 设置「数据服务与密钥」新增可选浏览器端地图 AK 本机覆盖/恢复，新增 `mapAndNav.test.ts` 4 项单测。
+- **验证状态**：
+  - **【代码确认】**：`web/server` 与 `web/client` `typecheck` + `build` 零错误；全量扫描零真实密钥/零个人路径；零 Android 目录改动。
+  - **【单测确认】**：`web/server` `npm test` 9/9 通过，`web/client` `npm test` 51/51 通过（合计 60 项）。
+  - **【公网冒烟】**：前一版本 `84ce9e8` 已在公网 HTTPS 服务器跑通 systemd + Caddy 自动 TLS 与 `/api/health`。
+  - **【未验证】**：本批切页转场、纯 GPU 红光、`BMapGL` 浅/深色底图与展开比例尺同步、「去导航」外跳在 Android/iPhone 真机上的实际表现，以及全部实车路测项均保持【未验证】。

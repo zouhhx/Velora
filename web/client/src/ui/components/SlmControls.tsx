@@ -306,6 +306,7 @@ export function SlmDialog({
   dismissLabel = '取消',
   confirmEnabled = true,
   confirmDestructive = false,
+  hideConfirm = false,
   colors,
   children,
 }: {
@@ -316,6 +317,7 @@ export function SlmDialog({
   dismissLabel?: string;
   confirmEnabled?: boolean;
   confirmDestructive?: boolean;
+  hideConfirm?: boolean;
   colors: SlmColors;
   children?: React.ReactNode;
 }) {
@@ -325,6 +327,7 @@ export function SlmDialog({
       aria-modal="true"
       aria-label={title}
       onClick={onDismiss}
+      className="slm-dialog-scrim"
       style={{
         position: 'fixed',
         inset: 0,
@@ -360,7 +363,14 @@ export function SlmDialog({
           {title}
         </div>
         {children}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '2px' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: hideConfirm ? '1fr' : '1fr 1fr',
+            gap: '8px',
+            marginTop: '2px',
+          }}
+        >
           <button
             type="button"
             onClick={onDismiss}
@@ -376,27 +386,29 @@ export function SlmDialog({
           >
             {dismissLabel}
           </button>
-          <button
-            type="button"
-            disabled={!confirmEnabled}
-            onClick={onConfirm}
-            className={confirmEnabled ? 'slm-pressable' : undefined}
-            style={{
-              border: 'none',
-              background: 'transparent',
-              padding: '10px 8px',
-              fontSize: '15px',
-              fontWeight: 600,
-              color: !confirmEnabled
-                ? colors.dim
-                : confirmDestructive
-                  ? colors.red
-                  : colors.accent,
-              cursor: confirmEnabled ? 'pointer' : 'default',
-            }}
-          >
-            {confirmLabel}
-          </button>
+          {!hideConfirm && (
+            <button
+              type="button"
+              disabled={!confirmEnabled}
+              onClick={onConfirm}
+              className={confirmEnabled ? 'slm-pressable' : undefined}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                padding: '10px 8px',
+                fontSize: '15px',
+                fontWeight: 600,
+                color: !confirmEnabled
+                  ? colors.dim
+                  : confirmDestructive
+                    ? colors.red
+                    : colors.accent,
+                cursor: confirmEnabled ? 'pointer' : 'default',
+              }}
+            >
+              {confirmLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

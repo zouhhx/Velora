@@ -10,7 +10,7 @@
 - Linux 服务器（推荐 Ubuntu / Debian），放行入站 **TCP 80 / 443** 端口；
 - 公网域名已完成 DNS 解析（A/AAAA 记录指向服务器公网 IP；国内服务器需完成 ICP 备案）；
 - 安装 **Node.js 20+** 与 **Caddy 2+**；
-- 准备百度服务端 AK（即 `BAIDU_SERVER_AK`；第一版无需浏览器端 AK 与 MiMo Key）。
+- 准备百度服务端 AK（`BAIDU_SERVER_AK`），如需真实小地图/展开大地图预览另备百度浏览器端 AK（`BAIDU_BROWSER_AK`，在百度控制台配置 Referer 白名单 `*<你的域名>*`；无需 MiMo Key）。
 
 ---
 
@@ -46,6 +46,8 @@ chmod 600 .env
 
 ```dotenv
 BAIDU_SERVER_AK=你的百度服务端AK
+# 可选：百度浏览器端 AK（配好 Referer 白名单，用于右上角小地图与展开大地图）
+BAIDU_BROWSER_AK=
 HOST=127.0.0.1
 PORT=3000
 ```

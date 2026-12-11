@@ -63,6 +63,7 @@ describe('velora-web-server same-origin proxy', () => {
 
     const created = createVeloraServer({
       defaultServerAk: 'TEST_DEFAULT_AK_999',
+      browserMapAk: 'TEST_BROWSER_AK_456',
       staticDir,
       baiduHttpBaseUrl: `http://127.0.0.1:${upstreamPort}`,
       baiduHorizonWsUrl: `ws://127.0.0.1:${upstreamPort}/websocket`,
@@ -84,7 +85,20 @@ describe('velora-web-server same-origin proxy', () => {
     expect(resp.status).toBe(200);
     const text = await resp.text();
     expect(text).not.toContain('TEST_DEFAULT_AK_999');
+    expect(text).not.toContain('TEST_BROWSER_AK_456');
     expect(JSON.parse(text)).toEqual({ ok: true, configured: true });
+  });
+
+  it('exposes optional browser map AK via /api/config without leaking server AK', async () => {
+    const resp = await fetch(`http://127.0.0.1:${proxyPort}/api/config`);
+    expect(resp.status).toBe(200);
+    expect(resp.headers.get('cache-control')).toBe('no-store');
+    const text = await resp.text();
+    expect(text).not.toContain('TEST_DEFAULT_AK_999');
+    expect(JSON.parse(text)).toEqual({
+      browserMapAk: 'TEST_BROWSER_AK_456',
+      browserMapConfigured: true,
+    });
   });
 
   it('proxies /api/cruise/detection with allowlisted params and default AK', async () => {

@@ -19,6 +19,8 @@
 | **WEB-B08 巡航车道线不可用** | ⛔ 商务边界 | 与 Android 一致，百度车信商业收费不采购，不展示巡航车道。 |
 | **WEB-B09 Geolocation 缺少卫星数与来源类型** | ℹ️ 平台局限 | 浏览器 `GeolocationCoordinates` 不暴露卫星颗数与 `GPS/NETWORK` 源，低速或静止时 `speed`/`heading` 常为 `null`，无法像 Android 一样按卫星数做硬过滤。 |
 | **WEB-B10 Web Audio 无法精细申请 `MAY_DUCK`** | ℹ️ 平台局限 | iOS Safari 播放零百离线 WAV 时可能暂停车机蓝牙/CarPlay 音乐而非像原生那样压低音量，属浏览器能力上限。 |
+| **WEB-B11 浏览器沙箱禁止读取手机已装 App 列表** | ⛔ 平台硬边界 | 无论 iOS Safari 还是 Android Chrome，网页均无权限枚举已安装导航软件；「去导航」在 iOS 提供 Apple 地图 / 高德 / 百度入口，在 Android 优先通过 `geo:` 由系统弹出已装导航选择器。 |
+| **WEB-B12 BMapGL 无原生 `theme 21` 暗黑主题号** | ℹ️ SDK 差异 | Android 原生百度 SDK 内置 `theme 21` 深色底图，Web 端 `BMapGL` 需通过 `setMapStyleV2({ styleJson })` 定制近似深色样式，与原生深色底图会存在细微色差。 |
 
 ---
 
@@ -35,6 +37,7 @@
 | **WEB-V03 零百加速模拟流程与 5 音色离线试听** | 🟡 待真机验证（桌面模拟已通） | 自动待命、60/100 离线 WAV 解码与点击解锁后零延迟播放（默认冰糖）、历史展开与单删二次确认、断网后 PWA 离线可用 |
 | **WEB-V04 Screen Wake Lock 常亮与切后台恢复** | 🟡 待真机验证 | iPhone（iOS 16.4+）常亮生效、锁屏或切微信后返回前台自动续锁并清理陈旧道路快照 |
 | **WEB-V05 加速度计辅助权限弹窗** | 🟡 待真机验证 | iPhone 开启/拒绝 `DeviceMotionEvent.requestPermission()` 时的状态联动与降级无报错 |
+| **WEB-V06 切页转场与小地图/展开大地图及「去导航」** | 🟡 待真机验证 | GPU 推入/弹出切页流畅度、右上角小地图羽化融边、弹簧展开（`0.38` → `16.604` 比例尺连贯）、`BMapGL` 浅/深色样式与路况/归中、Android `geo:` 与 iOS 地图外跳 |
 
 ### 2.2 真实道路 / 实车路测（P0，当前无车【未验证】）
 

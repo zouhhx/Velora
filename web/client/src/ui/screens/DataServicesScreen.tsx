@@ -11,10 +11,14 @@ import type { SlmColors } from '../theme/tokens';
 export interface DataServicesScreenProps {
   customServerAk: string;
   serverDefaultAkConfigured: boolean;
+  customBrowserMapAk: string;
+  serverBrowserMapAkConfigured: boolean;
   serviceStatus: ServiceStatus;
   colors: SlmColors;
   onSaveCustomAk: (ak: string) => void;
   onResetCustomAk: () => void;
+  onSaveCustomBrowserMapAk: (ak: string) => void;
+  onResetCustomBrowserMapAk: () => void;
   onBack: () => void;
 }
 
@@ -41,20 +45,31 @@ function healthColor(health: ServiceHealth, colors: SlmColors): string {
 export function DataServicesScreen({
   customServerAk,
   serverDefaultAkConfigured,
+  customBrowserMapAk,
+  serverBrowserMapAkConfigured,
   serviceStatus,
   colors,
   onSaveCustomAk,
   onResetCustomAk,
+  onSaveCustomBrowserMapAk,
+  onResetCustomBrowserMapAk,
   onBack,
 }: DataServicesScreenProps) {
-  const [editing, setEditing] = useState(false);
+  const [editingTarget, setEditingTarget] = useState<'server' | 'browser' | null>(null);
   const [draftAk, setDraftAk] = useState('');
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmResetTarget, setConfirmResetTarget] = useState<'server' | 'browser' | null>(null);
 
-  const hasCustom = customServerAk.trim().length > 0;
-  const akSummary = hasCustom
+  const hasCustomServer = customServerAk.trim().length > 0;
+  const serverAkSummary = hasCustomServer
     ? maskSecret(customServerAk)
     : serverDefaultAkConfigured
+      ? '服务器内置'
+      : '未配置';
+
+  const hasCustomBrowser = customBrowserMapAk.trim().length > 0;
+  const browserAkSummary = hasCustomBrowser
+    ? maskSecret(customBrowserMapAk)
+    : serverBrowserMapAkConfigured
       ? '服务器内置'
       : '未配置';
 
@@ -106,70 +121,31 @@ export function DataServicesScreen({
               overflow: 'hidden',
             }}
           >
-            <div
-              style={{
-                padding: '12px 16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
+            <KeyRow
+              title="服务端 AK"
+              summary={serverAkSummary}
+              active={hasCustomServer || serverDefaultAkConfigured}
+              hasCustom={hasCustomServer}
+              colors={colors}
+              onReset={() => setConfirmResetTarget('server')}
+              onEdit={() => {
+                setDraftAk('');
+                setEditingTarget('server');
               }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '14px', fontWeight: 500, color: colors.text }}>服务端 AK</div>
-                <div
-                  className="slm-tabular"
-                  style={{
-                    marginTop: '2px',
-                    fontSize: '12px',
-                    color: hasCustom || serverDefaultAkConfigured ? colors.muted : colors.dim,
-                  }}
-                >
-                  {akSummary}
-                </div>
-              </div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                {hasCustom && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(true)}
-                    className="slm-pressable"
-                    style={{
-                      minHeight: '32px',
-                      borderRadius: '999px',
-                      border: 'none',
-                      backgroundColor: colors.surface2,
-                      color: colors.muted,
-                      padding: '0 12px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                    }}
-                  >
-                    恢复
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftAk('');
-                    setEditing(true);
-                  }}
-                  className="slm-pressable"
-                  style={{
-                    minHeight: '32px',
-                    borderRadius: '999px',
-                    border: 'none',
-                    backgroundColor: colors.accentDim,
-                    color: colors.accent,
-                    padding: '0 12px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                  }}
-                >
-                  {hasCustom ? '修改' : '覆盖'}
-                </button>
-              </div>
-            </div>
+            />
+            <div style={{ height: '0.5px', margin: '0 16px', backgroundColor: colors.hairline }} />
+            <KeyRow
+              title="地图 AK（浏览器端）"
+              summary={browserAkSummary}
+              active={hasCustomBrowser || serverBrowserMapAkConfigured}
+              hasCustom={hasCustomBrowser}
+              colors={colors}
+              onReset={() => setConfirmResetTarget('browser')}
+              onEdit={() => {
+                setDraftAk('');
+                setEditingTarget('browser');
+              }}
+            />
           </div>
         </section>
 
@@ -217,25 +193,31 @@ export function DataServicesScreen({
         </section>
       </div>
 
-      {editing && (
+      {editingTarget !== null && (
         <SlmDialog
-          title="服务端 AK"
-          onDismiss={() => setEditing(false)}
+          title={editingTarget === 'server' ? '服务端 AK' : '地图 AK（浏览器端）'}
+          onDismiss={() => setEditingTarget(null)}
           confirmLabel="保存"
           confirmEnabled={draftAk.trim().length > 0}
           colors={colors}
           onConfirm={() => {
             const val = draftAk.trim();
-            if (val) onSaveCustomAk(val);
+            if (val) {
+              if (editingTarget === 'server') {
+                onSaveCustomAk(val);
+              } else {
+                onSaveCustomBrowserMapAk(val);
+              }
+            }
             setDraftAk('');
-            setEditing(false);
+            setEditingTarget(null);
           }}
         >
           <input
             type="password"
             value={draftAk}
             onChange={(e) => setDraftAk(e.target.value)}
-            placeholder="粘贴服务端 AK"
+            placeholder={editingTarget === 'server' ? '粘贴服务端 AK' : '粘贴浏览器端地图 AK'}
             autoFocus
             style={{
               width: '100%',
@@ -252,15 +234,19 @@ export function DataServicesScreen({
         </SlmDialog>
       )}
 
-      {confirmReset && (
+      {confirmResetTarget !== null && (
         <SlmDialog
-          title="恢复内置服务端 AK"
-          onDismiss={() => setConfirmReset(false)}
+          title={confirmResetTarget === 'server' ? '恢复内置服务端 AK' : '恢复内置地图 AK'}
+          onDismiss={() => setConfirmResetTarget(null)}
           confirmLabel="恢复"
           colors={colors}
           onConfirm={() => {
-            onResetCustomAk();
-            setConfirmReset(false);
+            if (confirmResetTarget === 'server') {
+              onResetCustomAk();
+            } else {
+              onResetCustomBrowserMapAk();
+            }
+            setConfirmResetTarget(null);
           }}
         >
           <div style={{ fontSize: '14px', lineHeight: '20px', color: colors.muted }}>
@@ -268,6 +254,88 @@ export function DataServicesScreen({
           </div>
         </SlmDialog>
       )}
+    </div>
+  );
+}
+
+function KeyRow({
+  title,
+  summary,
+  active,
+  hasCustom,
+  colors,
+  onReset,
+  onEdit,
+}: {
+  title: string;
+  summary: string;
+  active: boolean;
+  hasCustom: boolean;
+  colors: SlmColors;
+  onReset: () => void;
+  onEdit: () => void;
+}) {
+  return (
+    <div
+      style={{
+        padding: '12px 16px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '10px',
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: '14px', fontWeight: 500, color: colors.text }}>{title}</div>
+        <div
+          className="slm-tabular"
+          style={{
+            marginTop: '2px',
+            fontSize: '12px',
+            color: active ? colors.muted : colors.dim,
+          }}
+        >
+          {summary}
+        </div>
+      </div>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+        {hasCustom && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="slm-pressable"
+            style={{
+              minHeight: '32px',
+              borderRadius: '999px',
+              border: 'none',
+              backgroundColor: colors.surface2,
+              color: colors.muted,
+              padding: '0 12px',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            恢复
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onEdit}
+          className="slm-pressable"
+          style={{
+            minHeight: '32px',
+            borderRadius: '999px',
+            border: 'none',
+            backgroundColor: colors.accentDim,
+            color: colors.accent,
+            padding: '0 12px',
+            fontSize: '12px',
+            fontWeight: 600,
+          }}
+        >
+          {hasCustom ? '修改' : '覆盖'}
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
-# HANDOFF.md — Velora Web 开发交接基线（v0.1.0-dev / M4 前半段完成）
+# HANDOFF.md — Velora Web 开发交接基线（v0.2.0-dev / M4 + 地图与切页动效已落地）
 
-> 阶段：**v0.1.0-dev（M0–M3 全部代码、55 项 Vitest 单测与桌面浏览器模拟验收完成，M4 前半段 `web/deploy/` 模板与零密钥/隔离/构建复验已完成；`web/` 全部改动目前位于工作区尚未提交 Git）**；对标 Android 基线：**v3.1.1 / versionCode 40（commit `91d5912`）**。
+> 阶段：**v0.2.0-dev（M0–M4 前半段已推 `84ce9e8` 并在公网 HTTPS 跑通 `/api/health`；最新一批「GPU 切页转场 + 纯 GPU 红光 + 1:1 Android 小地图/展开大地图 + 去导航外跳」代码与 60 项 Vitest 单测已完成，待提交推送与手机真机验收）**；对标 Android 基线：**v3.1.1 / versionCode 40（commit `91d5912`）**。
 > 目录边界：Web 端文档与代码全部位于 `<工作区>/web/`（含独立 `web/.gitignore`）；**严禁改动任何 Android 现有目录结构与文件**（`app/`、`gradle/`、`build.gradle`、`settings.gradle`、`project-docs/`、`backend/` 等）。
 > 原则：**未实车验证一律如实标【未验证】；界面严格极简少字；只改用户确认的范围，范围外问题汇报由用户决策。**
 
@@ -8,7 +8,7 @@
 
 ## 1. 一句话现状
 
-Web 端（iPhone Safari / PWA）已完成 **M0（知识库建档）、M1（同域薄代理 + 核心纯逻辑 1:1 移植与单测）、M2（极简巡航主界面 + 隐藏 7 连点 10 段巡航模拟模式）、M3（按需 rAF 省电优化 + 静态缓存分层 + 零百加速与 5 套离线 WAV 语音 + 完整设置/数据服务密钥页 + PWA Manifest/SW 封装）** 及 **M4 前半段（`web/deploy/` Caddy + Node.js systemd 轻量模板、全量零密钥/零个人路径/目录隔离核验与构建单测复验）**；`web/server`（8/8）与 `web/client`（47/47）合计 55 项单测全绿、桌面浏览器 `390×844` 竖屏模拟验收全部通过；**公网 HTTPS 部署、iPhone Safari 真机模拟验收与实车道路验证均尚未进行【未验证】**，下一节点为 **M4 后半段（用户确认后提交 `web/`、公网 HTTPS 上线与 iPhone 真机模拟验收）**。
+Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M0–M3、M4 部署模板与公网 HTTPS 首次跑通**，并最新落地了 **GPU 推入/弹出切页转场、纯 GPU `SevereEdgeGlow` 红光、1:1 复刻 Android 右上角羽化小地图 → 临界阻尼弹簧展开大地图（`0.38` 缩放到 `16.604` 比例尺连贯、`BMapGL` 活地图 + 蓝点 + 路况 + 归中 + `MapBackdrop` 降级）与顶栏「去导航」原生 App 外跳**；`web/server`（9/9）与 `web/client`（51/51）合计 **60 项单测全绿**；**本批地图/切页改动部署后的手机真机验收、iPhone Safari 真机验收及全部实车道路验证均仍处于【未验证】**。
 
 ---
 
@@ -16,12 +16,12 @@ Web 端（iPhone Safari / PWA）已完成 **M0（知识库建档）、M1（同�
 
 | 项 | 值 |
 |---|---|
-| 所属仓库 / 分支 | 与 Android 同仓 `main` 分支（远端 `origin` = `https://github.com/zouhhx/Velora.git`）；`web/` 尚未 commit |
+| 所属仓库 / 分支 | 与 Android 同仓 `main` 分支（远端 `origin` = `https://github.com/zouhhx/Velora.git`）；M0–M4 前半段已推 `84ce9e8`，本批地图与动效改动待提交 |
 | Web 根目录 | `<工作区>/web/`（已含 `docs/`、`deploy/`、`server/`、`client/`、`.gitignore`） |
-| 第一版范围（方案 A） | 巡航限速仪表 + 零百加速（含复用 Android 10 个预制离线 WAV，默认冰糖）+ 极简设置与数据服务密钥页 + 隐藏 7 连点模拟模式 + PWA 封装；**不含地图、不含内置导航、不含超速提示音** |
-| 联网通道现状（已确认） | 服务端已落地 `/api/health`、`/api/cruise/detection|refresh` 及预留 `/api/lamp/static|dynamic`、`/ws/horizon`；领域层已落地全套纯解析与 `RoadDataMerger`；因超视距与红绿灯试用已过期，前端 `WebCruiseProvider` 当前**仅启用纯 HTTP 巡航**，设置页「服务状态」对超视距/红绿灯如实标「预留（未启用）」 |
-| 关键优化已落地 | ① 5 个 Canvas/弹簧动画组件统一改为**按需启停 rAF**（静止与非严重超速 0 CPU/GPU）；② 静态缓存分层（`.html`/`sw.js`/`manifest.webmanifest` 为 `no-cache`，仅 `/assets/*` 为 `immutable`，其余无哈希静态资源 `max-age=86400`） |
-| 验证状态 | 【代码确认】`web/server` `typecheck` + `build`、`web/client` `typecheck` + `build` 零错误；`web/deploy/` 模板已落地且全量零密钥/零个人路径/目录隔离核验通过；【单测确认】55/55 绿（server 8 + client 47）；【桌面模拟确认】390×844 竖屏巡航 10 段、零百 5 场景、离线 WAV、历史展开/单删弹窗、AK 覆盖/恢复、深浅色与 PWA 资产均通过；【未验证】公网 HTTPS 部署、iPhone Safari/PWA 真机与实车路测全部未验证 |
+| 当前功能范围 | 巡航限速仪表 + 右上角羽化小地图/弹簧展开大地图（`BMapGL` + 无 AK 降级 `MapBackdrop` + 「去导航」一键拉起系统/高德/百度/Apple 地图）+ 零百加速（含复用 Android 10 个预制离线 WAV，默认冰糖）+ 极简设置与密钥页 + 隐藏 7 连点模拟模式 + PWA 封装；**不含内置网页实时导航、不含超速提示音** |
+| 联网通道现状（已确认） | 服务端已落地 `/api/health`、`/api/config`（下发可选浏览器端地图 AK）、`/api/cruise/detection|refresh` 及预留 `/api/lamp/static|dynamic`、`/ws/horizon`；前端巡航仅启用纯 HTTP 巡航，地图可选接入百度 `BMapGL`（需 `Referrer-Policy: strict-origin-when-cross-origin`） |
+| 关键优化已落地 | ① Canvas/弹簧动画组件按需启停 rAF；② `SevereEdgeGlow` 改为纯 GPU 合成层 `opacity` 呼吸（零每帧重绘）；③ 稳定 key 的 GPU 推入/弹出切页堆栈（主壳与地图常驻不重建）；④ 静态缓存分层 |
+| 验证状态 | 【代码确认】`web/server` 与 `web/client` `typecheck` + `build` 零错误，全量零密钥/零个人路径/目录隔离核验通过；【单测确认】60/60 绿（server 9 + client 51）；【公网冒烟】`84ce9e8` 已在公网 HTTPS 服务器跑通 `/api/health`；【未验证】本批地图与切页动效部署后的 Android/iPhone 真机表现、iPhone Safari 全部真机项与实车路测均未验证 |
 
 ---
 

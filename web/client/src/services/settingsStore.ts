@@ -9,6 +9,8 @@ export const THRESHOLD_OPTIONS = [0, 5, 10, 15, 20] as const;
 
 export interface WebAppSettings extends WebCruiseSettings {
   customServerAk: string;
+  customBrowserMapAk: string;
+  mapTrafficEnabled: boolean;
   accelVoiceEnabled: boolean;
   accelVoiceId: string;
   accelAssistEnabled: boolean;
@@ -17,6 +19,8 @@ export interface WebAppSettings extends WebCruiseSettings {
 export const DEFAULT_WEB_APP_SETTINGS: WebAppSettings = {
   ...DEFAULT_WEB_CRUISE_SETTINGS,
   customServerAk: '',
+  customBrowserMapAk: '',
+  mapTrafficEnabled: false,
   accelVoiceEnabled: true,
   accelVoiceId: DEFAULT_ACCEL_VOICE,
   accelAssistEnabled: false,
@@ -50,6 +54,12 @@ export function loadSettings(): WebAppSettings {
         : DEFAULT_WEB_APP_SETTINGS.appearanceMode,
       customServerAk:
         typeof parsed.customServerAk === 'string' ? parsed.customServerAk.trim() : '',
+      customBrowserMapAk:
+        typeof parsed.customBrowserMapAk === 'string' ? parsed.customBrowserMapAk.trim() : '',
+      mapTrafficEnabled:
+        typeof parsed.mapTrafficEnabled === 'boolean'
+          ? parsed.mapTrafficEnabled
+          : DEFAULT_WEB_APP_SETTINGS.mapTrafficEnabled,
       accelVoiceEnabled:
         typeof parsed.accelVoiceEnabled === 'boolean'
           ? parsed.accelVoiceEnabled

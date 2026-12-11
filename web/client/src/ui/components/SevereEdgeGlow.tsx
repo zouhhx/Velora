@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   SLM_MOTION,
   type SlmColors,
@@ -15,27 +15,43 @@ export interface SevereEdgeGlowProps {
 /**
  * 1:1 port of Android SevereEdgeGlow.kt:
  * Full-screen four-edge severe overspeed warning glow + crisp 2.5px border.
- * 100% touch-transparent (`pointer-events: none`), on-demand rAF (0 CPU/GPU when idle).
+ * Pure GPU-composited static gradients + border; rAF updates ONLY layer opacity
+ * (zero per-frame canvas repaints, locked 120 Hz, 0 CPU/GPU when idle, 100% touch-transparent).
  */
 export function SevereEdgeGlow({ active, colors }: SevereEdgeGlowProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ active, vis: active ? 1 : 0, red: colors.red });
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const stateRef = useRef({ active, vis: active ? 1 : 0 });
   const startLoopRef = useRef<(() => void) | null>(null);
+
+  const layerStyles = useMemo(() => {
+    const edgeColor = hexWithAlpha(colors.red, 0.44);
+    const transparent = hexWithAlpha(colors.red, 0);
+    const strokeColor = hexWithAlpha(colors.red, 0.72);
+    const band = 'min(28px, 25vmin)';
+    return {
+      backgroundImage: [
+        `linear-gradient(to bottom, ${edgeColor} 0%, ${transparent} ${band})`,
+        `linear-gradient(to top, ${edgeColor} 0%, ${transparent} ${band})`,
+        `linear-gradient(to right, ${edgeColor} 0%, ${transparent} ${band})`,
+        `linear-gradient(to left, ${edgeColor} 0%, ${transparent} ${band})`,
+      ].join(', '),
+      boxShadow: `inset 0 0 0 2.5px ${strokeColor}`,
+    };
+  }, [colors.red]);
 
   useEffect(() => {
     stateRef.current.active = active;
-    stateRef.current.red = colors.red;
     if (prefersReducedMotion()) {
       stateRef.current.vis = active ? 1 : 0;
     }
     startLoopRef.current?.();
-  }, [active, colors.red]);
+  }, [active]);
 
   useEffect(() => {
     let rafId: number | null = null;
     let lastTs = performance.now();
 
-    const drawFrame = (now: number) => {
+    const step = (now: number) => {
       rafId = null;
       const dtMs = Math.max(0, Math.min(50, now - lastTs));
       lastTs = now;
@@ -52,108 +68,59 @@ export function SevereEdgeGlow({ active, colors }: SevereEdgeGlowProps) {
         s.vis = s.active ? 1 : 0;
       }
 
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const pw = Math.round(w * dpr);
-        const ph = Math.round(h * dpr);
-        if (canvas.width !== pw || canvas.height !== ph) {
-          canvas.width = pw;
-          canvas.height = ph;
-        }
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.save();
-          ctx.scale(dpr, dpr);
-          ctx.clearRect(0, 0, w, h);
-
-          if (s.vis > 0.001) {
-            const pulse = computeSeverePulseAlpha(now, reduced);
-            const bandPx = Math.min(28, Math.min(w, h) * 0.25);
-            const strokePx = 2.5;
-            const edgeColor = hexWithAlpha(s.red, 0.44 * pulse * s.vis);
-            const strokeColor = hexWithAlpha(s.red, 0.72 * pulse * s.vis);
-            const transparent = hexWithAlpha(s.red, 0);
-
-            const topGrad = ctx.createLinearGradient(0, 0, 0, bandPx);
-            topGrad.addColorStop(0, edgeColor);
-            topGrad.addColorStop(1, transparent);
-            ctx.fillStyle = topGrad;
-            ctx.fillRect(0, 0, w, bandPx);
-
-            const botGrad = ctx.createLinearGradient(0, h - bandPx, 0, h);
-            botGrad.addColorStop(0, transparent);
-            botGrad.addColorStop(1, edgeColor);
-            ctx.fillStyle = botGrad;
-            ctx.fillRect(0, h - bandPx, w, bandPx);
-
-            const leftGrad = ctx.createLinearGradient(0, 0, bandPx, 0);
-            leftGrad.addColorStop(0, edgeColor);
-            leftGrad.addColorStop(1, transparent);
-            ctx.fillStyle = leftGrad;
-            ctx.fillRect(0, 0, bandPx, h);
-
-            const rightGrad = ctx.createLinearGradient(w - bandPx, 0, w, 0);
-            rightGrad.addColorStop(0, transparent);
-            rightGrad.addColorStop(1, edgeColor);
-            ctx.fillStyle = rightGrad;
-            ctx.fillRect(w - bandPx, 0, bandPx, h);
-
-            const inset = strokePx / 2;
-            ctx.strokeStyle = strokeColor;
-            ctx.lineWidth = strokePx;
-            ctx.strokeRect(inset, inset, w - strokePx, h - strokePx);
-          }
-          ctx.restore();
+      const el = layerRef.current;
+      if (el) {
+        if (s.vis > 0.001) {
+          const pulse = computeSeverePulseAlpha(now, reduced);
+          el.style.visibility = 'visible';
+          el.style.opacity = (pulse * s.vis).toFixed(4);
+        } else {
+          el.style.opacity = '0';
+          el.style.visibility = 'hidden';
         }
       }
 
-      // Keep running only while active (pulsing) or still fading out
-      const keepRunning = (s.active && !reduced) || (!s.active && s.vis > 0.001) || (s.active && s.vis < 0.999);
+      const keepRunning =
+        (s.active && !reduced) ||
+        (!s.active && s.vis > 0.001) ||
+        (s.active && s.vis < 0.999);
       if (keepRunning) {
-        rafId = window.requestAnimationFrame(drawFrame);
+        rafId = window.requestAnimationFrame(step);
       }
     };
 
     const startLoop = () => {
       if (rafId !== null) return;
       lastTs = performance.now();
-      rafId = window.requestAnimationFrame(drawFrame);
+      rafId = window.requestAnimationFrame(step);
     };
 
     startLoopRef.current = startLoop;
-    const onResize = () => {
-      if (stateRef.current.active || stateRef.current.vis > 0.001) {
-        startLoop();
-      }
-    };
-    window.addEventListener('resize', onResize);
-    if (stateRef.current.active || stateRef.current.vis > 0.001) {
-      startLoop();
-    }
+    startLoop();
 
     return () => {
       startLoopRef.current = null;
-      window.removeEventListener('resize', onResize);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, []);
 
   return (
-    <canvas
-      ref={canvasRef}
+    <div
+      ref={layerRef}
       aria-hidden="true"
       data-testid="severe-edge-glow"
       data-active={active ? 'true' : 'false'}
       style={{
         position: 'fixed',
         inset: 0,
-        width: '100vw',
-        height: '100dvh',
         pointerEvents: 'none',
         zIndex: 40,
+        opacity: 0,
+        visibility: 'hidden',
+        willChange: 'opacity',
+        contain: 'strict',
+        backgroundRepeat: 'no-repeat',
+        ...layerStyles,
       }}
     />
   );

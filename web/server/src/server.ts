@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 export interface ServerConfig {
   defaultServerAk: string;
+  browserMapAk?: string;
   staticDir: string;
   baiduHttpBaseUrl?: string;
   baiduHorizonWsUrl?: string;
@@ -427,6 +428,7 @@ export function createVeloraServer(rawConfig: ServerConfig): {
 } {
   const config: Required<ServerConfig> = {
     defaultServerAk: rawConfig.defaultServerAk,
+    browserMapAk: rawConfig.browserMapAk ?? '',
     staticDir: rawConfig.staticDir,
     baiduHttpBaseUrl: rawConfig.baiduHttpBaseUrl ?? DEFAULT_BAIDU_HTTP_BASE,
     baiduHorizonWsUrl: rawConfig.baiduHorizonWsUrl ?? DEFAULT_BAIDU_HORIZON_WS,
@@ -446,6 +448,19 @@ export function createVeloraServer(rawConfig: ServerConfig): {
         sendJson(res, 200, {
           ok: true,
           configured: config.defaultServerAk.trim().length > 0,
+        });
+        return;
+      }
+
+      if (pathname === '/api/config') {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { ok: false, message: 'Method not allowed' });
+          return;
+        }
+        const browserMapAk = config.browserMapAk.trim();
+        sendJson(res, 200, {
+          browserMapAk,
+          browserMapConfigured: browserMapAk.length > 0,
         });
         return;
       }

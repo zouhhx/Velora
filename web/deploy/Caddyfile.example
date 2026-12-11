@@ -9,7 +9,8 @@ velora.example.com {
 
 	header {
 		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
+		# 保留 origin 级 Referer 以便百度 BMapGL 浏览器端 AK 白名单校验通过
+		Referrer-Policy "strict-origin-when-cross-origin"
 	}
 
 	# 同域转发至本机 Node.js 进程（静态资源 + /api/* + /ws/horizon 自动支持 WebSocket 升级）
