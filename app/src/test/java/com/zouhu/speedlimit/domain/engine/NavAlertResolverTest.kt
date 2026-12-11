@@ -115,7 +115,7 @@ class NavAlertResolverTest {
         assertEquals(OverSpeedState.SEVERE, httpOnly.speedOverState)
         assertTrue(httpOnly.severeAlertActive)
 
-        // Road limit 80 and camera limit 60 stay completely independent.
+        // Road limit 80 and camera limit 60 stay completely independent; alerting uses camera 60 only.
         val separated = NavAlertResolver.resolve(
             nav = NavUiState(speedKmh = 75, speedLimit = 80),
             cruise = CruiseEnforcementSnapshot(
@@ -129,10 +129,12 @@ class NavAlertResolverTest {
         )
         assertEquals(80, separated.displayRoadLimit)
         assertEquals(60, separated.banner?.limit)
+        assertEquals(OverSpeedState.SEVERE, separated.speedOverState)
+        assertTrue(separated.severeAlertActive)
 
-        // Camera with unknown limit never borrows road limit for banner display.
+        // Camera with unknown limit never borrows road limit for display or alerting.
         val unknownCamLimit = NavAlertResolver.resolve(
-            nav = NavUiState(speedKmh = 95, speedLimit = 80),
+            nav = NavUiState(speedKmh = 130, speedLimit = 80),
             cruise = CruiseEnforcementSnapshot(
                 roadSpeedLimit = 100,
                 cameraAhead = true,
@@ -146,6 +148,8 @@ class NavAlertResolverTest {
         assertEquals(100, unknownCamLimit.displayRoadLimit)
         assertNull(unknownCamLimit.banner?.limit)
         assertEquals("移动测速", unknownCamLimit.banner?.label)
+        assertEquals(OverSpeedState.UNKNOWN, unknownCamLimit.speedOverState)
+        assertFalse(unknownCamLimit.severeAlertActive)
     }
 
     @Test
@@ -287,5 +291,52 @@ class NavAlertResolverTest {
         assertEquals("200m", state.banner?.distanceText)
         assertEquals(OverSpeedState.SEVERE, state.speedOverState)
         assertTrue(state.severeAlertActive)
+    }
+
+    @Test
+    fun `pure HTTP interval without road limit alerts strictly on interval own limit`() {
+        val state = NavAlertResolver.resolve(
+            nav = NavUiState(speedKmh = 92, speedLimit = null),
+            cruise = CruiseEnforcementSnapshot(
+                roadSpeedLimit = null,
+                interval = IntervalSnapshot(
+                    phase = IntervalPhase.INSIDE,
+                    lengthM = 3_000.0,
+                    traveledM = 2_000.0,
+                    avgKmh = 90.0,
+                ),
+                intervalSpeedLimit = 80,
+                intervalAvgVisible = true,
+            ),
+            thresholdPct = 10,
+        )
+
+        assertNull(state.displayRoadLimit)
+        assertEquals(NavAlertKind.INTERVAL_INSIDE, state.banner?.kind)
+        assertEquals(80, state.banner?.limit)
+        assertEquals(OverSpeedState.OVER, state.speedOverState)
+        assertEquals(OverSpeedState.SEVERE, state.intervalAvgState)
+        assertTrue(state.severeAlertActive)
+
+        // Interval with no posted limit never borrows road limit even when speed exceeds road limit.
+        val noIntervalLimit = NavAlertResolver.resolve(
+            nav = NavUiState(speedKmh = 120, speedLimit = 80),
+            cruise = CruiseEnforcementSnapshot(
+                roadSpeedLimit = 80,
+                interval = IntervalSnapshot(
+                    phase = IntervalPhase.INSIDE,
+                    lengthM = 3_000.0,
+                    traveledM = 2_000.0,
+                    avgKmh = 110.0,
+                ),
+                intervalSpeedLimit = null,
+                intervalAvgVisible = true,
+            ),
+            thresholdPct = 10,
+        )
+        assertEquals(80, noIntervalLimit.displayRoadLimit)
+        assertEquals(OverSpeedState.UNKNOWN, noIntervalLimit.speedOverState)
+        assertEquals(OverSpeedState.NORMAL, noIntervalLimit.intervalAvgState)
+        assertFalse(noIntervalLimit.severeAlertActive)
     }
 }

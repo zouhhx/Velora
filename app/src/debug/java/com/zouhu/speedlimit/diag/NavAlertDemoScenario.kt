@@ -55,7 +55,7 @@ object NavAlertDemoScenario {
             id = "plain_overspeed",
             stageNumber = 1,
             title = "普通路段超速（无电子眼）",
-            expectation = "车速高于道路限速，但数字保持正常不变红、无红框、无提示音",
+            expectation = "车速高于道路限速，但数字保持正常不变红、无全屏红光",
             durationMs = 5_500L,
         ),
         NavAlertDemoStep(
@@ -69,14 +69,14 @@ object NavAlertDemoScenario {
             id = "point_over",
             stageNumber = 3,
             title = "单点测速轻度超速（OVER）",
-            expectation = "车速超限但在阈值内：左下角车速静态变红，不闪烁、不响提示音",
+            expectation = "车速超限但在阈值内：左下角车速静态变红，不闪烁、无红光",
             durationMs = 5_000L,
         ),
         NavAlertDemoStep(
             id = "point_severe",
             stageNumber = 4,
             title = "单点测速严重超速（SEVERE）",
-            expectation = "车速红闪 + 轻弹 · 全屏四边红光呼吸（可拖图验透传）· 提示音",
+            expectation = "车速红闪 + 轻弹 · 全屏四边红光呼吸（可拖图验透传）",
             durationMs = 6_000L,
         ),
         NavAlertDemoStep(
@@ -104,14 +104,14 @@ object NavAlertDemoScenario {
             id = "interval_inside_over",
             stageNumber = 7,
             title = "区间测速中 · 均速轻度超速",
-            expectation = "均速超限但在阈值内：均速数字静态变红，不闪烁、无红光提示音",
+            expectation = "均速超限但在阈值内：均速数字静态变红，不闪烁、无红光",
             durationMs = 5_000L,
         ),
         NavAlertDemoStep(
             id = "interval_inside_severe",
             stageNumber = 7,
             title = "区间测速中 · 均速严重超速",
-            expectation = "均速超阈值：均速红闪 + 全屏四边红光 + 提示音（实时车速正常）",
+            expectation = "均速超阈值：均速红闪 + 全屏四边红光（实时车速正常）",
             durationMs = 6_000L,
         ),
         NavAlertDemoStep(

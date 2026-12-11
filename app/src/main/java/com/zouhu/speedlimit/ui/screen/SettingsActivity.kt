@@ -47,7 +47,6 @@ class SettingsActivity : ComponentActivity() {
                 SettingsScreen(
                     state = state,
                     onThreshold = { v -> lifecycleScope.launch { repo.setThreshold(v) } },
-                    onSound = { v -> lifecycleScope.launch { repo.setSoundEnabled(v) } },
                     onTts = { v -> lifecycleScope.launch { repo.setTtsEnabled(v) } },
                     onNavVoiceSource = { v -> lifecycleScope.launch { repo.setNavVoiceSource(v) } },
                     onBaiduVoiceMode = { v -> lifecycleScope.launch { repo.setBaiduVoiceMode(v) } },
@@ -128,7 +127,6 @@ private fun collectSettingsUi(repo: SettingsRepository): SettingsUi {
 
 private fun AppSettings.toSettingsUi(serviceStatus: ServiceStatus): SettingsUi = SettingsUi(
     thresholdPct = thresholdPct,
-    soundEnabled = soundEnabled,
     keepScreenOn = keepScreenOn,
     ttsEnabled = ttsEnabled,
     navVoiceSource = navVoiceSource,

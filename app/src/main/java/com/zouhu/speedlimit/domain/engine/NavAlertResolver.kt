@@ -53,7 +53,7 @@ data class NavAlertState(
     val intervalAvgVisible: Boolean = false,
     val intervalAvgKmh: Int = 0,
     val intervalAvgState: OverSpeedState = OverSpeedState.NORMAL,
-    /** Drives the full-screen red edge glow pulse and rising-edge [BeepPlayer] alert. */
+    /** Drives the full-screen severe overspeed four-edge red glow pulse. */
     val severeAlertActive: Boolean = false,
 )
 
@@ -155,23 +155,26 @@ object NavAlertResolver {
         }
 
         val hasSpeedEnforcement = inside || approachingInterval || cruisePointNear || navPointNear
-        // Enforcement threshold for OverspeedDetector: uses current road limit when available,
-        // and falls back to the active camera/interval's own limit ONLY while enforcement is
-        // active (never promoting it to displayRoadLimit) so HTTP-only mode still warns even on
-        // secondary roads where Navi onSpeedUpdate has no road limit.
+        // Clear separation of prompt vs alert: road speed limit is informational only and never
+        // drives overspeed coloring/flashing/beep. Alerting relies strictly on the active camera
+        // or interval section's own limit; when absent, no red/flash/beep is triggered.
         val enforcementLimit = when {
-            inside -> displayRoadLimit ?: intervalLimit
-            preferIntervalApproach -> displayRoadLimit ?: intervalLimit ?: pointLimit
-            hasSpeedEnforcement -> displayRoadLimit ?: pointLimit
-            else -> displayRoadLimit
+            inside -> intervalLimit
+            preferIntervalApproach -> intervalLimit
+            cruisePointNear || navPointNear -> pointLimit
+            else -> null
         }
-        val speedOverState = OverspeedDetector.classify(
-            speedKmh = nav.speedKmh.toDouble(),
-            limit = enforcementLimit,
-            cameraAhead = hasSpeedEnforcement,
-            intervalPhase = intervalPhase,
-            thresholdPct = thresholdPct,
-        )
+        val speedOverState = if (!hasSpeedEnforcement) {
+            OverSpeedState.NORMAL
+        } else {
+            OverspeedDetector.classify(
+                speedKmh = nav.speedKmh.toDouble(),
+                limit = enforcementLimit,
+                cameraAhead = true,
+                intervalPhase = intervalPhase,
+                thresholdPct = thresholdPct,
+            )
+        }
 
         val intervalAvgVisible = inside && cruise.intervalAvgVisible
         val intervalAvgKmh = cruise.interval.avgKmh.roundToInt()

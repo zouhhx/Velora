@@ -1,10 +1,8 @@
 package com.zouhu.speedlimit.ui
 
 import android.app.Application
-import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.zouhu.speedlimit.data.audio.BeepPlayer
 import com.zouhu.speedlimit.data.location.LocationStatus
 import com.zouhu.speedlimit.data.location.LocationTier
 import com.zouhu.speedlimit.data.nav.NavCameraConfig
@@ -61,7 +59,6 @@ data class CruiseUiState(
     /** False when too much of the section had no speed sample (VA-I03/Q-24). */
     val intervalAvgVisible: Boolean = false,
     val thresholdPct: Int = 10,
-    val soundEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
     val navVoiceSource: String = VoiceConfig.SOURCE_COMPACT,
     val baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED,
@@ -100,33 +97,11 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     private val locationRepo = AppGraph.locationRepository(app)
     private val _state = MutableStateFlow(CruiseUiState())
     val state: StateFlow<CruiseUiState> = _state
-    private val beepPlayer = BeepPlayer()
-    private var lastOverSpeed = OverSpeedState.NORMAL
-    private var lastNavSevere = false
-    private var lastNavBeepAtMs = 0L
     private val _navActive = MutableStateFlow(false)
 
-    /** Navigation arbitration: while nav is active, home cruise capsules/beep are suppressed. */
+    /** Navigation arbitration: while nav is active, home cruise capsules are suppressed. */
     fun setNavActive(v: Boolean) {
         _navActive.value = v
-        if (!v) {
-            lastNavSevere = false
-            lastNavBeepAtMs = 0L
-        }
-    }
-
-    /**
-     * Navigation severe overspeed audio trigger: fires on rising edge with a short cooldown
-     * so threshold jitter never spams beeps while staying synchronized with Settings.soundEnabled.
-     */
-    fun onNavSevereAlert(active: Boolean) {
-        val entering = active && !lastNavSevere
-        lastNavSevere = active
-        if (!entering || !_navActive.value || !_state.value.soundEnabled) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastNavBeepAtMs < NAV_SEVERE_BEEP_COOLDOWN_MS) return
-        lastNavBeepAtMs = now
-        beepPlayer.beep()
     }
 
     init {
@@ -155,11 +130,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
                 .flowOn(Dispatchers.Default)
                 .distinctUntilChanged()
                 .collect { next ->
-                    val enteringSevere = next.overSpeed == OverSpeedState.SEVERE &&
-                        lastOverSpeed != OverSpeedState.SEVERE
-                    lastOverSpeed = next.overSpeed
                     _state.value = next
-                    if (enteringSevere && next.soundEnabled && !_navActive.value) beepPlayer.beep()
                 }
         }
         AppGraph.attachUi(app)
@@ -172,118 +143,16 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
         settings: AppSettings,
         navActive: Boolean,
         serviceStatus: ServiceStatus,
-    ): CruiseUiState {
-        // Road data is withheld unless the position is current and link-accurate: a 500 m
-        // network fix would otherwise produce a confident speed limit for the wrong road.
-        val roadUsable = status.cruiseData && !navActive
-        val speed = if (status.speed) SpeedFilter.filter(gps.speedKmh) else 0.0
-        val limit = if (status.cruiseData) road.speedLimit else null
-        val th = settings.thresholdPct
-        val intervalPhase = if (status.cruiseData) road.interval.phase else IntervalPhase.NONE
-        // The interval section is its own state machine. Do not let the nearest camera
-        // type decide whether the section UI exists: a normal speed camera can be
-        // closer than the interval endpoint and used to hide the average circle.
-        val inside = intervalPhase == IntervalPhase.INSIDE
-        val approaching = intervalPhase == IntervalPhase.APPROACH
-        // The interval average uses the interval section's own enforcement limit,
-        // not the current road limit and not a nearby point camera's limit.
-        val intervalLimit = if (intervalPhase != IntervalPhase.NONE) road.intervalSpeedLimit else null
-        // Only surface a camera when it is actually close. Inside an interval section
-        // the section UI stays visible even if the next camera is farther away.
-        val cameraNear = status.cruiseData && road.cameraAhead &&
-            road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
-        val cameraAhead = (cameraNear || inside) && roadUsable
-        val over = OverspeedDetector.classify(speed, limit, cameraAhead, intervalPhase, th)
-        // Derive camera type, limit, label and distance from one atomic alert source so a
-        // nearby point camera's limit/icon never mixes into an interval capsule and a far
-        // interval APPROACH (> 800 m) never hijacks a closer point-camera alert.
-        val displayCameraType: CameraType
-        val cameraLimit: Int?
-        val label: String
-        val distText: String
-        when {
-            inside && roadUsable -> {
-                displayCameraType = CameraType.INTERVAL
-                cameraLimit = intervalLimit
-                label = "区间测速结束"
-                distText = DistanceFormat.format(road.interval.remainingM)
-            }
-            !cameraAhead -> {
-                displayCameraType = CameraType.OTHER
-                cameraLimit = null
-                label = ""
-                distText = ""
-            }
-            approaching && road.cameraType == CameraType.INTERVAL &&
-                road.interval.distanceToStartM <= CAMERA_ALERT_RANGE_M -> {
-                displayCameraType = CameraType.INTERVAL
-                cameraLimit = intervalLimit
-                label = "进入区间测速"
-                distText = DistanceFormat.format(road.interval.distanceToStartM)
-            }
-            else -> {
-                displayCameraType = road.cameraType
-                cameraLimit = road.cameraSpeedLimit
-                label = "测速拍照"
-                distText = DistanceFormat.format(road.distanceToCameraM)
-            }
-        }
-        val avg = IntervalEngine.averageState(road.interval.avgKmh, intervalLimit, th)
-        val avgVisible = inside && IntervalEngine.hasReliableAverage(road.interval)
-        val navEnforcement = if (status.cruiseData) {
-            CruiseEnforcementSnapshot(
-                roadSpeedLimit = road.speedLimit,
-                cameraAhead = cameraNear,
-                cameraType = if (cameraNear) road.cameraType else CameraType.OTHER,
-                cameraDistanceM = if (cameraNear) road.distanceToCameraM else 0.0,
-                cameraSpeedLimit = if (cameraNear) road.cameraSpeedLimit else null,
-                interval = road.interval,
-                intervalSpeedLimit = intervalLimit,
-                intervalAvgVisible = avgVisible,
-            )
-        } else {
-            CruiseEnforcementSnapshot()
-        }
-        return CruiseUiState(
-            speedKmh = speed.roundToInt(),
-            limit = limit,
-            lanes = if (roadUsable) road.lanes else emptyList(),
-            overSpeed = over,
-            cameraAhead = cameraAhead,
-            cameraType = displayCameraType,
-            cameraDistText = distText,
-            cameraLabel = label,
-            cameraLimit = cameraLimit,
-            trafficLight = if (roadUsable) road.trafficLight else null,
-            interval = if (status.cruiseData) road.interval else IntervalSnapshot(),
-            intervalLimit = intervalLimit,
-            intervalAvg = avg,
-            intervalAvgVisible = avgVisible,
-            thresholdPct = th,
-            soundEnabled = settings.soundEnabled,
-            ttsEnabled = settings.ttsEnabled,
-            navVoiceSource = settings.navVoiceSource,
-            baiduVoiceMode = settings.baiduVoiceMode,
-            mimoVoice = settings.mimoVoice,
-            keepScreenOn = settings.keepScreenOn,
-            mapTrafficEnabled = settings.mapTrafficEnabled,
-            navCameraHeight = settings.navCameraHeight,
-            appearanceMode = settings.appearanceMode,
-            hasPosition = status.hasPosition,
-            showCruiseData = status.cruiseData,
-            showSpeed = status.speed,
-            locationTier = status.tier,
-            locationAccuracyM = status.accuracyM ?: 0f,
-            latitude = gps.latitude,
-            longitude = gps.longitude,
-            mapAk = settings.mapAk,
-            serviceStatus = serviceStatus,
-            navEnforcement = navEnforcement,
-        )
-    }
+    ): CruiseUiState = buildCruiseUiState(
+        road = road,
+        gps = gps,
+        status = status,
+        settings = settings,
+        navActive = navActive,
+        serviceStatus = serviceStatus,
+    )
 
     fun setThreshold(v: Int) { viewModelScope.launch { settingsRepo.setThreshold(v) } }
-    fun setSoundEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setSoundEnabled(v) } }
     fun setTtsEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setTtsEnabled(v) } }
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { settingsRepo.setKeepScreenOn(v) } }
     fun setMapTrafficEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setMapTrafficEnabled(v) } }
@@ -300,12 +169,151 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     fun resetMapAk() { viewModelScope.launch { settingsRepo.resetMapAk() } }
 
     override fun onCleared() {
-        beepPlayer.release()
         AppGraph.detachUi()
         super.onCleared()
     }
+}
 
-    private companion object {
-        const val NAV_SEVERE_BEEP_COOLDOWN_MS = 3_000L
+/** True when home cruise severe visual warning (full-screen red edge glow) should be active. */
+internal fun isCruiseSevereAlertActive(state: CruiseUiState): Boolean =
+    state.overSpeed == OverSpeedState.SEVERE ||
+        (state.intervalAvgVisible && state.intervalAvg == OverSpeedState.SEVERE)
+
+/**
+ * Pure home-cruise UI state builder.
+ *
+ * Strictly separates informational road speed limit (`limit`) from enforcement alerting
+ * (`overSpeed`): road limit is display-only and never drives red/flash/beep alerting.
+ * Overspeed alerting relies solely on the active camera or interval section's own limit.
+ */
+internal fun buildCruiseUiState(
+    road: RoadData,
+    gps: GpsSample,
+    status: LocationStatus,
+    settings: AppSettings,
+    navActive: Boolean,
+    serviceStatus: ServiceStatus,
+): CruiseUiState {
+    // Road data is withheld unless the position is current and link-accurate: a 500 m
+    // network fix would otherwise produce a confident speed limit for the wrong road.
+    val roadUsable = status.cruiseData && !navActive
+    val speed = if (status.speed) SpeedFilter.filter(gps.speedKmh) else 0.0
+    val limit = if (status.cruiseData) road.speedLimit?.takeIf { it > 0 } else null
+    val th = settings.thresholdPct
+    val intervalPhase = if (status.cruiseData) road.interval.phase else IntervalPhase.NONE
+    // The interval section is its own state machine. Do not let the nearest camera
+    // type decide whether the section UI exists: a normal speed camera can be
+    // closer than the interval endpoint and used to hide the average circle.
+    val inside = intervalPhase == IntervalPhase.INSIDE
+    val approaching = intervalPhase == IntervalPhase.APPROACH
+    val approachingNear = approaching && road.interval.distanceToStartM <= CAMERA_ALERT_RANGE_M
+    // The interval average uses the interval section's own enforcement limit,
+    // not the current road limit and not a nearby point camera's limit.
+    val intervalLimit = if (intervalPhase != IntervalPhase.NONE) {
+        road.intervalSpeedLimit?.takeIf { it > 0 }
+    } else {
+        null
     }
+    // Only surface a camera when it is actually close. Inside an interval section
+    // the section UI stays visible even if the next camera is farther away.
+    val cameraNear = status.cruiseData && road.cameraAhead &&
+        road.distanceToCameraM <= CAMERA_ALERT_RANGE_M
+    val cameraAhead = (cameraNear || inside || approachingNear) && roadUsable
+    // Derive camera type, limit, label and distance from one atomic alert source so a
+    // nearby point camera's limit/icon never mixes into an interval capsule and a far
+    // interval APPROACH (> 800 m) never hijacks a closer point-camera alert.
+    val displayCameraType: CameraType
+    val cameraLimit: Int?
+    val label: String
+    val distText: String
+    when {
+        inside && roadUsable -> {
+            displayCameraType = CameraType.INTERVAL
+            cameraLimit = intervalLimit
+            label = "区间测速结束"
+            distText = DistanceFormat.format(road.interval.remainingM)
+        }
+        !cameraAhead -> {
+            displayCameraType = CameraType.OTHER
+            cameraLimit = null
+            label = ""
+            distText = ""
+        }
+        approachingNear && (!cameraNear || road.cameraType == CameraType.INTERVAL) -> {
+            displayCameraType = CameraType.INTERVAL
+            cameraLimit = intervalLimit
+            label = "进入区间测速"
+            distText = DistanceFormat.format(road.interval.distanceToStartM)
+        }
+        else -> {
+            displayCameraType = road.cameraType
+            cameraLimit = road.cameraSpeedLimit?.takeIf { it > 0 }
+            label = "测速拍照"
+            distText = DistanceFormat.format(road.distanceToCameraM)
+        }
+    }
+    // Clear separation of prompt vs alert: road speed limit never participates in overspeed
+    // coloring/flashing/beep. Alerting uses strictly the active camera or interval's own limit.
+    val over = if (!cameraAhead) {
+        OverSpeedState.NORMAL
+    } else {
+        OverspeedDetector.classify(
+            speedKmh = speed,
+            limit = cameraLimit,
+            cameraAhead = true,
+            intervalPhase = intervalPhase,
+            thresholdPct = th,
+        )
+    }
+    val avg = IntervalEngine.averageState(road.interval.avgKmh, intervalLimit, th)
+    val avgVisible = inside && IntervalEngine.hasReliableAverage(road.interval)
+    val navEnforcement = if (status.cruiseData) {
+        CruiseEnforcementSnapshot(
+            roadSpeedLimit = road.speedLimit?.takeIf { it > 0 },
+            cameraAhead = cameraNear,
+            cameraType = if (cameraNear) road.cameraType else CameraType.OTHER,
+            cameraDistanceM = if (cameraNear) road.distanceToCameraM else 0.0,
+            cameraSpeedLimit = if (cameraNear) road.cameraSpeedLimit?.takeIf { it > 0 } else null,
+            interval = road.interval,
+            intervalSpeedLimit = intervalLimit,
+            intervalAvgVisible = avgVisible,
+        )
+    } else {
+        CruiseEnforcementSnapshot()
+    }
+    return CruiseUiState(
+        speedKmh = speed.roundToInt(),
+        limit = limit,
+        lanes = if (roadUsable) road.lanes else emptyList(),
+        overSpeed = over,
+        cameraAhead = cameraAhead,
+        cameraType = displayCameraType,
+        cameraDistText = distText,
+        cameraLabel = label,
+        cameraLimit = cameraLimit,
+        trafficLight = if (roadUsable) road.trafficLight else null,
+        interval = if (status.cruiseData) road.interval else IntervalSnapshot(),
+        intervalLimit = intervalLimit,
+        intervalAvg = avg,
+        intervalAvgVisible = avgVisible,
+        thresholdPct = th,
+        ttsEnabled = settings.ttsEnabled,
+        navVoiceSource = settings.navVoiceSource,
+        baiduVoiceMode = settings.baiduVoiceMode,
+        mimoVoice = settings.mimoVoice,
+        keepScreenOn = settings.keepScreenOn,
+        mapTrafficEnabled = settings.mapTrafficEnabled,
+        navCameraHeight = settings.navCameraHeight,
+        appearanceMode = settings.appearanceMode,
+        hasPosition = status.hasPosition,
+        showCruiseData = status.cruiseData,
+        showSpeed = status.speed,
+        locationTier = status.tier,
+        locationAccuracyM = status.accuracyM ?: 0f,
+        latitude = gps.latitude,
+        longitude = gps.longitude,
+        mapAk = settings.mapAk,
+        serviceStatus = serviceStatus,
+        navEnforcement = navEnforcement,
+    )
 }

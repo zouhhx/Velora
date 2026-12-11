@@ -38,7 +38,6 @@ internal class GatewaySettingsMigration : DataMigration<Preferences> {
 data class AppSettings(
     val thresholdPct: Int = 10,
     val keepScreenOn: Boolean = true,
-    val soundEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
     /** Navigation voice source: "compact" (NavVoiceText) | "baidu_native" (SDK callback). */
     val navVoiceSource: String = VoiceConfig.SOURCE_COMPACT,
@@ -92,7 +91,6 @@ class SettingsRepository(context: Context) {
     private object Keys {
         val THRESHOLD = intPreferencesKey("threshold")
         val KEEP_ON = booleanPreferencesKey("keep_on")
-        val SOUND = booleanPreferencesKey("sound")
         val TTS = booleanPreferencesKey("tts")
         val NAV_VOICE_SOURCE = stringPreferencesKey("nav_voice_source")
         val BAIDU_VOICE_MODE = stringPreferencesKey("baidu_voice_mode")
@@ -117,7 +115,6 @@ class SettingsRepository(context: Context) {
         AppSettings(
             thresholdPct = p[Keys.THRESHOLD] ?: 10,
             keepScreenOn = p[Keys.KEEP_ON] ?: true,
-            soundEnabled = p[Keys.SOUND] ?: true,
             ttsEnabled = p[Keys.TTS] ?: true,
             navVoiceSource = VoiceConfig.normalizeSource(p[Keys.NAV_VOICE_SOURCE]),
             baiduVoiceMode = VoiceConfig.normalizeBaiduMode(p[Keys.BAIDU_VOICE_MODE]),
@@ -142,7 +139,6 @@ class SettingsRepository(context: Context) {
 
     suspend fun setThreshold(v: Int) { ds.edit { it[Keys.THRESHOLD] = v } }
     suspend fun setKeepScreenOn(v: Boolean) { ds.edit { it[Keys.KEEP_ON] = v } }
-    suspend fun setSoundEnabled(v: Boolean) { ds.edit { it[Keys.SOUND] = v } }
     suspend fun setTtsEnabled(v: Boolean) { ds.edit { it[Keys.TTS] = v } }
     suspend fun setNavVoiceSource(v: String) {
         val normalized = VoiceConfig.normalizeSource(v)

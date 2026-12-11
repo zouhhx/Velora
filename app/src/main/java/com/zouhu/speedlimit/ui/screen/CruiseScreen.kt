@@ -80,11 +80,14 @@ import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.domain.model.TrafficLightInfo
 import com.zouhu.speedlimit.ui.CruiseUiState
 import com.zouhu.speedlimit.ui.CruiseViewModel
+import com.zouhu.speedlimit.ui.isCruiseSevereAlertActive
 import com.zouhu.speedlimit.ui.component.CameraCapsule
 import com.zouhu.speedlimit.ui.component.IntervalAvgCircle
 import com.zouhu.speedlimit.ui.component.LaneGuide
 import com.zouhu.speedlimit.ui.component.LimitSign
+import com.zouhu.speedlimit.ui.component.SevereEdgeGlow
 import com.zouhu.speedlimit.ui.component.SpeedGauge
+import com.zouhu.speedlimit.ui.component.rememberSeverePulseAlpha
 import com.zouhu.speedlimit.ui.component.speedGaugeAngleDeg
 import com.zouhu.speedlimit.data.nav.BaiduNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
@@ -696,6 +699,16 @@ private fun CruiseLayer(
                     onOpenMap()
                 }
         )
+
+        val severeEdgeActive = state.showSpeed && isCruiseSevereAlertActive(state)
+        val severePulseState = rememberSeverePulseAlpha(
+            active = severeEdgeActive,
+            label = "cruiseSevereEdge",
+        )
+        SevereEdgeGlow(
+            active = severeEdgeActive,
+            pulseAlpha = severePulseState,
+        )
     }
 }
 
@@ -937,11 +950,6 @@ private fun MapChromeHost(
                     cruise = navCruise.navEnforcement,
                     thresholdPct = navCruise.thresholdPct,
                 )
-            }
-            LaunchedEffect(navActive, navAlert.severeAlertActive) {
-                if (navActive) {
-                    viewModel.onNavSevereAlert(navAlert.severeAlertActive)
-                }
             }
             SpeedLimitMeterTheme(darkTheme = navDark) {
                 NavHud(

@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — v3.0.0+ 实施记录与历史索引
 
-> 基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0`，2026-12-10）。
+> 基线：**v3.1.1 / versionCode 40**（发行 tag `v3.1.1`，2026-12-11）。
 > 本文只记录 **v3.0.0 及之后** 的实施；v2.9.2 → v3.0.0 的全部历史明细已冷归档（见 §3 历史索引）。
 > 纪律：**代码修改不等于问题解决；未执行的测试不记为通过。**
 
@@ -16,15 +16,15 @@
 
 ---
 
-## 2. 当前发版基线事实（v3.1.0 / 39）
+## 2. 当前发版基线事实（v3.1.1 / 40）
 
 | 项 | 值 |
 |---|---|
-| 版本 | `versionName "3.1.0"` / `versionCode 39`（`2.10.0` 按既定规则跳过） |
-| 发行 tag | `v3.1.0`；历史 tag `v3.0.0`（`069c57f`）/`v2.9.5`（`d589dcd`）/`v2.9.4`/`v2.9.3`/`v2.9.2` 保留 |
+| 版本 | `versionName "3.1.1"` / `versionCode 40`（`2.10.0` 按既定规则跳过） |
+| 发行 tag | `v3.1.1`；历史 tag `v3.1.0`（`4e2e071`）/`v3.0.0`（`069c57f`）/`v2.9.5`（`d589dcd`）/`v2.9.4`/`v2.9.3`/`v2.9.2` 保留 |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git`（GitHub Release 已上线） |
-| 自动化基线 | JVM **320 / 318 passed / 0 failures / 2 live skipped**（`app/src/test` 312 + `app/src/testDebug` 8）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 4/4 为 2.9.4 历史记录 |
-| 公开发行包 | `Velora-v3.1.0-public.apk`（已上传 GitHub Release `v3.1.0` 存档，本地已清理，`124,387,043` bytes / 118.62 MiB，SHA-256 `8152D31B3E58912CCEC7319384D4088CAB9687BA86B2B2BA7402B3BDC5A59038`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，**不含** `HORIZON_SK` 与任何 Debug 诊断/演示/模拟页，签名 SHA-1 不变；不纳入 Git，Git 源码保持零密钥） |
+| 自动化基线 | JVM **332 / 330 passed / 0 failures / 2 live skipped**（`app/src/test` 324 + `app/src/testDebug` 8）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 4/4 为 2.9.4 历史记录 |
+| 公开发行包 | `Velora-v3.1.1-public.apk`（已上传 GitHub Release `v3.1.1` 存档，本地已清理，`124,403,427` bytes / 118.64 MiB，SHA-256 `5DA1AE65E72E4F2A872B0BE7C6E94D95C5523A37C1F995575EBCC43526F8F4C8`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，**不含** `HORIZON_SK` 与任何 Debug 诊断/演示/模拟页，签名 SHA-1 不变；不纳入 Git，Git 源码保持零密钥） |
 | 本机调试包 | 按需经 `gradlew.bat assembleDebug` 本地构建（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖 |
 | 备份分支 | `backup/full-audit-20261203`（本机留存，未合入）；`exp/nav-activity` 已结项归档；旧公开快照分支 `public-main` 已于 2026-12-09 删除 |
 
@@ -84,6 +84,22 @@
   - **【真机模拟确认（2026-12-10）】**：用户在真机通过 Debug 桌面模拟面板与试听器验收通过零百界面、深浅色风格、自动待命交互、离线冰糖语音效果与历史页单删弹窗。
   - **【未验证（等待真实道路 / 有车后实测）】**：真实道路 1 Hz 0–100 成绩精度、实车 100 km/h 听语音松油门/电车动能回收减速与 `12 km/h` 终点容差匹配、实车振动下 `AccelAssistSensor` 误触率、车载蓝牙闲置唤醒是否吞字 —— 均保留为待验证项，登记于 `BUG_TRACKER.md` §3.3 与 `HANDOFF.md` §3。
 
-### 4.2 待办（截至 2026-12-10）
+### 4.2 v3.1.1（versionCode 40）全端警示口径统一、巡航全屏红光闪烁与移除超速提示音（2026-12-11，tag `v3.1.1`）
 
-- `v3.1.0` 已发版；未决与待真实道路验证项统一维护在 `OPEN_QUESTIONS.md` 与 `BUG_TRACKER.md`，发版后待办见 `HANDOFF.md` §3。
+- **背景**：核查发现在超视距过期/断开、仅剩 HTTP 巡航时，主页 `CruiseViewModel` 仍硬传 `road.speedLimit` 导致主表永不标红，且导航态 `NavAlertResolver` 为道路限速优先；巡航态严重超速仅表盘/徽章轻呼吸，余光提醒不足；真机实听超速提示音后决定彻底移除超速提示音，严重超速聚焦极简纯视觉警示。
+- **实际改动**：
+  1. **巡航主页**（`CruiseViewModel.kt`）：抽出纯函数 `buildCruiseUiState` 与 `isCruiseSevereAlertActive`；彻底划清「提示（道路限速仅展示）」与「警示（仅以当前活跃电子眼/区间自身限速判定，绝不回退道路限速）」；补齐 `approachingNear` 防止远距相机遮蔽接近区间；彻底移除巡航/导航超速提示音触发与 `soundEnabled`。
+  2. **导航态**（`NavAlertResolver.kt`、`CruiseScreen.kt`）：`enforcementLimit` 移除 `displayRoadLimit` 参与，全端统一仅以活跃电子眼/区间自身限速判定警示；移除 `onNavSevereAlert` 提示音调用。
+  3. **巡航态全屏四边红光闪烁**（`ui/component/SevereEdgeGlow.kt`、`NavHud.kt`、`CruiseScreen.kt`、`CruiseDemoActivity.kt`）：将导航态原四边红光抽为共享纯绘制组件 `SevereEdgeGlow`（100% 触摸穿透），接入巡航主页 `CruiseLayer` 与巡航演示页，在单点或区间均速 `SEVERE` 时同步呼吸闪烁。
+  4. **彻底移除超速提示音与设置项**（`SettingsScreen.kt`、`SettingsActivity.kt`、`SettingsRepository.kt`、`CruiseDemoActivity.kt`、`NavAlertDemoActivity.kt`、`CruiseDemoScenario.kt`、`NavAlertDemoScenario.kt`）：删去设置页「超速提示音」开关、相关设置字段与双演示沙盒中的提示音触发及「有声/静音」状态标签（`BeepPlayer` 仅保留供百度原生导航 TTS 音效占位符使用，不再参与超速提醒）。
+  5. **多源共存与纯 HTTP 降级核验**：`BaiduHorizonProvider`、`BaiduCruiseProvider`、`RoadDataMerger` 在超视距过期/断开时可平滑降级至纯 HTTP 巡航（道路限速牌隐藏，电子眼/过点淘汰/区间测速及电子眼限速警示闭环），已补单测锁定。
+  6. **发版配置与文档**：`app/build.gradle` 升至 `3.1.1 / 40`，同步根 `README.md` 与 `project-docs/`，构建并签发 `Velora-v3.1.1-public.apk`。
+- **验证状态（严格区分证据等级）**：
+  - **【单测确认】**：JVM **332 / 330 passed / 0 failures / 2 live skipped**（+12 条：`CruiseAlertLogicTest` 7、`NavAlertResolverTest` +1、`RoadDataMergerTest` +2、`BeepWaveformTest` 2；同步更新 `CruiseDemoScenarioTest`）。
+  - **【构建与安全核验确认】**：`assembleRelease`（含 `lintVitalRelease`）、`zipalign -P 16`、`apksigner verify`（原签名 SHA-1 不变）、16 KB 核验、`debuggable=false`、DEX 零 Debug/演示/模拟类残留、10 个零百 WAV 打包、源码零密钥核验均通过。
+  - **【真机演示确认（2026-12-10）】**：用户在真机经 Debug 演示页验收通过电子眼自身限速标红逻辑与巡航态全屏四边红光闪烁效果。
+  - **【未验证（等待真实道路 / 有车后实测）】**：超视距过期纯 HTTP 巡航降级、基于电子眼/区间自身限速的巡航与导航实车标红/红光警示表现仍为【未验证】，登记于 `BUG_TRACKER.md` §3.1 与 `HANDOFF.md` §3。
+
+### 4.3 待办（截至 2026-12-11）
+
+- `v3.1.1` 已发版；未决与待真实道路验证项统一维护在 `OPEN_QUESTIONS.md` 与 `BUG_TRACKER.md`，发版后待办见 `HANDOFF.md` §3。

@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.zouhu.speedlimit.data.audio.BeepPlayer
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.domain.engine.NavAlertResolver
 import com.zouhu.speedlimit.ui.nav.NavHud
@@ -75,17 +73,14 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 
 /**
- * Debug-only full-screen sandbox for visually and audibly verifying all navigation speed-camera,
+ * Debug-only full-screen sandbox for visually verifying all navigation speed-camera,
  * interval-speed, and overspeed HUD states without driving on a live road.
  *
- * Feeds scripted frames directly through the production [NavAlertResolver], [NavHud], and
- * [BeepPlayer], observing live Settings (`thresholdPct`, `soundEnabled`, `appearanceMode`,
- * `keepScreenOn`) while never touching [com.zouhu.speedlimit.data.nav.BaiduNavSource] or
- * [com.zouhu.speedlimit.service.CruiseService].
+ * Feeds scripted frames directly through the production [NavAlertResolver] and [NavHud],
+ * observing live Settings (`thresholdPct`, `appearanceMode`, `keepScreenOn`) while never touching
+ * [com.zouhu.speedlimit.data.nav.BaiduNavSource] or [com.zouhu.speedlimit.service.CruiseService].
  */
 class NavAlertDemoActivity : ComponentActivity() {
-    private val beepPlayer = BeepPlayer()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -122,27 +117,18 @@ class NavAlertDemoActivity : ComponentActivity() {
             SpeedLimitMeterTheme(darkTheme = navDark) {
                 NavAlertDemoScreen(
                     thresholdPct = settings.thresholdPct,
-                    soundEnabled = settings.soundEnabled,
                     navDark = navDark,
-                    onSevereBeep = { beepPlayer.beep() },
                     onExit = { finish() },
                 )
             }
         }
-    }
-
-    override fun onDestroy() {
-        beepPlayer.release()
-        super.onDestroy()
     }
 }
 
 @Composable
 private fun NavAlertDemoScreen(
     thresholdPct: Int,
-    soundEnabled: Boolean,
     navDark: Boolean,
-    onSevereBeep: () -> Unit,
     onExit: () -> Unit,
 ) {
     var elapsedMs by remember { mutableLongStateOf(0L) }
@@ -152,11 +138,6 @@ private fun NavAlertDemoScreen(
     var navDetached by remember { mutableStateOf(false) }
     var showOverlayCard by remember { mutableStateOf(true) }
     var dragCount by remember { mutableIntStateOf(0) }
-
-    // Rising-edge + cooldown beep controller identical to CruiseViewModel.onNavSevereAlert.
-    var lastSevere by remember { mutableStateOf(false) }
-    var lastBeepAtMs by remember { mutableLongStateOf(0L) }
-    var audioResetToken by remember { mutableIntStateOf(0) }
 
     // Smooth road chevron scroll for visual motion cues.
     var roadPhase by remember { mutableFloatStateOf(0f) }
@@ -195,34 +176,14 @@ private fun NavAlertDemoScreen(
         )
     }
 
-    LaunchedEffect(alert.severeAlertActive, soundEnabled, audioResetToken) {
-        val entering = alert.severeAlertActive && !lastSevere
-        lastSevere = alert.severeAlertActive
-        if (!entering || !soundEnabled) return@LaunchedEffect
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastBeepAtMs < 3_000L) return@LaunchedEffect
-        lastBeepAtMs = now
-        onSevereBeep()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { lastSevere = false }
-    }
-
     fun jumpToStep(targetIndex: Int) {
         val clamped = targetIndex.coerceIn(0, NavAlertDemoScenario.steps.lastIndex)
         elapsedMs = NavAlertDemoScenario.stepStartMs(clamped)
-        lastSevere = false
-        lastBeepAtMs = 0L
-        audioResetToken += 1
         playing = true
     }
 
     fun restart() {
         elapsedMs = 0L
-        lastSevere = false
-        lastBeepAtMs = 0L
-        audioResetToken += 1
         playing = true
     }
 
@@ -281,7 +242,6 @@ private fun NavAlertDemoScreen(
             DemoControlCard(
                 frame = frame,
                 thresholdPct = thresholdPct,
-                soundEnabled = soundEnabled,
                 playing = playing,
                 dragCount = dragCount,
                 onPrev = { jumpToStep(frame.stepIndex - 1) },
@@ -303,7 +263,6 @@ private fun NavAlertDemoScreen(
 private fun DemoControlCard(
     frame: NavAlertDemoFrame,
     thresholdPct: Int,
-    soundEnabled: Boolean,
     playing: Boolean,
     dragCount: Int,
     onPrev: () -> Unit,
@@ -357,7 +316,7 @@ private fun DemoControlCard(
                 )
             }
             Text(
-                text = "+$thresholdPct% · ${if (soundEnabled) "有声" else "静音"}",
+                text = "+$thresholdPct%",
                 color = colors.muted,
                 style = SlmTypeTokens.tabular.copy(fontSize = 11.sp),
                 maxLines = 1,

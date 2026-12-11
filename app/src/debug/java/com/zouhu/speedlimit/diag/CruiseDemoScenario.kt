@@ -62,21 +62,21 @@ object CruiseDemoScenario {
             id = "plain_overspeed",
             stageNumber = 2,
             title = "普通路段超速（无电子眼）",
-            expectation = "车速高于道路限速 80，但无电子眼与区间时保持正常色、无徽章、无提示音",
+            expectation = "车速高于道路限速 80，但无电子眼与区间时保持正常色、无徽章、无红光",
             durationMs = 4_500L,
         ),
         CruiseDemoStep(
             id = "point_camera_over",
             stageNumber = 3,
             title = "单点电子眼 + 轻度超速（OVER）",
-            expectation = "底部弹出 60 限速单点测速胶囊（与道路限速 80 独立）；车速静态变红、无闪烁与提示音",
+            expectation = "底部弹出 60 限速单点测速胶囊（与道路限速 80 独立）；车速静态变红、无红光闪烁",
             durationMs = 5_000L,
         ),
         CruiseDemoStep(
             id = "point_camera_severe",
             stageNumber = 4,
             title = "单点电子眼 + 严重超速（SEVERE）",
-            expectation = "车速表与「超速」徽章同步红闪 + 轻弹 + 提示音，胶囊距离持续递减",
+            expectation = "车速表、「超速」徽章与全屏四边红光同步闪烁，胶囊距离持续递减",
             durationMs = 5_500L,
         ),
         CruiseDemoStep(
@@ -111,14 +111,14 @@ object CruiseDemoScenario {
             id = "interval_inside_over",
             stageNumber = 8,
             title = "区间测速中 · 均速轻度超速",
-            expectation = "均速与瞬时均轻度超限：圆盘与主表静态变红，不闪烁、不响提示音",
+            expectation = "均速与瞬时均轻度超限：圆盘与主表静态变红，不触发全屏红光闪烁",
             durationMs = 4_000L,
         ),
         CruiseDemoStep(
             id = "interval_inside_severe",
             stageNumber = 8,
             title = "区间测速中 · 均速严重超速",
-            expectation = "实时车速回落正常，均速超阈值触发圆盘红闪 + 提示音",
+            expectation = "实时车速回落正常，均速超阈值触发圆盘与全屏四边红光同步闪烁",
             durationMs = 4_500L,
         ),
         CruiseDemoStep(
@@ -177,7 +177,6 @@ object CruiseDemoScenario {
     fun frameAt(
         elapsedMs: Long,
         thresholdPct: Int,
-        soundEnabled: Boolean = true,
         stepAnchorEpochMs: Long = 1_700_000_000_000L,
     ): CruiseDemoFrame {
         val clampedMs = elapsedMs.coerceIn(0L, totalDurationMs)
@@ -188,7 +187,8 @@ object CruiseDemoScenario {
         val p = (localMs.toFloat() / baseStep.durationMs.toFloat()).coerceIn(0f, 1f)
         val totalP = (clampedMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
 
-        val mildRoad = mildOverSpeed(ROAD_LIMIT_KMH, thresholdPct)
+        val mildCamera = mildOverSpeed(POINT_CAM_LIMIT_KMH, thresholdPct)
+        val severeCamera = severeOverSpeed(POINT_CAM_LIMIT_KMH, thresholdPct)
         val severeRoad = severeOverSpeed(ROAD_LIMIT_KMH, thresholdPct)
         val mildInterval = mildOverSpeed(INTERVAL_LIMIT_KMH, thresholdPct)
         val severeInterval = severeOverSpeed(INTERVAL_LIMIT_KMH, thresholdPct)
@@ -230,7 +230,7 @@ object CruiseDemoScenario {
                 roadLimit = ROAD_LIMIT_KMH
             }
             "point_camera_over" -> {
-                speedKmh = mildRoad
+                speedKmh = mildCamera
                 cameraAhead = true
                 cameraType = CameraType.SPEED
                 cameraDistText = DistanceFormat.format(lerp(720.0, 460.0, p))
@@ -238,7 +238,7 @@ object CruiseDemoScenario {
                 cameraLimit = POINT_CAM_LIMIT_KMH
             }
             "point_camera_severe" -> {
-                speedKmh = severeRoad
+                speedKmh = severeCamera
                 cameraAhead = true
                 cameraType = CameraType.SPEED
                 cameraDistText = DistanceFormat.format(lerp(440.0, 110.0, p))
@@ -382,16 +382,22 @@ object CruiseDemoScenario {
             }
         }
 
-        val overSpeed = if (showSpeed) {
+        val enforcementLimit = when {
+            interval.phase == IntervalPhase.INSIDE -> intervalLimit
+            interval.phase == IntervalPhase.APPROACH && cameraType == CameraType.INTERVAL -> intervalLimit
+            cameraAhead -> cameraLimit
+            else -> null
+        }
+        val overSpeed = if (!showSpeed || !cameraAhead) {
+            OverSpeedState.NORMAL
+        } else {
             OverspeedDetector.classify(
                 speedKmh = speedKmh.toDouble(),
-                limit = roadLimit,
-                cameraAhead = cameraAhead,
+                limit = enforcementLimit,
+                cameraAhead = true,
                 intervalPhase = interval.phase,
                 thresholdPct = thresholdPct,
             )
-        } else {
-            OverSpeedState.NORMAL
         }
         val intervalAvgState = if (intervalAvgVisible) {
             IntervalEngine.averageState(interval.avgKmh, intervalLimit, thresholdPct)
@@ -417,7 +423,6 @@ object CruiseDemoScenario {
             intervalAvg = intervalAvgState,
             intervalAvgVisible = intervalAvgVisible,
             thresholdPct = thresholdPct,
-            soundEnabled = soundEnabled,
             hasPosition = true,
             showCruiseData = showSpeed,
             showSpeed = showSpeed,

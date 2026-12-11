@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,8 +58,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.zouhu.speedlimit.data.audio.BeepPlayer
 import com.zouhu.speedlimit.di.AppGraph
+import com.zouhu.speedlimit.ui.component.SevereEdgeGlow
+import com.zouhu.speedlimit.ui.component.rememberSeverePulseAlpha
 import com.zouhu.speedlimit.ui.screen.CruiseContent
 import com.zouhu.speedlimit.ui.theme.LocalSlmColors
 import com.zouhu.speedlimit.ui.theme.SlmMotion
@@ -82,12 +82,10 @@ import kotlinx.coroutines.launch
  *
  * Renders the exact production [CruiseContent] over a realistic corner mini-map silhouette
  * (matching portrait top-right 38% and landscape right-half geometry), reacts live to Settings
- * (`thresholdPct`, `soundEnabled`, `appearanceMode`, `keepScreenOn`), and never touches live
+ * (`thresholdPct`, `appearanceMode`, `keepScreenOn`), and never touches live
  * cruise/navigation services.
  */
 class CruiseDemoActivity : ComponentActivity() {
-    private val beepPlayer = BeepPlayer()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -117,27 +115,18 @@ class CruiseDemoActivity : ComponentActivity() {
             SpeedLimitMeterTheme(darkTheme = appDark) {
                 CruiseDemoScreen(
                     thresholdPct = settings.thresholdPct,
-                    soundEnabled = settings.soundEnabled,
                     appDark = appDark,
-                    onSevereBeep = { beepPlayer.beep() },
                     onExit = { finish() },
                 )
             }
         }
-    }
-
-    override fun onDestroy() {
-        beepPlayer.release()
-        super.onDestroy()
     }
 }
 
 @Composable
 private fun CruiseDemoScreen(
     thresholdPct: Int,
-    soundEnabled: Boolean,
     appDark: Boolean,
-    onSevereBeep: () -> Unit,
     onExit: () -> Unit,
 ) {
     var elapsedMs by remember { mutableLongStateOf(0L) }
@@ -153,10 +142,6 @@ private fun CruiseDemoScreen(
         anchoredStepIdx = currentStepIdx
         stepAnchorEpochMs = System.currentTimeMillis()
     }
-
-    var lastSevere by remember { mutableStateOf(false) }
-    var lastBeepAtMs by remember { mutableLongStateOf(0L) }
-    var audioResetToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
@@ -174,45 +159,24 @@ private fun CruiseDemoScreen(
         }
     }
 
-    val frame = remember(elapsedMs, thresholdPct, soundEnabled, stepAnchorEpochMs) {
+    val frame = remember(elapsedMs, thresholdPct, stepAnchorEpochMs) {
         CruiseDemoScenario.frameAt(
             elapsedMs = elapsedMs,
             thresholdPct = thresholdPct,
-            soundEnabled = soundEnabled,
             stepAnchorEpochMs = stepAnchorEpochMs,
         )
-    }
-
-    LaunchedEffect(frame.severeAlertActive, soundEnabled, audioResetToken) {
-        val entering = frame.severeAlertActive && !lastSevere
-        lastSevere = frame.severeAlertActive
-        if (!entering || !soundEnabled) return@LaunchedEffect
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastBeepAtMs < 3_000L) return@LaunchedEffect
-        lastBeepAtMs = now
-        onSevereBeep()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { lastSevere = false }
     }
 
     fun jumpToStep(targetIndex: Int) {
         val clamped = targetIndex.coerceIn(0, CruiseDemoScenario.steps.lastIndex)
         elapsedMs = CruiseDemoScenario.stepStartMs(clamped)
         anchoredStepIdx = -1
-        lastSevere = false
-        lastBeepAtMs = 0L
-        audioResetToken += 1
         playing = true
     }
 
     fun restart() {
         elapsedMs = 0L
         anchoredStepIdx = -1
-        lastSevere = false
-        lastBeepAtMs = 0L
-        audioResetToken += 1
         playing = true
     }
 
@@ -255,6 +219,15 @@ private fun CruiseDemoScreen(
             )
         }
 
+        val severePulseState = rememberSeverePulseAlpha(
+            active = frame.severeAlertActive,
+            label = "cruiseDemoSevereEdge",
+        )
+        SevereEdgeGlow(
+            active = frame.severeAlertActive,
+            pulseAlpha = severePulseState,
+        )
+
         // Collapsible top demo controller: hide with 1 tap anywhere on the screen to inspect
         // 100% unobstructed CruiseContent layout.
         AnimatedVisibility(
@@ -269,7 +242,6 @@ private fun CruiseDemoScreen(
             CruiseDemoControlCard(
                 frame = frame,
                 thresholdPct = thresholdPct,
-                soundEnabled = soundEnabled,
                 playing = playing,
                 onPrev = { jumpToStep(frame.stepIndex - 1) },
                 onTogglePlay = {
@@ -312,7 +284,6 @@ private fun CruiseDemoScreen(
 private fun CruiseDemoControlCard(
     frame: CruiseDemoFrame,
     thresholdPct: Int,
-    soundEnabled: Boolean,
     playing: Boolean,
     onPrev: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -366,7 +337,7 @@ private fun CruiseDemoControlCard(
                 )
             }
             Text(
-                text = "+$thresholdPct% · ${if (soundEnabled) "有声" else "静音"}",
+                text = "+$thresholdPct%",
                 color = colors.muted,
                 style = SlmTypeTokens.tabular.copy(fontSize = 11.sp),
                 maxLines = 1,

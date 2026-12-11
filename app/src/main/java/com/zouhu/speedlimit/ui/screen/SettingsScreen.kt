@@ -122,7 +122,6 @@ private val NAV_CAMERA_HEIGHT_LABELS = NavCameraConfig.OPTIONS.map { it.label }
 
 data class SettingsUi(
     val thresholdPct: Int = 10,
-    val soundEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
     val ttsEnabled: Boolean = true,
     val navVoiceSource: String = VoiceConfig.SOURCE_COMPACT,
@@ -145,7 +144,6 @@ data class SettingsUi(
 fun SettingsScreen(
     state: SettingsUi,
     onThreshold: (Int) -> Unit,
-    onSound: (Boolean) -> Unit,
     onTts: (Boolean) -> Unit,
     onNavVoiceSource: (String) -> Unit,
     onBaiduVoiceMode: (String) -> Unit,
@@ -208,8 +206,6 @@ fun SettingsScreen(
                         selectedIndex = THRESHOLD_OPTIONS.indexOf(state.thresholdPct),
                         onSelect = { onThreshold(THRESHOLD_OPTIONS[it]) },
                     )
-                    SettingsDivider()
-                    ToggleRow("超速提示音", state.soundEnabled, onSound)
                     SettingsDivider()
                     ToggleRow("导航语音播报", state.ttsEnabled, onTts)
                     VoiceConfigGroup(

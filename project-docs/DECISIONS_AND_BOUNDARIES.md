@@ -1,6 +1,6 @@
-# DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界（v3.1.0 现行版）
+# DECISIONS_AND_BOUNDARIES.md — 已确定决策与开发边界（v3.1.1 现行版）
 
-> 基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0`，2026-12-10 更新）。
+> 基线：**v3.1.1 / versionCode 40**（发行 tag `v3.1.1`，2026-12-11 更新）。
 > 本文只保留**当前仍生效**的决策与禁止/高风险边界，并已与 v3.0.0 源码逐条对齐。
 > 已被后续版本推翻的历史阶段性决策（如 2.9.2 冻结期规则）已冷归档至 `archive/DECISIONS_2.9.2_TO_2.9.5.md`；未决问题见 `OPEN_QUESTIONS.md`。
 > **编号刻意沿用历史编号**（§1–§12），以便其它文档与归档文件中的交叉引用继续有效；§9 已改为归档指针。
@@ -56,9 +56,12 @@
 - 不显示“限速未知/定位未知”；用少显示/不显示表达。2.5s hold 只用于防止能力闪断，不用于伪造数据。
 - 定位生命周期由 `LocationRepository` 的 `LocationOwnerGate`（`acquire`/`release` 引用计数）统一管理，`CruiseService`（`OWNER_SERVICE`）与 `AccelActivity`（`OWNER_ACCEL`）各自独立持有/释放，**禁止直接全局 `stop()` 误伤其他存活调用方**（B18）。
 
-### 2.2 无电子眼不标红
+### 2.2 无电子眼不标红 · 提示与警示彻底划清（2026-12-11 v3.1.1 全端统一）
 
-- 用户已确认：无电子眼 + 超速 + 有限速 → 只显示限速，不标红。`OverspeedDetector` 当前符合；不要改回“无电子眼也标红”。
+- **提示与警示分离**：当前道路限速（`RoadData.speedLimit` / `NavAlertState.displayRoadLimit`）的唯一意义是日常限速提示，**不再参与**主表/导航车速卡的标红或红光闪烁判定。
+- **唯一警示依据**：标红与全屏四边红光闪烁（共享 `SevereEdgeGlow`，100% 触摸穿透）**唯一依据**当前活跃测速电子眼（`cameraSpeedLimit`）或区间测速（`intervalSpeedLimit`）的自身限速值；无有效测速电子眼/区间，或电子眼/区间本身未下发限速值时，无论车速或道路限速如何，**一律不标红、不闪烁**（绝不回退道路限速）。
+- **取消超速提示音**：已彻底移除巡航态、导航态与演示沙盒的超速提示音及设置页「超速提示音」开关，严重超速（`SEVERE`）仅保留视觉警示（表盘/车速卡红闪 + 全屏四边红光闪烁）。
+- 巡航主页（`CruiseViewModel` / `buildCruiseUiState` / `SevereEdgeGlow`）、导航态（`NavAlertResolver` / `SevereEdgeGlow`）与 Debug 演示（`CruiseDemoScenario`）全端统一遵循本口径；真实道路表现仍为【未验证】。
 
 ### 2.3 电子眼 800m
 
@@ -135,12 +138,12 @@
 - 子 POI 芯片（最多 4 个）、无坐标子点按需 `searchPoiDetail(uid)`（1.8s 超时回退父坐标）、算路优先 `naviLocation` 与真实终点名、路线预览终点红色 `destinationDot`。
 - ⚠️ **已知偏差（2026-12-07 复核）**：`AUXILIARY_INTENT_TOKENS` 含裸字符 `"门"`，导致任何含「门」的查询（如「厦门」）都被判定为“用户要门意图”而**完全关闭附属设施降权**，与本条意图不符。详见 `BUG_TRACKER.md` §4。
 
-### 2.15 版本与发布节奏（2026-12-10 更新）
+### 2.15 版本与发布节奏（2026-12-11 更新）
 
-- 当前发行基线：**3.1.0（versionCode 39）**，发行 tag `v3.1.0`，GitHub Release 已上线；历史 tag `v3.0.0`（`069c57f`）/ `v2.9.5`（`d589dcd`）/ `v2.9.4`/`v2.9.3`/`v2.9.2` 保留。
+- 当前发行基线：**3.1.1（versionCode 40）**，发行 tag `v3.1.1`，GitHub Release 已上线；历史 tag `v3.1.0`（`4e2e071`）/ `v3.0.0`（`069c57f`）/ `v2.9.5`（`d589dcd`）/ `v2.9.4`/`v2.9.3`/`v2.9.2` 保留。
 - **2.10.0 已跳过**（版本号由 `2.9.5` 直接升至 `3.0.0`）；后续版本不得使用 `2.10.0`。
 - 远端：`origin` = `https://github.com/zouhhx/Velora.git`。
-- 公开发行包 `Velora-v3.1.0-public.apk`（已上传 GitHub Release 存档，本地不保留，不纳入 Git）：`debuggable=false`，按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与任何 Debug 诊断/演示/模拟页，沿用原签名 SHA-1）；**Git 源码仓库仍严格保持零密钥**。
+- 公开发行包 `Velora-v3.1.1-public.apk`（已上传 GitHub Release 存档，本地不保留，不纳入 Git）：`debuggable=false`，按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用（不含 `HORIZON_SK` 与任何 Debug 诊断/演示/模拟页，沿用原签名 SHA-1）；**Git 源码仓库仍严格保持零密钥**。
 - 开发暂告一段落；**未验证项不得写成已解决**，后续只在实车道路数据齐备后重启道路项。
 
 ### 2.16 开源凭据与高级服务降级
@@ -302,7 +305,7 @@
 ### 12.8 导航态电子眼权限边界、巡航数据透出与过点本地淘汰（`a19f41f`）
 
 - **SDK 电子眼回调权限边界（字节码证实）**：`IBNaviListener.onCameraInfoChanged` 强校验 `hasCarCameraInfoPermission()`（位掩码 `mAp & 4`），当前普通 AK 为 `0` 恒返回 `null`；`onSpeedUpdate` 无门控可下发道路限速；SDK 无区间测速回调。
-- **导航态复用巡航链路 + 严格三分限速**：`CruiseViewModel` 在位置质量 `GOOD` 时经 `CruiseUiState.navEnforcement` 透出 `MergedBaiduProvider`（超视距优先 + HTTP 保底）800m 电子眼与区间数据；`NavAlertResolver` 严格遵循 §2.7，统一复用 `OverspeedDetector`、`IntervalEngine` 与设置页共享阈值/提示音（`BeepPlayer` 走 `STREAM_NOTIFICATION`，不抢占百度原生 TTS 音频焦点）。
+- **导航态复用巡航链路 + 严格三分限速**：`CruiseViewModel` 在位置质量 `GOOD` 时经 `CruiseUiState.navEnforcement` 透出 `MergedBaiduProvider`（超视距优先 + HTTP 保底）800m 电子眼与区间数据；`NavAlertResolver` 严格遵循 §2.7 与 §2.2，统一复用 `OverspeedDetector`、`IntervalEngine` 与设置页共享超速阈值（严重超速仅保留纯视觉全屏四边红光闪烁，超速提示音已移除；`BeepPlayer` 仅保留供 `BaiduNavSource` 百度原生 TTS 音效占位符使用）。
 - **HTTP 巡航码值 53 与保守本地过点淘汰**：`BNCameraInfo` 实证码值 `53` 为禁行限行，不得计入 `CameraType.SPEED`；丢星/重置必须调用 `requestPolicy.resetSession()`（保留 `quotaBlockedUntil`）；`PassedCameraTracker` 在 30s 刷新窗口内保守双通道淘汰，**禁止淘汰区间起终点（`rawType == 5/9`）且静止/蠕行（`<1.5 m/s`）永不淘汰**。
 - 以上真实道路链路为**代码与单测通过、待真实道路路测验证**。
 

@@ -24,7 +24,6 @@ class CruiseDemoScenarioTest {
         return CruiseDemoScenario.frameAt(
             elapsedMs = t,
             thresholdPct = thresholdPct,
-            soundEnabled = true,
             stepAnchorEpochMs = anchorMs,
         )
     }
@@ -47,15 +46,17 @@ class CruiseDemoScenarioTest {
         assertEquals(OverSpeedState.NORMAL, plain.uiState.overSpeed)
         assertFalse(plain.severeAlertActive)
 
-        // 3 & 4. Point camera OVER & SEVERE with distinct camera limit (60 != road 80)
+        // 3 & 4. Point camera OVER & SEVERE driven strictly by camera limit (60 != road 80)
         val over = frameOf("point_camera_over", thresholdPct = 10)
         assertTrue(over.uiState.cameraAhead)
         assertEquals(80, over.uiState.limit)
         assertEquals(60, over.uiState.cameraLimit)
+        assertTrue(over.uiState.speedKmh in 61..66)
         assertEquals(OverSpeedState.OVER, over.uiState.overSpeed)
         assertFalse(over.severeAlertActive)
 
         val severe = frameOf("point_camera_severe", thresholdPct = 10)
+        assertTrue(severe.uiState.speedKmh in 67..79)
         assertEquals(OverSpeedState.SEVERE, severe.uiState.overSpeed)
         assertTrue(severe.severeAlertActive)
 

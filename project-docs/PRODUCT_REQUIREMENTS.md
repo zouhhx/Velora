@@ -1,6 +1,6 @@
 # PRODUCT_REQUIREMENTS.md — 产品定位、功能需求与当前验收状态
 
-> 版本基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0`，2026-12-10 更新）。
+> 版本基线：**v3.1.1 / versionCode 40**（发行 tag `v3.1.1`，2026-12-11 更新）。
 > 本文只写“产品要什么/现在做到什么”；技术实现见 `ARCHITECTURE.md`，Bug 见 `BUG_TRACKER.md`，未决问题见 `OPEN_QUESTIONS.md`。
 
 ---
@@ -75,7 +75,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 - 多方案算路、方案切换、开始/退出导航。
 - 导航宿主：`ADD_MAP=false`，百度导航只跑算路/引导，我们自己的 `TextureMapView` 保留；`NaviGuideHost` 把引导页放在地图下方。
 - 导航 HUD（`b81fd2b` + `a19f41f`，UI/动效/交互 ✅ 已通过真机与 Debug 演示复测）：顶部全宽一体化转向 + 嵌入式高对比车道 + 条件平滑收展第 3 行红底电子眼/区间提醒栏；左下角采用等宽 `80dp` 纯竖向三卡（自上而下：**当前道路限速 → 区间均速 → 实时车速**）释放中间路网视野；拖图脱离跟随时右下角条件浮现「回正」胶囊；底部 ETA 条配总览与淡红警示「退出」（`SlmDialog` 二次确认）；默认驾驶视角（`setStartByFullView(false)`）。
-- 导航态电子眼、区间测速与超速提醒对齐主页（`a19f41f`，UI/交互 ✅ 真机演示复测通过；真实道路 HTTP 巡航链路 🟡 代码与单测通过、待路测）：复用 `MergedBaiduProvider`（超视距优先 + HTTP 自动保底）800m 电子眼与区间数据，严格遵守限速对象三分，统一走 `OverspeedDetector` 与设置页共享超速阈值/提示音（无电子眼超速不变红、`OVER` 静态红、`SEVERE` 红闪轻弹 + 100% 触摸穿透全屏四边红光 + 提示音）。
+- 导航态电子眼、区间测速与超速提醒对齐主页（`a19f41f` / v3.1.1，UI/交互 ✅ 真机演示复测通过；真实道路 HTTP 巡航链路 🟡 代码与单测通过、待路测）：复用 `MergedBaiduProvider`（超视距优先 + HTTP 自动保底）800m 电子眼与区间数据，严格遵守限速对象三分与提示/警示分离（仅以活跃电子眼/区间自身限速判超速），统一走 `OverspeedDetector` 与设置页共享超速阈值（无电子眼超速不变红、`OVER` 静态红、`SEVERE` 红闪轻弹 + 100% 触摸穿透全屏四边红光闪烁；巡航与导航均不发超速提示音）。
 - 导航相机与视角高度（`b81fd2b`，✅ 已真机复测通过）：设置页「显示 → 导航视角高度」提供 4 档持久化配置——**自动（默认，百度原生随速/路口自动缩放）** / **高视角 (`16.8`)** / **标准 (`18.2`)** / **近景 (`20.0`，稳定展示百度标准底图沥青路面与地面车道线)**；`navActive` 门控巡航相机写入。
 - 导航中单指拖动与总览恢复（`b81fd2b`，✅ 已真机复测通过）：同宿主通过 `ensureNavBrowseUnlocked` 核对 C++ `isNavBrowseStatus()` 并取消退出总览 250ms 延迟 pin 后解锁平移，以 `MapController.mapStatus` 保留 `yOffset`；手动「回正」、6 秒自动回正与取消「总览」统一平滑滑回设定/原始行车高度，彻底消除高度漂移与拖图失灵；不立项独立导航页。
 - 退出导航：`stop()` 无条件清理 + `MapSceneController.restoreCruiseScene(..., dark = appDark)`（pre-destroy/post-destroy/600ms verify，使用浏览态 `0`）+ `restoreTextureMapController(view, dark = appDark)`，复位图层模式/路线层/终点图钉/2D/车标与当前外观模式对应的底图主题。
@@ -98,7 +98,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 ### 2.8 设置与语音
 
 - 设置页保持简洁单行分组风格，分为「提醒」「显示」「工具与服务」「关于」，并通过独立 `SettingsActivity` / `DataServicesActivity` 提供与零百一致的**平台默认原生转场**与滚动位置保持（2026-12-04 移除自绘转场：enter/exit 两侧都带 `<alpha>` 会让两页同时半透明、透出背后窗口，退出时出现叠影；已回退到平台默认，与未改动的诊断页机制一致）。
-- 核心设置项：超速阈值、超速提示音、导航语音播报、保持屏幕常亮、全局「外观模式」（跟随系统 / 浅色模式 / 深色模式，切换后立即生效并冷启动自动恢复）、「导航视角高度」（自动 / 高视角 / 标准 / 近景，默认自动，持久化保存）。
+- 核心设置项：超速阈值、导航语音播报、保持屏幕常亮、全局「外观模式」（跟随系统 / 浅色模式 / 深色模式，切换后立即生效并冷启动自动恢复）、「导航视角高度」（自动 / 高视角 / 标准 / 近景，默认自动，持久化保存）。（原「超速提示音」已于 v3.1.1 移除。）
 - 工具与服务：收敛「零百加速」与「数据服务与密钥」（带服务健康状态圆点）；二级页分为「密钥配置」（服务端 AK、Android 应用端 AK、当前安全码 SHA-1/包名一键复制、MiMo / TTS Key）与「服务状态」（超视距/红绿灯/HTTP 巡航）。服务端 SK 从 UI 隐藏但底层兼容字段保留。
 - 底部「关于」显示 `Velora` 版本号与可点击的 GitHub 开源项目链接（`https://github.com/zouhhx/Velora`）。
 - 密钥存入加密本地存储并脱敏显示，`local.properties` 作为编译期回退。
@@ -164,7 +164,7 @@ Velora 是一个**独立 Android GPS 限速巡航/测速仪**，不是导航地�
 | 设置/TTS 与多模式播报 | DataStore + MiMo + `IBNOuterTTSPlayerCallback` | ✅(室内+单测)/🟡 | `5c8d497` 新增精简/百度原生（4 档）切换、MiMo 5 音色、清洗与顺序队列单测；`6ccbf0c` 将 `MediaPlayer.prepare()` 移出主线程并补齐孤儿 WAV 清理及 `SecretStore`/`CruiseUiState` 脱敏保盘（2026-12-06 室内冒烟通过，长时路试听感待实测） |
 | 诊断导出 | NavTrace/NavDiagActivity | 🟡 | 代码存在；诊断日志已多次成功导出 |
 
-> **2026-12-10 状态结论（v3.1.0 / versionCode 39）**：`app/build.gradle` = **v3.1.0（versionCode 39）**，发行 tag `v3.1.0` 已打并推送，GitHub Release 已上线；在 v3.0.0 基础上完成零百极简界面与自动待命重构、本地预制 MiMo 离线 60/100 语音（默认冰糖）、历史页单删二次确认与去采样率小字、以及设置页删除「导航视角高度」下方说明小字；公开 Release 包（`Velora-v3.1.0-public.apk`，已上传 GitHub Release `v3.1.0` 存档，本地已清理，`124,387,043` bytes / 118.62 MiB，SHA-256 `8152D31B3E58912CCEC7319384D4088CAB9687BA86B2B2BA7402B3BDC5A59038`，不纳入 Git）已完成 16 KB 对齐、原签名证书校验，内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key（无 `HORIZON_SK`、无 Debug/模拟页，Git 源码保持零密钥）；**真实道路 HTTP 巡航电子眼/区间测速/过点淘汰，以及零百实车 0–100 精度/终点减速容差/车载蓝牙播报均仍待实车路测（未验证）**；全量单测 **320** 条（318 通过 / 2 真网跳过 / 0 失败；`app/src/test` 312 + `app/src/testDebug` 8）。
+> **2026-12-11 状态结论（v3.1.1 / versionCode 40）**：`app/build.gradle` = **v3.1.1（versionCode 40）**，发行 tag `v3.1.1` 已打并推送，GitHub Release 已上线；在 v3.1.0 基础上完成全端提示（道路限速）与警示（电子眼/区间自身限速）彻底划清、超视距过期纯 HTTP 巡航平滑降级闭环、巡航态严重超速全屏四边红光闪烁（共享 `SevereEdgeGlow`），并彻底移除巡航/导航/演示沙盒的超速提示音及设置页「超速提示音」开关；公开 Release 包（`Velora-v3.1.1-public.apk`，已上传 GitHub Release `v3.1.1` 存档，本地已清理，`124,403,427` bytes / 118.64 MiB，SHA-256 `5DA1AE65E72E4F2A872B0BE7C6E94D95C5523A37C1F995575EBCC43526F8F4C8`，不纳入 Git）已完成 16 KB 对齐、原签名证书校验，内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key（无 `HORIZON_SK`、无 Debug/演示/模拟页，Git 源码保持零密钥）；**真实道路 HTTP 巡航电子眼/区间测速/纯 HTTP 降级/过点淘汰，以及零百实车 0–100 精度/终点减速容差/车载蓝牙播报均仍待实车路测（未验证）**；全量单测 **332** 条（330 通过 / 2 真网跳过 / 0 失败；`app/src/test` 324 + `app/src/testDebug` 8）。
 
 ## 4. 非目标 / 明确不做
 

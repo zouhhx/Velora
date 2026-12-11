@@ -1,6 +1,6 @@
-# DESIGN_SYSTEM.md — Velora 设计系统（v3.1.0 生效版）
+# DESIGN_SYSTEM.md — Velora 设计系统（v3.1.1 生效版）
 
-> 基线：**v3.1.0 / versionCode 39**（2026-12-10 更新）。
+> 基线：**v3.1.1 / versionCode 40**（2026-12-11 更新）。
 > 本文是**改动 UI / 动效前必读**的现行规范；UI 重构阶段 0–4 的完整施工总纲与逐阶段交接日志已冷归档至 `archive/UI_REFACTOR_PLAN.md`。
 > **唯一真源是源码**，本文只做索引与约束摘要，冲突时以 `ui/theme/*`、`ui/component/Slm*.kt` 为准。
 
@@ -85,7 +85,7 @@
 
 ---
 
-## 5. 页面级硬约束（v3.1.0 生效）
+## 5. 页面级硬约束（v3.1.1 生效）
 
 - **主页竖屏主表锚定**：主 `SpeedGauge` 采用 **160 km/h 满表**（`80 km/h` = 正左 `180°`），尺寸与纵坐标仅由安全区决定，**禁止被下方胶囊上推侵占右上角小地图**；`LimitSign` 按当前道路限速沿弧动态定位（40 左下 / 80 正左 / 120 左上）并预留对称安全余量防 `animateContentSize` 裁切。
 - **底部胶囊贴底三档自适应**：`Alignment.BottomCenter` 贴底向上排布，按 `resolveCruiseLowerMetrics` 三档缩放（带可读性下限；极端并发时区间均速圆盘与多方向红绿灯水平并排）。

@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 仍未解决 / 待真实道路验证 / 待决策
 
-> 基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0` → `4e2e071`，2026-12-10 更新）。
+> 基线：**v3.1.1 / versionCode 40**（发行 tag `v3.1.1`，2026-12-11 更新）。
 > 本文**只保留真正仍未解决、待真实道路验证或待决策的事项**。
 > Q-01～Q-28 的完整历史问题（含已关闭项的原始论证）已冷归档至 **`archive/OPEN_QUESTIONS_2.9.2_TO_2.9.5.md`**；已关闭项在 §2 保留极简索引（编号继续有效，便于交叉引用）。
 > 已确认 Bug / 已知限制 / SDK 硬边界在 `BUG_TRACKER.md`；已决策在 `DECISIONS_AND_BOUNDARIES.md`。
@@ -19,7 +19,7 @@
 | **Q-12** | HTTP 相机刷新节奏与已过摄像头本地淘汰的真实道路效果 | 🟡 待真实道路 | `a19f41f` 已补回丢星/隧道 >5s 恢复时的 `requestPolicy.resetSession()`，并新增保守本地过点淘汰 `PassedCameraTracker`（单测通过）。**待确认**：真实道路上通过后淘汰时机（约 25–40m）、弯道/立交与路口等红灯不误删、隧道恢复即时重查、等红灯/堵车时相机数据是否过期。关闭条件：真实道路实测日志与体验确认。 |
 | **Q-13** | 百度 `comapi` 私有 API 的升级策略 | ❓ 未决 | 涉及 `BNMapController.setDayNightMode`/`setNightMode`/`setMap2DLook`/`setLayerMode`/`setCarLogoVisible`、`NavMapManager.handleMapThemeAndScene`/`setNaviMapMode`、`MapController.forceSetMapThemeScene`/`switchDayOrDarkTheme`/`mapStatus`、`BNRouteGuider.setBrowseStatus`。只在 `BaiduMapSDK_Map-Navi:9.0.2` 验证，升级可能失效/崩溃。关闭条件：确定 SDK 升级回归清单/替代公开 API；**无证据不要升级**。 |
 | **Q-14** | 2.9.3 `ADD_MAP=true` 实验 / 2.10.0 独立 NavActivity 留档如何处理 | ❓ 未决 | 两者均已回退/留档，不是当前基线。待确认：保留为历史分支/zip 还是清理；**不要误装实验包**。关闭条件：用户决定；清理前确认备份。 |
-| **Q-15** | 单测 + Debug 演示沙盒之外的验证策略 | ❓ 未决 | 现状：320 条 JVM 单测（`app/src/test` 312 + `app/src/testDebug` 8）+ `app/src/debug/` 三套真机演示/模拟沙盒（导航提醒 8 段 / 主页胶囊 10 段 / 零百桌面模拟 5 场景 + 5 音色试听）用于快速验收 UI 排版/动效/交互；instrumentation 仅 `NavStartWindowTest`。**单测绿与演示/模拟通过都不替代真实道路上的百度 HTTP 巡航、超视距、SDK 回调、TTS 听感与实车零百路测。** 待确认：是否补充更多 instrumentation/截图回归。 |
+| **Q-15** | 单测 + Debug 演示沙盒之外的验证策略 | ❓ 未决 | 现状：332 条 JVM 单测（`app/src/test` 324 + `app/src/testDebug` 8）+ `app/src/debug/` 三套真机演示/模拟沙盒（导航提醒 8 段 / 主页胶囊 10 段 / 零百桌面模拟 5 场景 + 5 音色试听）用于快速验收 UI 排版/动效/交互；instrumentation 仅 `NavStartWindowTest`。**单测绿与演示/模拟通过都不替代真实道路上的百度 HTTP 巡航、超视距、SDK 回调、TTS 听感与实车零百路测。** 待确认：是否补充更多 instrumentation/截图回归。 |
 | **Q-17** | `MapSceneController.applyNaviZoom()` 死代码是否删除 | ❓ 未决 | v3.0.0 复核：方法仍定义（`MapSceneController.kt:332`）但**无任何生产调用点**；现行路径是 `pinNaviView(fixedZoom)`。关闭条件：删除（先确认无反射/外部调用）或明确保留为实验入口。**不要在没有真机证据时重新接入。** |
 | **Q-23 / O02** | 同一 App 会话内长时连续导航卡顿（重启才恢复） | 🔴 未定位、未修 | 现象：第一次流畅 → 退出导航不退 App → 再次导航极卡 → 杀进程恢复。短时二次导航冒烟正常（2.9.4）。可能方向（**未验证，不要当结论**）：百度 guide/native 引擎 `onDestroy` 后仍保留 GL/路线层/会话资源；`MapSceneController` 清理不彻底；监听器/guideView/TTS 生命周期未彻底释放。关闭条件：同机复现并抓内存/GPU/`[SCENE]`/`[GUIDE]` 日志，确认是 native 引擎还是 App 资源泄漏，再决定换宿主/释放策略。 |
 | **Q-29**（新） | `RoadData.confidence` 是否加门控 | ❓ 待决策 | `BaiduHorizonProvider` 由 `pos.probability` 产出、`MergedBaiduProvider` 合并，但**全仓无任何读取处** → 低概率绑路仍以 `isValid = true` 照常显示限速/相机。选项：A 加概率阈值门控（低置信度隐藏道路数据）；B 明确记录“不做置信度门控”为刻意取舍。**在决策前不要擅自加门控**（会改变现有显示行为）。 |
@@ -54,7 +54,7 @@
 | Q-13 | **未决** | 本文 §1 |
 | Q-14 | **未决** | 本文 §1 |
 | Q-15 | **未决**（验证策略） | 本文 §1 |
-| Q-16 | ✅ 已被 v3.0.0 / v3.1.0 取代：公开发行包已记录 SHA-256/大小/签名核验 | `IMPLEMENTATION_STATUS` §2 |
+| Q-16 | ✅ 已被 v3.0.0 / v3.1.0 / v3.1.1 取代：公开发行包已记录 SHA-256/大小/签名核验 | `IMPLEMENTATION_STATUS` §2 |
 | Q-17 | **未决**（死代码） | 本文 §1 |
 | Q-18 | ✅ 已关闭：跨城搜索用户确认可用；排序问题转 Q-21 | `BUG_TRACKER` §5 |
 | Q-19 | ✅ 已关闭（接受现状）：导航 HUD 红绿灯倒计时细节不再作为待修项 | `DECISIONS` §3 |

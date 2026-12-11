@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora 真实技术架构
 
-> 基线：**v3.1.0 / versionCode 39**（发行 tag `v3.1.0` → `4e2e071`，2026-12-10 更新）。
+> 基线：**v3.1.1 / versionCode 40**（发行 tag `v3.1.1`，2026-12-11 更新）。
 > 本文只描述**当前代码实际存在**的结构；未接入/已回退的方案会明确标注。
 
 ---
@@ -50,7 +50,7 @@ AppGraph (direct-only)
 | `data/settings/` | DataStore 与加密凭据存储 | `SettingsRepository`、`SecretStore`、`AppSigningInfo`、`SecretRedaction`、`GatewaySettingsMigration`（仅迁移） |
 | `data/search/` | 搜索模型/子POI/历史/双模式排序 | `SearchPlace`、`SearchChildPlace`、`SearchHistoryStore`、`SearchRanking` |
 | `data/tts/` | MiMo 语音与播报调度 | `TtsPlayer`、`NavSpeaker`、`NavVoiceText`、`VoiceConfig`、`NativeTtsDispatcher` |
-| `data/audio/` | 超速提示音 | `BeepPlayer` |
+| `data/audio/` | 百度原生 TTS 音效占位符提示音 | `BeepPlayer`（仅 `BaiduNavSource` 使用，超速提示音已移除） |
 | `domain/model/` | 数据模型 | `RoadData`、`GpsSample`、`TrafficLightInfo`、`IntervalSnapshot`、`NavUiState`、`Lane`、`CameraInfo` |
 | `domain/engine/` | 纯逻辑 | `OverspeedDetector`、`SpeedFilter`、`IntervalEngine`、`IntervalTracker`、`NavAlertResolver`、`PassedCameraTracker`、`TrafficLightResolver`、`DistanceFormat`（`LimitTransitionDetector` 为**死代码**，全仓无实例化） |
 | `service/` | 前台巡航服务 | `CruiseService` |
@@ -116,7 +116,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `cameraAhead = status.cruiseData && road.cameraAhead && distance ≤ 800m`（区间 INSIDE 强制保持）；
 - `LimitSign`/超速判定用 `road.speedLimit`；`CameraCapsule` 用 `state.cameraLimit`（来自 `road.cameraSpeedLimit`）；区间平均用 `road.intervalSpeedLimit`；
 - `OverspeedDetector.classify(speed, limit, cameraAhead, interval.phase, threshold)`；
-- 主页进入 SEVERE 且 `soundEnabled && !navActive` → `BeepPlayer`；导航态 `NavAlertState.severeAlertActive` 上升沿经 `CruiseViewModel.onNavSevereAlert`（3 秒冷却 + `soundEnabled`）→ `BeepPlayer`（`STREAM_NOTIFICATION`，不抢占百度原生 TTS 音频焦点）；
+- 严重超速（`SEVERE`）纯视觉警示：巡航主页与导航 HUD 共享 100% 触摸穿透的 `SevereEdgeGlow` 全屏四边红光闪烁（超速提示音与设置页开关已于 v3.1.1 移除）；
 - 主页竖屏 `CruiseContent` 采用两区固定锚定：主 `SpeedGauge`（160 km/h 满表 + 沿弧动态定位 `LimitSign`）位置由安全区固定绝不随下方胶囊上移，下方元素在 `Alignment.BottomCenter` 贴底向上排布并经 `resolveCruiseLowerMetrics` 三档自适应缩放（极端并发下 `IntervalAvgCircle` 与多方向 `TrafficLightCapsule` 水平并排）。
 
 ### 3.4 地图
@@ -192,7 +192,7 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `NavTrace`：`nav-trace.log`；`[APP]` 版本/设备；`[GUIDE]`、`[HEARTBEAT]`、`[SCENE]`、`[CAM]`、`[FIT]`、`[SEARCH]`、`[NAVI]`、`[CALLBACK]`；`arm()` 在 SDK 覆盖 handler 后抢回。**文件写入仅 debug**（2026-12-04）：`log()` 与 `writeCrash()` 在 `Log.i` 之后 `if (!BuildConfig.DEBUG) return`，release 保留 logcat 与 `CrashHandler`、不写磁盘。
 - `NavDiagActivity`（debug）：导出 `nav-trace.log`/`crash.log`/`horizon-diag.log` + `ApplicationExitInfo`。
 - `HorizonDiagActivity`（debug）：超视距/lamp 诊断。
-- `NavAlertDemoActivity` / `CruiseDemoActivity`（debug，`app/src/debug/java/.../diag/`）：仅 Debug 构建可见的导航提醒（8 段）与主页巡航胶囊（10 段）沉浸式演示沙盒，直接复用生产 `NavAlertResolver` / `NavHud` / `CruiseContent` / `BeepPlayer` 与实时 Settings，零侵入正式巡航/导航状态机。
+- `NavAlertDemoActivity` / `CruiseDemoActivity`（debug，`app/src/debug/java/.../diag/`）：仅 Debug 构建可见的导航提醒（8 段）与主页巡航胶囊（10 段）沉浸式演示沙盒，直接复用生产 `NavAlertResolver` / `NavHud` / `CruiseContent` / `SevereEdgeGlow` 与实时 Settings，零侵入正式巡航/导航状态机。
 - 以上入口均隐藏于：设置 →「关于」→ 连点版本号 7 次 →「开发者选项」。release 构建不含这四个 Activity。
 - `JsonlDebugLogger`：**当前未接线**（`BaiduCruiseProvider` 仅保留可空 `logger` 形参，`main` 中从未构造）。
 
@@ -233,8 +233,8 @@ providerFlow.flatMapLatest { observeRoadData() }
 - `applicationId`/`namespace` 固定 `com.zouhu.speedlimit`；改包名或签名会让百度 AK 失效。
 - `minSdk 26`、`targetSdk 34`、`compileSdk 36`；`arm64-v8a` 单 ABI；debug/release 均 `minifyEnabled false`；**仓库内无 `signingConfigs`**（公开包签名是仓库外独立步骤）。
 - `build.ps1` → `dist/Velora-preview-debug.apk`；`test.ps1` → `testDebugUnitTest`；开发验证构建用 `gradlew.bat assembleDebug`。
-- 当前发行基线：**3.1.0 / 39**（tag `v3.1.0` → `4e2e071`）；远端 `origin` = `https://github.com/zouhhx/Velora.git`。
-- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，v3.0.0 以 `v3.0.0`（`069c57f`）为准，当前以 `v3.1.0` 为准。
+- 当前发行基线：**3.1.1 / 40**（tag `v3.1.1`）；远端 `origin` = `https://github.com/zouhhx/Velora.git`。
+- 备份：旧 `backups/` 已清理；历史 2.9.2 以 tag `v2.9.2` 为准，v3.0.0 以 `v3.0.0`（`069c57f`）为准，v3.1.0 以 `v3.1.0`（`4e2e071`）为准，当前以 `v3.1.1` 为准。
 
 ## 7. 架构边界（不要误判为 Bug）
 

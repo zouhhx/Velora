@@ -1,7 +1,7 @@
 # Velora 项目文档
 
-> 本目录是 **Velora 项目的长期知识库（当前发行版本 v3.1.0 / versionCode 39，tag `v3.1.0`）**，面向后续开发者、模型和 Harness。
-> 最后核对时间：**2026-12-10**（同步 v3.1.0 零百重构、本地 MiMo 离线语音、设置页收口与公开 Release 产物；2026-12-07 已完成文档大瘦身与冷热归档，主目录仅保留现行内容）。
+> 本目录是 **Velora 项目的长期知识库（当前发行版本 v3.1.1 / versionCode 40，tag `v3.1.1`）**，面向后续开发者、模型和 Harness。
+> 最后核对时间：**2026-12-11**（同步 v3.1.1 提示/警示彻底划清、巡航全屏四边红光闪烁、移除超速提示音与公开 Release 产物；2026-12-07 已完成文档大瘦身与冷热归档，主目录仅保留现行内容）。
 > 依据：当前工作区代码 + `git log/status` + 冷归档历史文档。
 > 原则：**代码是实现的最终依据；开发日志和旧文档只作线索。改过代码 ≠ 已验证；工作区有代码 ≠ 已进入主线。**
 
@@ -29,18 +29,18 @@ Velora（包名 `com.zouhu.speedlimit`）是一个独立 Android GPS 限速巡�
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | **3.1.0 / versionCode 39**（`2.10.0` 已跳过）；发行 tag `v3.1.0`，GitHub Release 已上线 |
-| 历史发行 tag | `v3.0.0`（`069c57f`，3.0.0 / 38）；`v2.9.5`（`d589dcd`）；`v2.9.4` / `v2.9.3` / `v2.9.2` 保留；2.9.2 代码基线 commit `bbdc2a6` |
+| 当前版本 | **3.1.1 / versionCode 40**（`2.10.0` 已跳过）；发行 tag `v3.1.1`，GitHub Release 已上线 |
+| 历史发行 tag | `v3.1.0`（`4e2e071`，3.1.0 / 39）；`v3.0.0`（`069c57f`，3.0.0 / 38）；`v2.9.5`（`d589dcd`）；`v2.9.4` / `v2.9.3` / `v2.9.2` 保留；2.9.2 代码基线 commit `bbdc2a6` |
 | 远端 | `origin` = `https://github.com/zouhhx/Velora.git` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI；`pageSizeCompat="enabled"` 兼容百度 4 KB 导航库 |
-| 自动化基线 | JVM **320 / 318 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 312 + `app/src/testDebug` 8）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4） |
-| 公开发行包 | `Velora-v3.1.0-public.apk`（已上传 GitHub Release `v3.1.0` 存档，本地已清理，不纳入 Git；`124,387,043` bytes / 118.62 MiB，SHA-256 `8152D31B3E58912CCEC7319384D4088CAB9687BA86B2B2BA7402B3BDC5A59038`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与任何 Debug/模拟页，签名 SHA-1 不变；Git 源码保持零密钥） |
+| 自动化基线 | JVM **332 / 330 passed / 0 failures / 2 live skipped**（按源码统计 `@Test`：`app/src/test` 324 + `app/src/testDebug` 8）；`assembleRelease`（含 `lintVitalRelease`）通过；instrumentation 仅 `NavStartWindowTest`（历史 4/4） |
+| 公开发行包 | `Velora-v3.1.1-public.apk`（已上传 GitHub Release `v3.1.1` 存档，本地已清理，不纳入 Git；`124,403,427` bytes / 118.64 MiB，SHA-256 `5DA1AE65E72E4F2A872B0BE7C6E94D95C5523A37C1F995575EBCC43526F8F4C8`，`debuggable=false`，已按发版决策内置地图 AK + 服务端 `HORIZON_AK` + MiMo Key 以支持开箱即用，不含 `HORIZON_SK` 与任何 Debug/模拟页，签名 SHA-1 不变；Git 源码保持零密钥） |
 | 调试包 | 按需经 `gradlew.bat assembleDebug` 本地构建（含 `local.properties` 凭据，**不外发**）；`dist/Velora-preview-debug.apk` 仍为 `b81fd2b` 产物未覆盖 |
 | 工作区 | `main` 已同步 `origin/main`（`docs/` 下有本地未跟踪短片草稿，不推送）；本机保留备份分支 `backup/full-audit-20261203`、`exp/nav-activity`（已结项归档）；旧公开快照分支 `public-main` 已于 2026-12-09 删除 |
-| 近期真机验收 | v3.1.0 零百极简界面、自动待命流程、本地 MiMo 离线 60/100 语音试听（默认冰糖）与历史单删二次确认（2026-12-10 真机经 Debug 桌面模拟面板验收通过，设置页去小字同步完成）；B19 冷启动首次展开小地图流畅度（`00f59f7`，真机冷启动实测通过）；B18 加固（`6ccbf0c`，室内冒烟通过）；导航态与主页 UI/动效/交互（`a19f41f`，经 Debug 双演示页真机复测通过）；零百历史/一键回正/路况开关/导航 HUD/总览相机/视角高度（`b81fd2b`）；搜索排序与终点圆点（`e2106a9`）；设置页跟手度（`a4f4f9f`） |
-| **待真实道路路测** | 零百实车 0–100 精度、100 km/h 听语音松油门/电车动能回收与 `12 km/h` 终点容差匹配、实车振动下加速度计误触率与车载蓝牙闲置唤醒播报；导航态 HTTP 巡航电子眼 / 区间测速 / `PassedCameraTracker` 过点淘汰、码值 `53` 过滤、丢星恢复重查；其余见 `BUG_TRACKER.md` §3 |
+| 近期真机验收 | v3.1.1 巡航/导航电子眼限速独立标红与巡航全屏四边红光闪烁（2026-12-10 真机经 Debug 双演示页验收通过，已移除超速提示音及开关）；v3.1.0 零百极简界面、自动待命流程、本地 MiMo 离线 60/100 语音试听（默认冰糖）与历史单删二次确认（2026-12-10 真机经 Debug 桌面模拟面板验收通过，设置页去小字同步完成）；B19 冷启动首次展开小地图流畅度（`00f59f7`，真机冷启动实测通过）；B18 加固（`6ccbf0c`，室内冒烟通过）；导航态与主页 UI/动效/交互（`a19f41f`，经 Debug 双演示页真机复测通过）；零百历史/一键回正/路况开关/导航 HUD/总览相机/视角高度（`b81fd2b`）；搜索排序与终点圆点（`e2106a9`）；设置页跟手度（`a4f4f9f`） |
+| **待真实道路路测** | 巡航/导航基于电子眼/区间自身限速的实车标红与纯 HTTP 降级；零百实车 0–100 精度、100 km/h 听语音松油门/电车动能回收与 `12 km/h` 终点容差匹配、实车振动下加速度计误触率与车载蓝牙闲置唤醒播报；导航态 HTTP 巡航电子眼 / 区间测速 / `PassedCameraTracker` 过点淘汰、码值 `53` 过滤、丢星恢复重查；其余见 `BUG_TRACKER.md` §3 |
 
-> 读文档先记住：**当前发行版本是 `v3.1.0`（versionCode 39）。** 任何“已验证”必须区分「真机演示/模拟/室内冒烟」与「真实道路路测」。
+> 读文档先记住：**当前发行版本是 `v3.1.1`（versionCode 40）。** 任何“已验证”必须区分「真机演示/模拟/室内冒烟」与「真实道路路测」。
 
 ### 2.1 历史沿革（冷归档）
 
@@ -136,7 +136,7 @@ mimo.api.key=...      # 小米 MiMo TTS
 ## 8. 证据等级（全文统一）
 
 - **【代码确认】**：当前工作区源码直接可见，未依赖运行。
-- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **320 tests / 318 passed / 0 failures / 2 live skipped**（3.0.0 为 308，2.9.5 为 193，2.9.4 封版时为 166）。**单测绿 ≠ 功能验收。**
+- **【单测确认】**：`testDebugUnitTest` 覆盖；当前 **332 tests / 330 passed / 0 failures / 2 live skipped**（3.1.0 为 320，3.0.0 为 308，2.9.5 为 193，2.9.4 封版时为 166）。**单测绿 ≠ 功能验收。**
 - **【真机确认】**：有用户/真机反馈或日志；文档会注明版本/日期，并区分「真机演示/室内冒烟」与「真实道路路测」。
 - **【未验证】**：代码存在，但没有真机/独立运行证据。
 - **【阻塞】**：依赖百度授权/工单/外部条件。

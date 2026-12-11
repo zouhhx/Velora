@@ -183,4 +183,56 @@ class RoadDataMergerTest {
         assertFalse(merged.isValid)
         assertEquals(null, merged.speedLimit)
     }
+
+    @Test
+    fun `expired horizon degrades cleanly to pure HTTP camera and interval data`() {
+        val expiredHorizon = RoadData(isValid = false)
+        val httpWithInterval = http.copy(
+            interval = IntervalSnapshot(
+                phase = IntervalPhase.INSIDE,
+                lengthM = 2_000.0,
+                traveledM = 900.0,
+                avgKmh = 75.0,
+            ),
+            intervalSpeedLimit = 70,
+        )
+
+        val merged = RoadDataMerger.merge(horizon = expiredHorizon, http = httpWithInterval)
+
+        assertTrue(merged.isValid)
+        assertEquals(null, merged.speedLimit)
+        assertTrue(merged.cameraAhead)
+        assertEquals(50, merged.cameraSpeedLimit)
+        assertEquals(80.0, merged.distanceToCameraM, 0.0)
+        assertEquals(IntervalPhase.INSIDE, merged.interval.phase)
+        assertEquals(70, merged.intervalSpeedLimit)
+        assertEquals(
+            ConnectionStatus.ONLINE,
+            RoadDataMerger.connectionStatus(ConnectionStatus.ONLINE, ConnectionStatus.OFFLINE),
+        )
+    }
+
+    @Test
+    fun `standalone lamp snapshot from horizon does not mask HTTP cameras or interval`() {
+        val light = TrafficLightInfo(
+            distanceM = 110.0,
+            timestampMs = 500,
+            phases = listOf(TrafficLightPhase(TrafficLightState.GREEN, 15, 30)),
+        )
+        val lampOnlyHorizon = RoadData(trafficLight = light, timestampMs = 500, isValid = true)
+        val httpWithInterval = http.copy(
+            interval = IntervalSnapshot(phase = IntervalPhase.APPROACH, distanceToStartM = 300.0),
+            intervalSpeedLimit = 80,
+        )
+
+        val merged = RoadDataMerger.merge(horizon = lampOnlyHorizon, http = httpWithInterval)
+
+        assertTrue(merged.isValid)
+        assertEquals(null, merged.speedLimit)
+        assertEquals(light, merged.trafficLight)
+        assertTrue(merged.cameraAhead)
+        assertEquals(50, merged.cameraSpeedLimit)
+        assertEquals(IntervalPhase.APPROACH, merged.interval.phase)
+        assertEquals(80, merged.intervalSpeedLimit)
+    }
 }
