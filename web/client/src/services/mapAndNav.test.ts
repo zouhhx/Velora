@@ -5,9 +5,10 @@ import { buildExternalNavOptions, detectNavPlatform } from './externalNav';
 
 describe('Android-parity map zoom, feather mask, and external nav schemes', () => {
   it('preserves visual map scale between portrait corner (0.38) and expanded detail view', () => {
-    expect(HOME_MAP_ZOOM).toBe(18);
-    expect(detailMapZoom(0.38)).toBeCloseTo(16.604, 3);
-    expect(detailMapZoom(1)).toBeCloseTo(18, 6);
+    expect(HOME_MAP_ZOOM).toBe(18.6);
+    expect(detailMapZoom(0.38)).toBeCloseTo(17.204, 3);
+    expect(Math.pow(2, HOME_MAP_ZOOM - detailMapZoom(0.38))).toBeCloseTo(1 / 0.38, 4);
+    expect(detailMapZoom(1)).toBeCloseTo(18.6, 6);
   });
 
   it('computes Android DstOut-equivalent feather mask and drops it when fully expanded', () => {

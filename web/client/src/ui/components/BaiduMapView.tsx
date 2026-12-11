@@ -3,10 +3,11 @@ import { haversineM, wgs84ToBd09 } from '../../domain/coordUtil';
 import type { SlmColors } from '../theme/tokens';
 import { MapBackdrop } from './MapBackdrop';
 
-// 1:1 port of Android MapScreen.kt zoom continuity constants:
-// Portrait corner map renders at zoom 18 downscaled by 0.38 -> detail zoom = 18 + log2(0.38) = 16.604.
-// Landscape home is translation-only (scale 1) -> detail zoom = 18.
-export const HOME_MAP_ZOOM = 18;
+// Calibrated for BMapGL WebGL LOD parity with Android native SDK:
+// Portrait corner map renders at zoom 18.6 downscaled by 0.38 -> detail zoom = 18.6 + log2(0.38) = 17.204
+// Keeping both above BMapGL's z17 detail threshold prevents campus/internal roads from disappearing
+// on expand while keeping on-screen ground scale mathematically identical (2^1.396 = 1 / 0.38).
+export const HOME_MAP_ZOOM = 18.6;
 
 export function detailMapZoom(homeScale: number): number {
   const safeScale = Math.max(0.1, Math.min(2, homeScale));
@@ -47,8 +48,6 @@ interface BMapGLMap {
   disableDoubleClickZoom(): void;
   enablePinchToZoom(): void;
   disablePinchToZoom(): void;
-  disableRotateGestures?: () => void;
-  disableTiltGestures?: () => void;
   setTrafficOn(): void;
   setTrafficOff(): void;
   setMapStyleV2(opts: { styleId?: string; styleJson?: unknown[] }): void;
@@ -78,8 +77,37 @@ declare global {
 }
 
 /**
+ * Clean light BMapGL palette tuned to closely match Android Baidu SDK theme 1:
+ * cool off-white land, soft grey-blue highways (replacing loud yellow),
+ * crisp white roads, subtle neutral campus areas, and soft mint parks.
+ */
+const VELORA_LIGHT_MAP_STYLE = [
+  { featureType: 'background', elementType: 'geometry', stylers: { color: '#f4f5f7ff' } },
+  { featureType: 'land', elementType: 'geometry', stylers: { color: '#f4f5f7ff' } },
+  { featureType: 'manmade', elementType: 'geometry', stylers: { color: '#efeff4ff' } },
+  { featureType: 'education', elementType: 'geometry', stylers: { color: '#eef0f4ff' } },
+  { featureType: 'medical', elementType: 'geometry', stylers: { color: '#f2eff2ff' } },
+  { featureType: 'building', elementType: 'geometry', stylers: { color: '#e9ecf1ff' } },
+  { featureType: 'green', elementType: 'geometry', stylers: { color: '#cbefd0ff' } },
+  { featureType: 'water', elementType: 'geometry', stylers: { color: '#b7e2f7ff' } },
+  { featureType: 'highway', elementType: 'geometry.fill', stylers: { color: '#aab7c9ff' } },
+  { featureType: 'highway', elementType: 'geometry.stroke', stylers: { color: '#94a3b8ff' } },
+  { featureType: 'arterial', elementType: 'geometry.fill', stylers: { color: '#ffffffff' } },
+  { featureType: 'arterial', elementType: 'geometry.stroke', stylers: { color: '#dfe3eaff' } },
+  { featureType: 'local', elementType: 'geometry.fill', stylers: { color: '#ffffffff' } },
+  { featureType: 'local', elementType: 'geometry.stroke', stylers: { color: '#e6e9efff' } },
+  { featureType: 'railway', elementType: 'geometry', stylers: { color: '#c8cdd6ff' } },
+  { featureType: 'subway', elementType: 'geometry', stylers: { color: '#c8cdd6ff' } },
+  { featureType: 'road', elementType: 'labels.text.fill', stylers: { color: '#556070ff' } },
+  { featureType: 'road', elementType: 'labels.text.stroke', stylers: { color: '#ffffffff' } },
+  { featureType: 'districtlabel', elementType: 'labels.text.fill', stylers: { color: '#4c5666ff' } },
+  { featureType: 'districtlabel', elementType: 'labels.text.stroke', stylers: { color: '#ffffffff' } },
+  { featureType: 'poilabel', elementType: 'labels.text.fill', stylers: { color: '#5e6878ff' } },
+  { featureType: 'poilabel', elementType: 'labels.text.stroke', stylers: { color: '#ffffffff' } },
+];
+
+/**
  * Curated dark anti-glare BMapGL styleJson aligned with Velora DARK_COLORS.
- * Light mode uses Baidu's default daytime vector theme (styleJson: []).
  */
 const VELORA_DARK_MAP_STYLE = [
   { featureType: 'background', elementType: 'geometry', stylers: { color: '#0d0e12ff' } },
@@ -87,6 +115,7 @@ const VELORA_DARK_MAP_STYLE = [
   { featureType: 'water', elementType: 'geometry', stylers: { color: '#0f1b2bff' } },
   { featureType: 'green', elementType: 'geometry', stylers: { color: '#15221aff' } },
   { featureType: 'manmade', elementType: 'geometry', stylers: { color: '#171920ff' } },
+  { featureType: 'education', elementType: 'geometry', stylers: { color: '#171920ff' } },
   { featureType: 'building', elementType: 'geometry', stylers: { color: '#1c1f27ff' } },
   { featureType: 'highway', elementType: 'geometry.fill', stylers: { color: '#2c3240ff' } },
   { featureType: 'highway', elementType: 'geometry.stroke', stylers: { color: '#1e222cff' } },
@@ -200,16 +229,23 @@ export function BaiduMapView({
   const userDetachedRef = useRef(false);
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const detailZoom = detailMapZoom(homeScale);
+  const detailZoomRef = useRef(detailZoom);
+  detailZoomRef.current = detailZoom;
+  const posRef = useRef({ hasPosition, latitude, longitude });
+  posRef.current = { hasPosition, latitude, longitude };
 
   const [sdkReady, setSdkReady] = useState(false);
   const [mapRevealed, setMapRevealed] = useState(false);
 
-  const detailZoom = detailMapZoom(homeScale);
+  const hasAk = ak.trim().length > 0;
 
   // Load BMapGL script whenever AK is configured
   useEffect(() => {
     let cancelled = false;
-    if (!ak.trim()) {
+    if (!hasAk) {
       setSdkReady(false);
       setMapRevealed(false);
       return;
@@ -222,7 +258,7 @@ export function BaiduMapView({
     return () => {
       cancelled = true;
     };
-  }, [ak]);
+  }, [ak, hasAk]);
 
   // Instantiate BMapGL Map once SDK is ready
   useEffect(() => {
@@ -245,7 +281,7 @@ export function BaiduMapView({
     };
     map.addEventListener('dragstart', handleDragStart);
 
-    // Seed with a neutral center until real GPS arrives (kept opacity 0 until positioned)
+    // Seed neutrally (kept opacity 0 until first real position arrives)
     map.centerAndZoom(new BMapGL.Point(118.7969, 32.0603), HOME_MAP_ZOOM);
     map.setTilt(0);
     map.setHeading(0);
@@ -253,6 +289,11 @@ export function BaiduMapView({
     map.disableScrollWheelZoom();
     map.disableDoubleClickZoom();
     map.disablePinchToZoom();
+    try {
+      map.setMapStyleV2({ styleJson: darkMap ? VELORA_DARK_MAP_STYLE : VELORA_LIGHT_MAP_STYLE });
+    } catch {
+      // Style will also re-apply in theme effect
+    }
 
     return () => {
       try {
@@ -268,16 +309,12 @@ export function BaiduMapView({
     };
   }, [sdkReady]);
 
-  // Sync map theme (light default vs Velora dark styleJson)
+  // Sync map theme (Android-aligned light styleJson vs dark styleJson)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     try {
-      if (darkMap) {
-        map.setMapStyleV2({ styleJson: VELORA_DARK_MAP_STYLE });
-      } else {
-        map.setMapStyleV2({ styleJson: [] });
-      }
+      map.setMapStyleV2({ styleJson: darkMap ? VELORA_DARK_MAP_STYLE : VELORA_LIGHT_MAP_STYLE });
     } catch {
       // Ignore style apply failure on uninitialized map
     }
@@ -312,20 +349,22 @@ export function BaiduMapView({
     }
   }, [interactive, sdkReady]);
 
-  // Sync zoom level between corner preview (18) and expanded detail (18 + log2(homeScale))
+  // Sync zoom cleanly between corner preview (18.6) and expanded detail (18.6 + log2(homeScale))
+  // without competing panTo calls interrupting BMapGL zoom transitions.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !initializedPosRef.current) return;
+    const BMapGL = bmapNsRef.current;
+    if (!map || !BMapGL || !initializedPosRef.current) return;
+    const curPos = posRef.current;
     if (!expanded) {
+      const wasDetached = userDetachedRef.current;
       userDetachedRef.current = false;
-      if (hasPosition) {
-        const BMapGL = bmapNsRef.current;
-        if (BMapGL) {
-          const bd = wgs84ToBd09(latitude, longitude);
-          map.panTo(new BMapGL.Point(bd.lng, bd.lat));
-        }
+      if (wasDetached && curPos.hasPosition) {
+        const bd = wgs84ToBd09(curPos.latitude, curPos.longitude);
+        map.centerAndZoom(new BMapGL.Point(bd.lng, bd.lat), HOME_MAP_ZOOM);
+      } else {
+        map.setZoom(HOME_MAP_ZOOM);
       }
-      map.setZoom(HOME_MAP_ZOOM);
     } else {
       map.setZoom(detailZoom);
     }
@@ -374,33 +413,33 @@ export function BaiduMapView({
     if (!initializedPosRef.current) {
       initializedPosRef.current = true;
       lastFollowedPosRef.current = { lat: latitude, lng: longitude };
-      map.centerAndZoom(pt, expanded ? detailZoom : HOME_MAP_ZOOM);
+      map.centerAndZoom(pt, expandedRef.current ? detailZoomRef.current : HOME_MAP_ZOOM);
       setMapRevealed(true);
       return;
     }
 
     if (follow && !userDetachedRef.current) {
       const prev = lastFollowedPosRef.current;
-      const deadbandM = Math.max(4, Math.min(25, (accuracyM || 0) * 0.4));
+      const deadbandM = Math.max(20, (accuracyM || 0) * 0.8);
       if (!prev || haversineM(prev.lat, prev.lng, latitude, longitude) >= deadbandM) {
         lastFollowedPosRef.current = { lat: latitude, lng: longitude };
         map.panTo(pt);
       }
     }
-  }, [hasPosition, latitude, longitude, follow, accuracyM, expanded, detailZoom, colors.accent, sdkReady]);
+  }, [hasPosition, latitude, longitude, follow, accuracyM, colors.accent, sdkReady]);
 
   // Explicit one-tap recenter
   useEffect(() => {
     if (recenterKey === 0) return;
     const map = mapRef.current;
     const BMapGL = bmapNsRef.current;
-    if (!map || !BMapGL || !hasPosition) return;
+    const curPos = posRef.current;
+    if (!map || !BMapGL || !curPos.hasPosition) return;
     userDetachedRef.current = false;
-    const bd = wgs84ToBd09(latitude, longitude);
+    const bd = wgs84ToBd09(curPos.latitude, curPos.longitude);
     const pt = new BMapGL.Point(bd.lng, bd.lat);
-    lastFollowedPosRef.current = { lat: latitude, lng: longitude };
-    map.panTo(pt);
-    map.setZoom(detailZoom);
+    lastFollowedPosRef.current = { lat: curPos.latitude, lng: curPos.longitude };
+    map.centerAndZoom(pt, detailZoomRef.current);
   }, [recenterKey]);
 
   return (
@@ -408,11 +447,13 @@ export function BaiduMapView({
       style={{
         position: 'absolute',
         inset: 0,
-        backgroundColor: colors.mapBg,
+        // Match Android MapLayer liveMap behavior: clean blank page background while waiting for
+        // GPS/tiles (never show decorative MapBackdrop when live AK is configured).
+        backgroundColor: hasAk ? colors.bg : colors.mapBg,
         overflow: 'hidden',
       }}
     >
-      <MapBackdrop colors={colors} landscape={landscape} />
+      {!hasAk && <MapBackdrop colors={colors} landscape={landscape} />}
       <div
         ref={hostRef}
         className="velora-bmap-host"

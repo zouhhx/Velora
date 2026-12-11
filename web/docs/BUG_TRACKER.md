@@ -20,7 +20,7 @@
 | **WEB-B09 Geolocation 缺少卫星数与来源类型** | ℹ️ 平台局限 | 浏览器 `GeolocationCoordinates` 不暴露卫星颗数与 `GPS/NETWORK` 源，低速或静止时 `speed`/`heading` 常为 `null`，无法像 Android 一样按卫星数做硬过滤。 |
 | **WEB-B10 Web Audio 无法精细申请 `MAY_DUCK`** | ℹ️ 平台局限 | iOS Safari 播放零百离线 WAV 时可能暂停车机蓝牙/CarPlay 音乐而非像原生那样压低音量，属浏览器能力上限。 |
 | **WEB-B11 浏览器沙箱禁止读取手机已装 App 列表** | ⛔ 平台硬边界 | 无论 iOS Safari 还是 Android Chrome，网页均无权限枚举已安装导航软件；「去导航」在 iOS 提供 Apple 地图 / 高德 / 百度入口，在 Android 优先通过 `geo:` 由系统弹出已装导航选择器。 |
-| **WEB-B12 BMapGL 无原生 `theme 21` 暗黑主题号** | ℹ️ SDK 差异 | Android 原生百度 SDK 内置 `theme 21` 深色底图，Web 端 `BMapGL` 需通过 `setMapStyleV2({ styleJson })` 定制近似深色样式，与原生深色底图会存在细微色差。 |
+| **WEB-B12 BMapGL 与 Android 原生 SDK 底图渲染引擎差异** | ℹ️ SDK 差异 | Android 原生百度 SDK 使用本地原生瓦片与内置 `theme 1/21`（灰白水印）；Web 端 `BMapGL` 由 WebGL 服务端瓦片渲染且无原生主题号，只能通过自定义 `styleJson` 贴近浅/深色配色，POI 图标样式、文字排版、LOD 显隐阈值与底部百度 Logo 水印样式无法做到 100% 像素等同。 |
 
 ---
 
