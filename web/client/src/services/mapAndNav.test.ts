@@ -1,32 +1,35 @@
 import { describe, expect, it } from 'vitest';
+import { AMAP_DEFAULT_ZOOM } from '../ui/components/AMapView';
 import { MAP_DEFAULT_ZOOM } from '../ui/components/BaiduMapView';
-import { buildMapFeatherMask } from '../ui/components/MapTransitionLayer';
+import { computeMapRevealTransforms } from '../ui/components/MapTransitionLayer';
 import { buildExternalNavOptions, detectNavPlatform } from './externalNav';
 
-describe('Android-parity map zoom, feather mask, and external nav schemes', () => {
-  it('uses a single unified clean-LOD camera zoom across mini-map and expanded map', () => {
+describe('Map zoom, pure-GPU reveal curtains, and external nav schemes', () => {
+  it('uses unified clean-LOD camera zooms for AMap 2.0 and Baidu BMapGL fallback', () => {
+    expect(AMAP_DEFAULT_ZOOM).toBeCloseTo(16.2, 3);
     expect(MAP_DEFAULT_ZOOM).toBeCloseTo(17.2, 3);
   });
 
-  it('computes progressive outer feather reveal mask and drops it when fully expanded', () => {
-    const portraitCollapsed = buildMapFeatherMask(1, false);
-    expect(portraitCollapsed).toContain('rgba(0,0,0,0) 62.000%');
-    expect(portraitCollapsed).toContain('rgba(0,0,0,0.5) 67.000%');
-    expect(portraitCollapsed).toContain('#000 78.000%');
-    expect(portraitCollapsed).toContain('#000 29.600%');
-    expect(portraitCollapsed).toContain('rgba(0,0,0,0) 38.000%');
+  it('computes pure-GPU translate3d and opacity values for portrait and landscape transitions', () => {
+    const portraitCollapsed = computeMapRevealTransforms(0, false);
+    expect(portraitCollapsed.mapTransform).toBe('translate3d(31.000%, -31.000%, 0)');
+    expect(portraitCollapsed.leftCurtainTransform).toBe('translate3d(0.000%, 0, 0)');
+    expect(portraitCollapsed.bottomCurtainTransform).toBe('translate3d(0, 0.000%, 0)');
+    expect(portraitCollapsed.curtainOpacity).toBe(1);
 
-    const portraitMid = buildMapFeatherMask(0.5, false);
-    expect(portraitMid).toContain('rgba(0,0,0,0) 31.000%');
-    expect(portraitMid).toContain('rgba(0,0,0,0) 69.000%');
+    const portraitMid = computeMapRevealTransforms(0.5, false);
+    expect(portraitMid.mapTransform).toBe('translate3d(15.500%, -15.500%, 0)');
+    expect(portraitMid.leftCurtainTransform).toBe('translate3d(-41.000%, 0, 0)');
+    expect(portraitMid.bottomCurtainTransform).toBe('translate3d(0, 37.000%, 0)');
+    expect(portraitMid.curtainOpacity).toBeCloseTo(0.5, 4);
 
-    const landscapeCollapsed = buildMapFeatherMask(1, true);
-    expect(landscapeCollapsed).toContain('to right');
-    expect(landscapeCollapsed).toContain('50.000%');
-    expect(landscapeCollapsed).not.toContain('to bottom');
+    const portraitExpanded = computeMapRevealTransforms(1, false);
+    expect(portraitExpanded.mapTransform).toBe('none');
+    expect(portraitExpanded.curtainOpacity).toBe(0);
 
-    expect(buildMapFeatherMask(0, false)).toBe('none');
-    expect(buildMapFeatherMask(0.0005, false)).toBe('none');
+    const landscapeCollapsed = computeMapRevealTransforms(0, true);
+    expect(landscapeCollapsed.mapTransform).toBe('translate3d(25.000%, 0, 0)');
+    expect(landscapeCollapsed.curtainOpacity).toBe(1);
   });
 
   it('detects iOS, iPadOS desktop UA, Android, and desktop accurately', () => {

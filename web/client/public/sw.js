@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velora-web-v1';
+const CACHE_NAME = 'velora-web-v2';
 
 const PRECACHE_URLS = [
   '/',
@@ -52,7 +52,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/ws/') ||
+    url.pathname.startsWith('/_AMapService')
+  ) {
+    return;
+  }
 
   // Navigation requests: network-first with cached shell fallback for offline PWA launch
   if (req.mode === 'navigate') {

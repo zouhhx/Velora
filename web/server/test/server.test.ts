@@ -64,9 +64,14 @@ describe('velora-web-server same-origin proxy', () => {
     const created = createVeloraServer({
       defaultServerAk: 'TEST_DEFAULT_AK_999',
       browserMapAk: 'TEST_BROWSER_AK_456',
+      amapJsKey: 'TEST_AMAP_KEY_789',
+      amapSecurityJsCode: 'TEST_AMAP_SECRET_XYZ',
       staticDir,
       baiduHttpBaseUrl: `http://127.0.0.1:${upstreamPort}`,
       baiduHorizonWsUrl: `ws://127.0.0.1:${upstreamPort}/websocket`,
+      amapWebApiBaseUrl: `http://127.0.0.1:${upstreamPort}`,
+      amapFmapBaseUrl: `http://127.0.0.1:${upstreamPort}`,
+      amapRestApiBaseUrl: `http://127.0.0.1:${upstreamPort}`,
       upstreamTimeoutMs: 5_000,
     });
     proxyServer = created.server;
@@ -89,16 +94,39 @@ describe('velora-web-server same-origin proxy', () => {
     expect(JSON.parse(text)).toEqual({ ok: true, configured: true });
   });
 
-  it('exposes optional browser map AK via /api/config without leaking server AK', async () => {
+  it('exposes optional browser map config via /api/config without leaking server AK or AMap secret', async () => {
     const resp = await fetch(`http://127.0.0.1:${proxyPort}/api/config`);
     expect(resp.status).toBe(200);
     expect(resp.headers.get('cache-control')).toBe('no-store');
     const text = await resp.text();
     expect(text).not.toContain('TEST_DEFAULT_AK_999');
+    expect(text).not.toContain('TEST_AMAP_SECRET_XYZ');
     expect(JSON.parse(text)).toEqual({
+      amapJsKey: 'TEST_AMAP_KEY_789',
+      amapConfigured: true,
       browserMapAk: 'TEST_BROWSER_AK_456',
       browserMapConfigured: true,
     });
+  });
+
+  it('proxies /_AMapService/* and injects server-side jscode without trusting client jscode', async () => {
+    capturedHttp = [];
+    const styleResp = await fetch(
+      `http://127.0.0.1:${proxyPort}/_AMapService/v4/map/styles?key=TEST_AMAP_KEY_789&jscode=CLIENT_FORGED`,
+    );
+    expect(styleResp.status).toBe(200);
+    expect(capturedHttp).toHaveLength(1);
+    const u1 = new URL(capturedHttp[0].url, 'http://localhost');
+    expect(u1.pathname).toBe('/v4/map/styles');
+    expect(u1.searchParams.get('jscode')).toBe('TEST_AMAP_SECRET_XYZ');
+
+    const restResp = await fetch(
+      `http://127.0.0.1:${proxyPort}/_AMapService/v3/config/district?keywords=nanjing`,
+    );
+    expect(restResp.status).toBe(200);
+    const u2 = new URL(capturedHttp[1].url, 'http://localhost');
+    expect(u2.pathname).toBe('/v3/config/district');
+    expect(u2.searchParams.get('jscode')).toBe('TEST_AMAP_SECRET_XYZ');
   });
 
   it('proxies /api/cruise/detection with allowlisted params and default AK', async () => {

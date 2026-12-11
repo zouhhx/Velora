@@ -7,14 +7,22 @@ import { WebSocket, WebSocketServer } from 'ws';
 export interface ServerConfig {
   defaultServerAk: string;
   browserMapAk?: string;
+  amapJsKey?: string;
+  amapSecurityJsCode?: string;
   staticDir: string;
   baiduHttpBaseUrl?: string;
   baiduHorizonWsUrl?: string;
+  amapWebApiBaseUrl?: string;
+  amapFmapBaseUrl?: string;
+  amapRestApiBaseUrl?: string;
   upstreamTimeoutMs?: number;
 }
 
 const DEFAULT_BAIDU_HTTP_BASE = 'https://api.map.baidu.com';
 const DEFAULT_BAIDU_HORIZON_WS = 'wss://api.map.baidu.com/websocket';
+const DEFAULT_AMAP_WEBAPI_BASE = 'https://webapi.amap.com';
+const DEFAULT_AMAP_FMAP_BASE = 'https://fmap01.amap.com';
+const DEFAULT_AMAP_RESTAPI_BASE = 'https://restapi.amap.com';
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -51,7 +59,9 @@ const MIME_TYPES: Record<string, string> = {
 
 export function redactSecret(text: string, secret: string): string {
   if (!text) return '';
-  let out = text.replace(/([?&]ak=)[^&\s]+/gi, '$1[REDACTED]');
+  let out = text
+    .replace(/([?&]ak=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/([?&]jscode=)[^&\s]+/gi, '$1[REDACTED]');
   if (secret && secret.length >= 4) {
     out = out.split(secret).join('[REDACTED]');
   }
@@ -422,6 +432,55 @@ function attachHorizonWsProxy(
   return wss;
 }
 
+async function handleAmapServiceProxy(
+  reqUrl: URL,
+  req: IncomingMessage,
+  res: ServerResponse,
+  config: Required<ServerConfig>,
+): Promise<void> {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    sendJson(res, 405, { status: '0', info: 'Method not allowed' });
+    return;
+  }
+  const jscode = config.amapSecurityJsCode.trim();
+  if (!jscode) {
+    sendJson(res, 503, { status: '0', info: 'AMap security code not configured' });
+    return;
+  }
+
+  const subPath = reqUrl.pathname.slice('/_AMapService'.length) || '/';
+  let upstreamBase = config.amapRestApiBaseUrl;
+  if (subPath.startsWith('/v4/map/styles')) {
+    upstreamBase = config.amapWebApiBaseUrl;
+  } else if (subPath.startsWith('/v3/vectormap')) {
+    upstreamBase = config.amapFmapBaseUrl;
+  }
+
+  const upstreamUrl = new URL(subPath, upstreamBase);
+  reqUrl.searchParams.forEach((value, key) => {
+    if (key.toLowerCase() !== 'jscode') {
+      upstreamUrl.searchParams.append(key, value);
+    }
+  });
+  upstreamUrl.searchParams.set('jscode', jscode);
+
+  try {
+    const upstreamResp = await fetch(upstreamUrl, {
+      method: req.method,
+      signal: AbortSignal.timeout(config.upstreamTimeoutMs),
+    });
+    const buf = Buffer.from(await upstreamResp.arrayBuffer());
+    res.writeHead(upstreamResp.status, {
+      'Content-Type': upstreamResp.headers.get('content-type') || 'application/octet-stream',
+      'Cache-Control': upstreamResp.headers.get('cache-control') || 'no-store',
+    });
+    res.end(req.method === 'HEAD' ? undefined : buf);
+  } catch (err) {
+    const msg = redactSecret(err instanceof Error ? err.message : 'Upstream failed', jscode);
+    sendJson(res, 502, { status: '0', info: msg });
+  }
+}
+
 export function createVeloraServer(rawConfig: ServerConfig): {
   server: http.Server;
   wss: WebSocketServer;
@@ -429,9 +488,14 @@ export function createVeloraServer(rawConfig: ServerConfig): {
   const config: Required<ServerConfig> = {
     defaultServerAk: rawConfig.defaultServerAk,
     browserMapAk: rawConfig.browserMapAk ?? '',
+    amapJsKey: rawConfig.amapJsKey ?? '',
+    amapSecurityJsCode: rawConfig.amapSecurityJsCode ?? '',
     staticDir: rawConfig.staticDir,
     baiduHttpBaseUrl: rawConfig.baiduHttpBaseUrl ?? DEFAULT_BAIDU_HTTP_BASE,
     baiduHorizonWsUrl: rawConfig.baiduHorizonWsUrl ?? DEFAULT_BAIDU_HORIZON_WS,
+    amapWebApiBaseUrl: rawConfig.amapWebApiBaseUrl ?? DEFAULT_AMAP_WEBAPI_BASE,
+    amapFmapBaseUrl: rawConfig.amapFmapBaseUrl ?? DEFAULT_AMAP_FMAP_BASE,
+    amapRestApiBaseUrl: rawConfig.amapRestApiBaseUrl ?? DEFAULT_AMAP_RESTAPI_BASE,
     upstreamTimeoutMs: rawConfig.upstreamTimeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
   };
 
@@ -458,10 +522,19 @@ export function createVeloraServer(rawConfig: ServerConfig): {
           return;
         }
         const browserMapAk = config.browserMapAk.trim();
+        const amapJsKey = config.amapJsKey.trim();
+        const amapSecurityConfigured = config.amapSecurityJsCode.trim().length > 0;
         sendJson(res, 200, {
+          amapJsKey,
+          amapConfigured: amapJsKey.length > 0 && amapSecurityConfigured,
           browserMapAk,
           browserMapConfigured: browserMapAk.length > 0,
         });
+        return;
+      }
+
+      if (pathname === '/_AMapService' || pathname.startsWith('/_AMapService/')) {
+        await handleAmapServiceProxy(reqUrl, req, res, config);
         return;
       }
 

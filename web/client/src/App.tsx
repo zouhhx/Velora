@@ -54,6 +54,8 @@ export function App() {
   const [mapExpanded, setMapExpanded] = useState(false);
   const [settings, setSettings] = useState<WebAppSettings>(() => loadSettings());
   const [devUnlocked, setDevUnlocked] = useState(false);
+  const [serverAmapJsKey, setServerAmapJsKey] = useState('');
+  const [serverAmapConfigured, setServerAmapConfigured] = useState(false);
   const [serverBrowserMapAk, setServerBrowserMapAk] = useState('');
 
   const nextIdRef = useRef(0);
@@ -78,11 +80,27 @@ export function App() {
     let cancelled = false;
     fetch('/api/config', { cache: 'no-store' })
       .then((resp) => (resp.ok ? resp.json() : null))
-      .then((data: { browserMapAk?: string } | null) => {
-        if (!cancelled && data && typeof data.browserMapAk === 'string') {
-          setServerBrowserMapAk(data.browserMapAk.trim());
-        }
-      })
+      .then(
+        (
+          data: {
+            amapJsKey?: string;
+            amapConfigured?: boolean;
+            browserMapAk?: string;
+          } | null,
+        ) => {
+          if (!cancelled && data) {
+            if (typeof data.amapJsKey === 'string') {
+              setServerAmapJsKey(data.amapJsKey.trim());
+            }
+            if (typeof data.amapConfigured === 'boolean') {
+              setServerAmapConfigured(data.amapConfigured);
+            }
+            if (typeof data.browserMapAk === 'string') {
+              setServerBrowserMapAk(data.browserMapAk.trim());
+            }
+          }
+        },
+      )
       .catch(() => {
         // Offline or unconfigured: falls back cleanly to geometric MapBackdrop
       });
@@ -241,6 +259,7 @@ export function App() {
           serverDefaultAkConfigured={cruiseSnap.serverDefaultAkConfigured}
           customBrowserMapAk={settings.customBrowserMapAk}
           serverBrowserMapAkConfigured={serverBrowserMapAk.length > 0}
+          serverAmapConfigured={serverAmapConfigured}
           serviceStatus={cruiseSnap.serviceStatus}
           colors={colors}
           onSaveCustomAk={(customServerAk) => updateSettings({ customServerAk })}
@@ -285,6 +304,8 @@ export function App() {
         <MapTransitionLayer
           cruiseState={cruiseState}
           gpsSample={geoSnap.sample}
+          amapJsKey={serverAmapJsKey}
+          amapConfigured={serverAmapConfigured}
           browserMapAk={effectiveBrowserMapAk}
           darkMap={isDark}
           trafficEnabled={settings.mapTrafficEnabled}

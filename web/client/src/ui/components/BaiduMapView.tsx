@@ -466,7 +466,7 @@ export function BaiduMapView({
       {!hasAk && <MapBackdrop colors={colors} landscape={landscape} />}
       <div
         ref={hostRef}
-        className="velora-bmap-host"
+        className="velora-map-host velora-bmap-host"
         style={{
           position: 'absolute',
           inset: 0,

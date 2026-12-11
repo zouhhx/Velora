@@ -19,7 +19,8 @@ web/server (Node.js 20+ / TypeScript, 监听 127.0.0.1:3000)
   ├─ POST /api/lamp/static       ──► 百度 static_lamp_search（预留，换新 AK 自动生效）
   ├─ GET  /api/lamp/dynamic      ──► 百度 dynamic_lamp_search（预留，换新 AK 自动生效）
   ├─ WS   /ws/horizon            ──► wss://api.map.baidu.com/websocket（预留，服务端注入 AK）
-  ├─ GET  /api/config            ──► 下发可选 BAIDU_BROWSER_AK（用于 BMapGL 小地图/大地图，no-store）
+  ├─ GET  /_AMapService/*        ──► 高德 webapi/fmap01/restapi（服务端注入 AMAP_SECURITY_JS_CODE，不暴露浏览器）
+  ├─ GET  /api/config            ──► 下发高德 Web Key / 可选百度浏览器端 AK（no-store，不含任何密钥）
   └─ GET  /api/health            ──► 进程存活与是否已配置默认服务端 AK（脱敏布尔值）
 ```
 

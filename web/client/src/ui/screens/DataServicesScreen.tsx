@@ -13,6 +13,7 @@ export interface DataServicesScreenProps {
   serverDefaultAkConfigured: boolean;
   customBrowserMapAk: string;
   serverBrowserMapAkConfigured: boolean;
+  serverAmapConfigured?: boolean;
   serviceStatus: ServiceStatus;
   colors: SlmColors;
   onSaveCustomAk: (ak: string) => void;
@@ -47,6 +48,7 @@ export function DataServicesScreen({
   serverDefaultAkConfigured,
   customBrowserMapAk,
   serverBrowserMapAkConfigured,
+  serverAmapConfigured = false,
   serviceStatus,
   colors,
   onSaveCustomAk,
@@ -169,6 +171,23 @@ export function DataServicesScreen({
               overflow: 'hidden',
             }}
           >
+            <StatusRow
+              title="底图引擎"
+              label={
+                serverAmapConfigured
+                  ? '高德 JS API 2.0'
+                  : hasCustomBrowser || serverBrowserMapAkConfigured
+                    ? '百度 BMapGL'
+                    : '未配置'
+              }
+              dotColor={
+                serverAmapConfigured || hasCustomBrowser || serverBrowserMapAkConfigured
+                  ? colors.green
+                  : colors.dim
+              }
+              colors={colors}
+            />
+            <div style={{ height: '0.5px', margin: '0 16px', backgroundColor: colors.hairline }} />
             <StatusRow
               title="HTTP 巡航"
               label={serviceHealthLabel(serviceStatus.cruise)}

@@ -8,7 +8,7 @@
 
 ## 1. 一句话现状
 
-Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M0–M3、M4 部署模板与公网 HTTPS 首次跑通**，并最新落地了 **GPU 推入/弹出切页转场、纯 GPU `SevereEdgeGlow` 红光、右上角羽化小地图 → 临界阻尼弹簧展开大地图（统一 `17.2` 相机高度 + 始终全尺寸 WebGL 画布纯 GPU 平移与外层羽化遮罩、`BMapGL` 活地图 + 蓝点 + 路况 + 归中 + `tilesloaded` 淡入）与顶栏「去导航」原生 App 外跳**；`web/server`（9/9）与 `web/client`（51/51）合计 **60 项单测全绿**；**本批零跳变展开修复部署后的手机真机验收、iPhone Safari 真机验收及全部实车道路验证均仍处于【未验证】**。
+Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M0–M3、M4 部署模板与公网 HTTPS 首次跑通**，并最新落地了 **高德 JS API 2.0 高分屏底图（同域 `/_AMapService/*` 服务端注入 `jscode`，保留百度 `BMapGL` 回退）、静态双羽化层纯 GPU `translate3d/opacity` 120Hz 展开过渡（零每帧 `mask-image` 重绘）、地图 `touch-action: none`、GPU 推入/弹出切页转场、纯 GPU `SevereEdgeGlow` 红光与顶栏「去导航」外跳**；`web/server`（10/10）与 `web/client`（51/51）合计 **61 项单测全绿**；**本批高德底图与纯 GPU 展开过渡部署后的手机真机验收、iPhone Safari 真机验收及全部实车道路验证均仍处于【未验证】**。
 
 ---
 
@@ -19,9 +19,9 @@ Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M
 | 所属仓库 / 分支 | 与 Android 同仓 `main` 分支（远端 `origin` = `https://github.com/zouhhx/Velora.git`）；M0–M4 前半段已推 `84ce9e8`，本批地图与动效改动待提交 |
 | Web 根目录 | `<工作区>/web/`（已含 `docs/`、`deploy/`、`server/`、`client/`、`.gitignore`） |
 | 当前功能范围 | 巡航限速仪表 + 右上角羽化小地图/弹簧展开大地图（`BMapGL` + 无 AK 降级 `MapBackdrop` + 「去导航」一键拉起系统/高德/百度/Apple 地图）+ 零百加速（含复用 Android 10 个预制离线 WAV，默认冰糖）+ 极简设置与密钥页 + 隐藏 7 连点模拟模式 + PWA 封装；**不含内置网页实时导航、不含超速提示音** |
-| 联网通道现状（已确认） | 服务端已落地 `/api/health`、`/api/config`（下发可选浏览器端地图 AK）、`/api/cruise/detection|refresh` 及预留 `/api/lamp/static|dynamic`、`/ws/horizon`；前端巡航仅启用纯 HTTP 巡航，地图可选接入百度 `BMapGL`（需 `Referrer-Policy: strict-origin-when-cross-origin`） |
-| 关键优化已落地 | ① Canvas/弹簧动画组件按需启停 rAF；② `SevereEdgeGlow` 改为纯 GPU 合成层 `opacity` 呼吸（零每帧重绘）；③ 稳定 key 的 GPU 推入/弹出切页堆栈（主壳与地图常驻不重建）；④ 静态缓存分层 |
-| 验证状态 | 【代码确认】`web/server` 与 `web/client` `typecheck` + `build` 零错误，全量零密钥/零个人路径/目录隔离核验通过；【单测确认】60/60 绿（server 9 + client 51）；【公网冒烟】`84ce9e8` 已在公网 HTTPS 服务器跑通 `/api/health`；【未验证】本批地图与切页动效部署后的 Android/iPhone 真机表现、iPhone Safari 全部真机项与实车路测均未验证 |
+| 联网通道现状（已确认） | 服务端已落地 `/api/health`、`/api/config`（下发高德 Web Key / 可选百度浏览器 AK，绝不暴露安全密钥）、`/_AMapService/*`（服务端注入 `jscode`）、`/api/cruise/detection|refresh` 及预留 `/api/lamp/static|dynamic`、`/ws/horizon`；前端巡航仅启用纯 HTTP 巡航，底图优先走高德 JS API 2.0 |
+| 关键优化已落地 | ① Canvas/弹簧动画组件按需启停 rAF；② `SevereEdgeGlow` 纯 GPU `opacity` 呼吸；③ 地图展开改用静态双羽化层纯 GPU `translate3d/opacity`（零每帧 `mask-image` 重绘）+ `touch-action: none`；④ 稳定 key 的 GPU 推入/弹出切页堆栈；⑤ 静态缓存分层 |
+| 验证状态 | 【代码确认】`web/server` 与 `web/client` `typecheck` + `build` 零错误，全量零密钥/零个人路径/目录隔离核验通过；【单测确认】61/61 绿（server 10 + client 51）；【真机实测】`8e4f3c8` 已确认统一比例尺与首次展开零空白生效；【未验证】本批高德底图清晰度/手感与纯 GPU 120Hz 展开过渡的真机表现、iPhone Safari 全部真机项与实车路测均未验证 |
 
 ---
 

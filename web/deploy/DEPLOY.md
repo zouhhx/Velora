@@ -10,7 +10,7 @@
 - Linux 服务器（推荐 Ubuntu / Debian），放行入站 **TCP 80 / 443** 端口；
 - 公网域名已完成 DNS 解析（A/AAAA 记录指向服务器公网 IP；国内服务器需完成 ICP 备案）；
 - 安装 **Node.js 20+** 与 **Caddy 2+**；
-- 准备百度服务端 AK（`BAIDU_SERVER_AK`），如需真实小地图/展开大地图预览另备百度浏览器端 AK（`BAIDU_BROWSER_AK`，在百度控制台配置 Referer 白名单 `*<你的域名>*`；无需 MiMo Key）。
+- 准备百度服务端 AK（`BAIDU_SERVER_AK`，用于 HTTP 巡航）；如需高清小地图/展开大地图预览另备高德 Web 端 Key（`AMAP_JS_KEY`）与安全密钥（`AMAP_SECURITY_JS_CODE`，由服务端 `/_AMapService/*` 代理注入，不暴露前端；也可回退百度浏览器端 AK `BAIDU_BROWSER_AK`；无需 MiMo Key）。
 
 ---
 
@@ -46,7 +46,10 @@ chmod 600 .env
 
 ```dotenv
 BAIDU_SERVER_AK=你的百度服务端AK
-# 可选：百度浏览器端 AK（配好 Referer 白名单，用于右上角小地图与展开大地图）
+# 推荐：高德 Web 端 JS API 2.0 Key 与安全密钥（安全密钥由服务端代理注入，不下发浏览器）
+AMAP_JS_KEY=
+AMAP_SECURITY_JS_CODE=
+# 可选回退：百度浏览器端 AK（仅未配置高德时使用）
 BAIDU_BROWSER_AK=
 HOST=127.0.0.1
 PORT=3000

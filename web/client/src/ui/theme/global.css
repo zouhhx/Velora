@@ -274,13 +274,26 @@ input {
   animation: slmDialogScrimIn 180ms ease-out both;
 }
 
-/* Hide Baidu copyright/logo clutter cleanly only where allowed; keep map canvas full-bleed */
+/* Map container: disable browser pinch/pan arbitration so map engine owns all touch gestures */
+.velora-map-host,
+.velora-map-host * {
+  touch-action: none;
+}
+
+/* Keep required map provider attribution neat & centered at bottom safe area */
 .velora-bmap-host .anchorBL {
   bottom: calc(env(safe-area-inset-bottom, 0px) + 2px) !important;
   left: 50% !important;
   transform: translateX(-50%) scale(0.82);
   opacity: 0.62;
   pointer-events: none;
+}
+
+.velora-amap-host .amap-logo,
+.velora-amap-host .amap-copyright {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 2px) !important;
+  opacity: 0.58 !important;
+  pointer-events: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
