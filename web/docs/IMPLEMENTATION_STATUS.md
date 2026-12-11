@@ -19,7 +19,7 @@
 | **M1** | 搭建 `web/server` 同域薄代理 + `web/client` 骨架 + 1:1 移植全部 Android 核心纯逻辑（含零百状态机）与 Vitest 全量单测 | `npm test` 全部绿；`web/server` 本地代理冒烟通过；不改动任何 Android 目录 | ✅ **代码与单测完成（真机/实车【未验证】）** |
 | **M2** | 实现极简巡航主界面（160 km/h 物理弹簧 `SpeedGauge`、动态 `LimitSign`、电子眼/区间/红绿灯胶囊、全屏 `SevereEdgeGlow`）+ Safari 定位/Wake Lock + 隐藏 7 连点巡航 10 段模拟模式 | 桌面与 iPhone Safari 模拟验收 UI/动效/红光/深浅色通过 | ✅ **代码/单测与桌面模拟完成（iPhone 真机与实车【未验证】）** |
 | **M3** | 实现零百加速页（自动待命、60 刻度表盘、5 音色离线 WAV 语音默认冰糖、历史展开与单删二次确认、可选加速度计辅助、零百模拟面板）+ 极简设置页 + PWA 封装（manifest / SW / 安全区） | Vitest 绿；iPhone 主屏幕 PWA 离线试听与模拟剧本通过 | ✅ **代码/单测与桌面模拟完成（iPhone 真机与实车【未验证】）** |
-| **M4** | 补齐 `web/deploy/` 轻量部署模板（仅 Caddy + Node.js systemd，不含 Docker Compose；按 WQ-07 暂不动根 `README.md` 与 `project-docs/`），完成零密钥/零个人路径/目录隔离核验，协助在公网 HTTPS 服务器上线并做 iPhone Safari 真机模拟验收 | 部署模板落地、零密钥与构建单测复验通过、公网 HTTPS 可访问、PWA 全屏可用；实车项保持【未验证】 | 🔄 **正在处理（前半段模板与核验完成；公网部署与真机/实车【未验证】）** |
+| **M4** | 补齐 `web/deploy/` 轻量部署模板（仅 Caddy + Node.js systemd；按 WQ-07 暂不动根 `README.md` 与 `project-docs/`），完成零密钥/目录隔离核验、公网 HTTPS 上线、地图与切页动效打磨及手机真机验收 | 公网 HTTPS 可访问、61 项单测与零密钥核验通过、手机真机验证完成；iPhone Safari 与实车项按实标注 | ✅ **公网部署与 Android Chrome 实测收尾（iPhone Safari 与实车【未验证】）** |
 
 ---
 
@@ -120,3 +120,21 @@
   - **【单测确认】**：`web/server` `npm test` 9/9 通过，`web/client` `npm test` 51/51 通过（合计 60 项）。
   - **【公网冒烟】**：前一版本 `84ce9e8` 已在公网 HTTPS 服务器跑通 systemd + Caddy 自动 TLS 与 `/api/health`。
   - **【未验证】**：本批切页转场、纯 GPU 红光、`BMapGL` 浅/深色底图与展开比例尺同步、「去导航」外跳在 Android/iPhone 真机上的实际表现，以及全部实车路测项均保持【未验证】。
+
+### 3.7 M4 收尾 — 公网真机反馈迭代、切换高德 JS API 2.0 与纯 CSS 合成线程展开（2026-12-11，`fbf6e0b` → `8e4f3c8` → `362b24a` → `26e9114`）
+
+- **背景**：`d0ec05d` 上线公网服务器并在 Android 手机 Chrome 真机连续实测后，依次暴露出 5 项体验问题：有 AK 加载前出现虚假底纹、`—` 切 `0` 硬切、小地图与大地图层级/首次展开空白瓦片、百度 `BMapGL` 手机端分辨率偏虚与手感偏涩、离手后展开与惯性掉 ~60Hz。本批次逐轮定位根因并完成收尾优化。
+- **实际改动**：
+  1. **加载态与读数过渡（`fbf6e0b`）**：有实时地图 Key 时加载前改纯页面底色（无虚假 `MapBackdrop`）；`SpeedGauge` 增加 `—` 淡出微缩 + 实时数字弹簧淡入过渡。
+  2. **零跳变与首次展开零空白（`8e4f3c8`）**：彻底取消对 WebGL 地图容器的 `scale(0.38)`，让画布自首帧起始终保持 `100% × 100%` 预载全屏瓦片，并统一小地图与大地图相机高度，消除首次展开空白网格与 LOD 跳档。
+  3. **切换高德 JS API 2.0 + 纯 GPU 静态双羽化层（`362b24a`）**：
+     - `web/server` 新增 `AMAP_JS_KEY`、`AMAP_SECURITY_JS_CODE` 及官方同域 `/_AMapService/*` 代理（服务端注入 `jscode`，绝不暴露浏览器）与 `server.test.ts` 第 10 项单测；`sw.js` 放行 `/_AMapService` 不缓存；
+     - 新增 `AMapView.tsx`（`AMAP_DEFAULT_ZOOM = 16.2`、`whitesmoke`/`dark` 主题、GCJ-02 矢量 SVG 蓝点、`touchZoomCenter: 0`、实时路况图层、`complete` 淡入；保留 `BaiduMapView` 回退）；
+     - 地图容器补 `touch-action: none`；`MapTransitionLayer` 用静态双羽化层替代每帧重写 `mask-image`；数据服务页显示当前底图引擎状态。
+  4. **纯 CSS 合成线程展开过渡（`26e9114`）**：删除 `MapTransitionLayer` 展开/收起的 JS `requestAnimationFrame` 循环，全面改为声明式纯 CSS `transition`（`560ms cubic-bezier(0.22, 1, 0.36, 1)` + `onTransitionEnd` 解锁交互），收起态保持 `pointerEvents: 'none'`，并记入 `WEB-B13` 平台边界。
+- **验证状态**：
+  - **【代码确认】**：`web/server` 与 `web/client` `typecheck` + `build` 零错误；全量扫描确认零真实密钥/IP/个人路径；零 Android 目录改动。
+  - **【单测确认】**：`web/server` 10/10 + `web/client` 51/51，合计 **61/61 全绿**。
+  - **【公网部署确认】**：公网 Ubuntu VPS（Node.js systemd + Caddy 自动 TLS）跑通 `/api/health`、`/api/config` 与 `/_AMapService/*` 代理。
+  - **【Android Chrome 真机实测确认】**：用户真机确认高德 2.0 清晰度与视觉观感明显优于百度且达标、小地图与大地图比例尺/层级一致、首次展开零空白、贴屏拖动流畅 120Hz；纯 CSS 合成线程改造后离手展开略有改善但变化不明显，确认受 Android LTPO / ROM 离手刷新率调度硬边界限制（`WEB-B13`）。
+  - **【未验证】**：iPhone Safari / 主屏幕 PWA 全量真机验收（当前无 iOS 设备）、零百离线语音/断网 PWA/常亮完整真机流程，以及全部实车道路测试（`WEB-R01`~`WEB-R05`）一律维持【未验证】。

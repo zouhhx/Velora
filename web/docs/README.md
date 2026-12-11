@@ -1,7 +1,7 @@
 # Velora Web（iPhone Safari / PWA）项目文档
 
 > 本目录是 **Velora Web 端的长期知识库**，定位对标 Android 端的 [`../../project-docs/`](../../project-docs/)，面向后续开发者、模型和 Harness。
-> 当前阶段：**M1–M3 代码/单测/桌面模拟与 M4 前半段部署模板及零密钥核验已完成（v0.1.0-dev，待提交 `web/` 并进行公网 HTTPS 部署与 iPhone 真机模拟验收）**；最后核对时间：**2026-12-11**。
+> 当前阶段：**v0.2.0（M0–M4 全部落地、61 项单测全绿、公网 HTTPS 上线并完成 Android Chrome 实测收尾；iPhone Safari 真机与实车路测均【未验证】）**；最后核对时间：**2026-12-11**。
 > 对标基线：Android 端 **Velora v3.1.1 / versionCode 40（tag `v3.1.1`，commit `91d5912`）**。
 > 原则：**代码已写 ≠ 真机已验证；桌面模拟通过 ≠ iPhone Safari 真机与实车路测验收。Web 端功能严格以 Android 现有实际行为为准，不自行发明 Android 没有的功能。**
 
@@ -24,11 +24,11 @@ Velora Web 是 Velora（极简 GPS 限速巡航与零百测速仪表）面向 **
 
 | 项 | 值 |
 |---|---|
-| 当前阶段 | **v0.1.0-dev（M0–M3 与 M4 前半段部署模板/卫生核验已完成，待公网部署与 iPhone 真机模拟验收；工作区改动尚未提交 Git）** |
+| 当前阶段 | **v0.2.0（M0–M4 公网部署与 Android Chrome 真机初验收尾，最新提交 `26e9114`；iPhone Safari 真机与实车【未验证】）** |
 | 对标 Android 基线 | `v3.1.1`（versionCode 40，commit `91d5912`） |
 | 目录隔离 | Web 代码与文档全部收敛在 `<工作区>/web/`（`web/docs/`、`web/deploy/`、`web/client/`、`web/server/`、`web/.gitignore`），未改动 `app/`、`gradle/`、`project-docs/`、`backend/`、根 `README.md` 或根 `.gitignore` |
-| 第一版范围 | **方案 A**：巡航限速仪表 + 零百加速（含复用 Android 10 个预制离线 WAV）+ 极简设置/数据服务与密钥页 + 隐藏 7 连点模拟模式 + PWA 封装；**不含地图、内置导航与超速提示音** |
-| 已落地技术栈 | 前端 `Vite + React 19 + TypeScript + Vitest`（PWA）；后端极薄 `Node.js + TypeScript` 同域代理（静态托管 + 分层缓存 + 转发百度接口） |
+| 当前功能范围 | 巡航限速仪表 + 右上角羽化小地图/纯 CSS 展开大地图（高德 JS API 2.0 优先、百度 `BMapGL` 回退 + 「去导航」原生外跳）+ 零百加速（含复用 Android 10 个预制离线 WAV）+ 极简设置/密钥页 + 隐藏 7 连点模拟模式 + PWA 封装；**不含内置网页实时导航与超速提示音** |
+| 已落地技术栈 | 前端 `Vite + React 19 + TypeScript + Vitest`（PWA + 高德 JS API 2.0）；后端极薄 `Node.js + TypeScript` 同域代理（静态托管 + 分层缓存 + 百度接口转发 + 高德 `/_AMapService/*` 代理） |
 | 百度服务现状（2026-12-10 确认） | 超视距（Horizon WS）试用已过期；红绿灯（Lamp）服务已过期；**HTTP 巡航（`api_cruise/v1/detection|refresh`）权限正常未过期**（已实测 2 次 `status=0` 返回真实 `camera_list`）；服务端已预留 `/ws/horizon` 与 `/api/lamp/*` 代理，前端当前仅启用纯 HTTP 巡航 |
 | 视觉真源 | 复用 Android [`../../project-docs/DESIGN_SYSTEM.md`](../../project-docs/DESIGN_SYSTEM.md) 与 6 字重 Inter 离线字体、同心圆角、按需启停 rAF 物理弹簧与 `SevereEdgeGlow` 规范 |
 

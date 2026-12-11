@@ -1,6 +1,6 @@
-# HANDOFF.md — Velora Web 开发交接基线（v0.2.0-dev / M4 + 地图与切页动效已落地）
+# HANDOFF.md — Velora Web 开发交接基线（v0.2.0 / M4 收尾基线）
 
-> 阶段：**v0.2.0-dev（M0–M4 前半段已推 `84ce9e8` 并在公网 HTTPS 跑通 `/api/health`；最新一批「GPU 切页转场 + 纯 GPU 红光 + 1:1 Android 小地图/展开大地图 + 去导航外跳」代码与 60 项 Vitest 单测已完成，待提交推送与手机真机验收）**；对标 Android 基线：**v3.1.1 / versionCode 40（commit `91d5912`）**。
+> 阶段：**v0.2.0（M0–M4 已全部落地并完成公网 HTTPS 上线与 Android Chrome 实测收尾；iPhone Safari 真机与实车路测均【未验证】）**；对标 Android 基线：**v3.1.1 / versionCode 40（commit `91d5912`）**。
 > 目录边界：Web 端文档与代码全部位于 `<工作区>/web/`（含独立 `web/.gitignore`）；**严禁改动任何 Android 现有目录结构与文件**（`app/`、`gradle/`、`build.gradle`、`settings.gradle`、`project-docs/`、`backend/` 等）。
 > 原则：**未实车验证一律如实标【未验证】；界面严格极简少字；只改用户确认的范围，范围外问题汇报由用户决策。**
 
@@ -8,7 +8,7 @@
 
 ## 1. 一句话现状
 
-Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M0–M3、M4 部署模板与公网 HTTPS 首次跑通**，并最新落地了 **高德 JS API 2.0 高分屏底图（同域 `/_AMapService/*` 服务端注入 `jscode`，保留百度 `BMapGL` 回退）、静态双羽化层纯 GPU `translate3d/opacity` 120Hz 展开过渡（零每帧 `mask-image` 重绘）、地图 `touch-action: none`、GPU 推入/弹出切页转场、纯 GPU `SevereEdgeGlow` 红光与顶栏「去导航」外跳**；`web/server`（10/10）与 `web/client`（51/51）合计 **61 项单测全绿**；**本批高德底图与纯 GPU 展开过渡部署后的手机真机验收、iPhone Safari 真机验收及全部实车道路验证均仍处于【未验证】**。
+Web 端（面向 iPhone Safari / 主屏幕 PWA，兼顾 Android 浏览器）已完成 **M0–M4 全部代码、部署模板（Caddy + Node.js systemd）、公网 HTTPS 正式上线及 Android Chrome 实测打磨**：包含极简巡航仪表、纯 GPU `SevereEdgeGlow` 红光、高德 JS API 2.0 高分屏底图（同域 `/_AMapService/*` 服务端注入 `jscode`，保留百度 `BMapGL` 回退）、统一相机高度（`16.2`）零空白全屏纯 CSS 合成线程展开大地图 + 「去导航」原生外跳、零百加速与 5 套离线 WAV 语音（默认「冰糖」）、完整设置与密钥页、隐藏 7 连点模拟模式及 PWA 封装。`web/server`（10/10）与 `web/client`（51/51）合计 **61 项单测全绿**；**因目前无 iOS 设备且近期无车，iPhone Safari / 主屏幕 PWA 真机项与全部实车道路验证项（`WEB-R01`~`WEB-R05`）均严格维持【未验证】**。
 
 ---
 
@@ -16,23 +16,23 @@ Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M
 
 | 项 | 值 |
 |---|---|
-| 所属仓库 / 分支 | 与 Android 同仓 `main` 分支（远端 `origin` = `https://github.com/zouhhx/Velora.git`）；M0–M4 前半段已推 `84ce9e8`，本批地图与动效改动待提交 |
+| 所属仓库 / 分支 | 与 Android 同仓 `main` 分支（远端 `origin` = `https://github.com/zouhhx/Velora.git`）；最新代码提交 `26e9114`（100% 隔离在 `web/` 内） |
 | Web 根目录 | `<工作区>/web/`（已含 `docs/`、`deploy/`、`server/`、`client/`、`.gitignore`） |
-| 当前功能范围 | 巡航限速仪表 + 右上角羽化小地图/弹簧展开大地图（`BMapGL` + 无 AK 降级 `MapBackdrop` + 「去导航」一键拉起系统/高德/百度/Apple 地图）+ 零百加速（含复用 Android 10 个预制离线 WAV，默认冰糖）+ 极简设置与密钥页 + 隐藏 7 连点模拟模式 + PWA 封装；**不含内置网页实时导航、不含超速提示音** |
+| 当前功能范围 | 巡航限速仪表 + 右上角羽化小地图/纯 CSS 合成展开大地图（高德 JS API 2.0 优先、百度 `BMapGL` 回退、无 Key 降级 `MapBackdrop` + 「去导航」一键拉起系统/高德/百度/Apple 地图）+ 零百加速（含复用 Android 10 个预制离线 WAV，默认冰糖）+ 极简设置与密钥页 + 隐藏 7 连点模拟模式 + PWA 封装；**不含内置网页实时导航、不含超速提示音** |
 | 联网通道现状（已确认） | 服务端已落地 `/api/health`、`/api/config`（下发高德 Web Key / 可选百度浏览器 AK，绝不暴露安全密钥）、`/_AMapService/*`（服务端注入 `jscode`）、`/api/cruise/detection|refresh` 及预留 `/api/lamp/static|dynamic`、`/ws/horizon`；前端巡航仅启用纯 HTTP 巡航，底图优先走高德 JS API 2.0 |
-| 关键优化已落地 | ① Canvas/弹簧动画组件按需启停 rAF；② `SevereEdgeGlow` 纯 GPU `opacity` 呼吸；③ 地图展开改用静态双羽化层纯 GPU `translate3d/opacity`（零每帧 `mask-image` 重绘）+ `touch-action: none`；④ 稳定 key 的 GPU 推入/弹出切页堆栈；⑤ 静态缓存分层 |
-| 验证状态 | 【代码确认】`web/server` 与 `web/client` `typecheck` + `build` 零错误，全量零密钥/零个人路径/目录隔离核验通过；【单测确认】61/61 绿（server 10 + client 51）；【真机实测】`8e4f3c8` 已确认统一比例尺与首次展开零空白生效；【未验证】本批高德底图清晰度/手感与纯 GPU 120Hz 展开过渡的真机表现、iPhone Safari 全部真机项与实车路测均未验证 |
+| 关键优化已落地 | ① Canvas/弹簧动画组件按需启停 rAF；② `SevereEdgeGlow` 纯 GPU `opacity` 呼吸；③ 地图展开改用静态双羽化层 + 纯 CSS 合成线程 `transition`（零每帧 JS rAF 与 `mask-image` 重绘）+ `touch-action: none`；④ 稳定 key 的 GPU 推入/弹出切页堆栈；⑤ `SpeedGauge` 横杠→车速平滑过渡；⑥ 静态缓存分层 |
+| 验证状态 | 【代码确认】`web/server` 与 `web/client` `typecheck` + `build` 零错误，全量零密钥/零 IP/零个人路径/目录隔离核验通过；【单测确认】61/61 绿（server 10 + client 51）；【公网部署确认】Linux VPS + systemd + Caddy 自动 HTTPS 跑通 `/api/health`、`/api/config` 与 `/_AMapService/*`；【Android Chrome 真机实测确认】高德 2.0 清晰度/颜值达标、小地图与大地图比例尺一致、首次展开零空白、贴屏拖动 120Hz、纯 CSS 展开过渡略有改善但离手受 Android LTPO/ROM 刷新率策略限制（`WEB-B13`）；【未验证】iPhone Safari/PWA 真机全部项与实车路测（`WEB-R01`~`WEB-R05`）均未验证 |
 
 ---
 
-## 3. 下一阶段待办（M4 后半段）
+## 3. 后续待办（待具备条件时启动）
 
-1. **M4 已拍板约束（2026-12-11 用户确认）**：
-   - **WQ-04 部署模板**：仅提供 **Caddy + Node.js systemd 直接运行模板**（最轻量，不建 Docker Compose）——已落地 `web/deploy/`（公网实测【未验证】）；
-   - **WQ-07 根文档互链**：M4 **暂不动根 `README.md` 与 `project-docs/`**（保持 100% 隔离在 `web/` 内），待公网部署并用 iPhone 真机验收完成后再补互链。
-2. **M4 剩余待办**：
-   - 经用户确认后执行 `web/` 的 Git 提交（仅提交 `web/`，不触碰工作区外其他文件）；
-   - 协助在用户公网 HTTPS 服务器按 `web/deploy/DEPLOY.md` 上线，并用 iPhone Safari / 主屏幕 PWA 完成 `BUG_TRACKER.md` §2.1 真机模拟验收（`WEB-V01`~`WEB-V05`），随后回写 `web/docs/` 证据状态（实车项 `WEB-R01`~`WEB-R05` 在有车前一律维持【未验证】）。
+1. **已坚守约束（2026-12-11 用户确认）**：
+   - **WQ-04 部署模板**：仅维护 **Caddy + Node.js systemd 直接运行模板**（不含 Docker Compose），已在真实公网 Ubuntu VPS 验证上线；
+   - **WQ-07 根文档互链**：继续**不动根 `README.md` 与 `project-docs/`**（100% 隔离在 `web/` 内），待未来拿到 iPhone 真机验收完成后再补互链。
+2. **后续节点**：
+   - **有 iOS 设备后**：在 iPhone Safari / 主屏幕 PWA 完成 `BUG_TRACKER.md` §2.1 真机模拟验收（`WEB-V01`~`WEB-V06`）并补齐根文档互链；
+   - **有车后**：在真实道路完成 `BUG_TRACKER.md` §2.2 实车验收（`WEB-R01`~`WEB-R05`），此前所有实车项一律维持【未验证】。
 
 ---
 

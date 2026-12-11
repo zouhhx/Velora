@@ -21,7 +21,7 @@
 | **WEB-B10 Web Audio 无法精细申请 `MAY_DUCK`** | ℹ️ 平台局限 | iOS Safari 播放零百离线 WAV 时可能暂停车机蓝牙/CarPlay 音乐而非像原生那样压低音量，属浏览器能力上限。 |
 | **WEB-B11 浏览器沙箱禁止读取手机已装 App 列表** | ⛔ 平台硬边界 | 无论 iOS Safari 还是 Android Chrome，网页均无权限枚举已安装导航软件；「去导航」在 iOS 提供 Apple 地图 / 高德 / 百度入口，在 Android 优先通过 `geo:` 由系统弹出已装导航选择器。 |
 | **WEB-B12 BMapGL 与 Android 原生 SDK 底图渲染引擎差异** | ℹ️ SDK 差异 | Android 原生百度 SDK 使用本地原生瓦片与内置 `theme 1/21`（灰白水印）；Web 端 `BMapGL` 由 WebGL 服务端瓦片渲染且无原生主题号，只能通过自定义 `styleJson` 贴近浅/深色配色，POI 图标样式、文字排版、LOD 显隐阈值与底部百度 Logo 水印样式无法做到 100% 像素等同。 |
-| **WEB-B13 WebGL 地图离手惯性滑行受浏览器 / LTPO 高刷策略限制** | ⛔ 平台硬边界 | 贴屏拖动触发系统 Touch Boost 可达 120Hz，离手后高德/百度 WebGL 地图内部 JS `rAF` 惯性滑行易被 Android LTPO / 浏览器自适应高刷降回 ~60Hz（iOS Safari 默认也会对 JS `rAF` 限 60fps），属浏览器与 WebGL 引擎固有上限。 |
+| **WEB-B13 WebGL 地图离手惯性滑行与离手动画受浏览器 / LTPO 高刷策略限制** | ⛔ 平台硬边界 | Android Chrome 真机实测确认：贴屏拖动触发系统 Touch Boost 可达 120Hz，但离手后高德 WebGL 内部 JS `rAF` 惯性滑行会降回 ~60Hz；即使将展开/收起过渡改为纯 CSS 合成线程 `transition`，离手帧率也仅略有改善（受 Android LTPO / 机型 ROM 对浏览器离手刷新率调度限制；iOS Safari 默认亦对 JS `rAF` 限 60fps）。 |
 
 ---
 
@@ -38,7 +38,7 @@
 | **WEB-V03 零百加速模拟流程与 5 音色离线试听** | 🟡 待真机验证（桌面模拟已通） | 自动待命、60/100 离线 WAV 解码与点击解锁后零延迟播放（默认冰糖）、历史展开与单删二次确认、断网后 PWA 离线可用 |
 | **WEB-V04 Screen Wake Lock 常亮与切后台恢复** | 🟡 待真机验证 | iPhone（iOS 16.4+）常亮生效、锁屏或切微信后返回前台自动续锁并清理陈旧道路快照 |
 | **WEB-V05 加速度计辅助权限弹窗** | 🟡 待真机验证 | iPhone 开启/拒绝 `DeviceMotionEvent.requestPermission()` 时的状态联动与降级无报错 |
-| **WEB-V06 切页转场与小地图/展开大地图及「去导航」** | 🟡 待真机验证 | GPU 推入/弹出切页流畅度、纯 GPU 静态双羽化层 120Hz 展开过渡、高德 JS API 2.0 高分屏清晰度/浅深色底图/路况/归中与拖动双指缩放手感、Android `geo:` 与 iOS 地图外跳 |
+| **WEB-V06 切页转场与小地图/展开大地图及「去导航」** | 🟡 Android Chrome 已初验，iPhone Safari【未验证】 | Android Chrome 真机已确认：高德 2.0 高分屏清晰度达标、统一相机高度比例尺一致、首次展开零空白、贴屏拖动 120Hz、纯 CSS 展开过渡略有改善（离手帧率受 `WEB-B13` 限制）；iPhone Safari 安全区/羽化/「去导航」外跳与完整路况/深色模式待 iOS 真机验证 |
 
 ### 2.2 真实道路 / 实车路测（P0，当前无车【未验证】）
 
