@@ -1,24 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_MAP_ZOOM, detailMapZoom } from '../ui/components/BaiduMapView';
+import { MAP_DEFAULT_ZOOM } from '../ui/components/BaiduMapView';
 import { buildMapFeatherMask } from '../ui/components/MapTransitionLayer';
 import { buildExternalNavOptions, detectNavPlatform } from './externalNav';
 
 describe('Android-parity map zoom, feather mask, and external nav schemes', () => {
-  it('preserves visual map scale between portrait corner (0.38) and expanded detail view', () => {
-    expect(HOME_MAP_ZOOM).toBe(18.6);
-    expect(detailMapZoom(0.38)).toBeCloseTo(17.204, 3);
-    expect(Math.pow(2, HOME_MAP_ZOOM - detailMapZoom(0.38))).toBeCloseTo(1 / 0.38, 4);
-    expect(detailMapZoom(1)).toBeCloseTo(18.6, 6);
+  it('uses a single unified clean-LOD camera zoom across mini-map and expanded map', () => {
+    expect(MAP_DEFAULT_ZOOM).toBeCloseTo(17.2, 3);
   });
 
-  it('computes Android DstOut-equivalent feather mask and drops it when fully expanded', () => {
+  it('computes progressive outer feather reveal mask and drops it when fully expanded', () => {
     const portraitCollapsed = buildMapFeatherMask(1, false);
-    expect(portraitCollapsed).toContain('rgba(0,0,0,0.0000) 0%');
-    expect(portraitCollapsed).toContain('rgba(0,0,0,0.5000) 13%');
-    expect(portraitCollapsed).toContain('rgba(0,0,0,0.5000) 90%');
+    expect(portraitCollapsed).toContain('rgba(0,0,0,0) 62.000%');
+    expect(portraitCollapsed).toContain('rgba(0,0,0,0.5) 67.000%');
+    expect(portraitCollapsed).toContain('#000 78.000%');
+    expect(portraitCollapsed).toContain('#000 29.600%');
+    expect(portraitCollapsed).toContain('rgba(0,0,0,0) 38.000%');
+
+    const portraitMid = buildMapFeatherMask(0.5, false);
+    expect(portraitMid).toContain('rgba(0,0,0,0) 31.000%');
+    expect(portraitMid).toContain('rgba(0,0,0,0) 69.000%');
 
     const landscapeCollapsed = buildMapFeatherMask(1, true);
     expect(landscapeCollapsed).toContain('to right');
+    expect(landscapeCollapsed).toContain('50.000%');
     expect(landscapeCollapsed).not.toContain('to bottom');
 
     expect(buildMapFeatherMask(0, false)).toBe('none');

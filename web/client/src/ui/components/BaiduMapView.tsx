@@ -3,16 +3,11 @@ import { haversineM, wgs84ToBd09 } from '../../domain/coordUtil';
 import type { SlmColors } from '../theme/tokens';
 import { MapBackdrop } from './MapBackdrop';
 
-// Calibrated for BMapGL WebGL LOD parity with Android native SDK:
-// Portrait corner map renders at zoom 18.6 downscaled by 0.38 -> detail zoom = 18.6 + log2(0.38) = 17.204
-// Keeping both above BMapGL's z17 detail threshold prevents campus/internal roads from disappearing
-// on expand while keeping on-screen ground scale mathematically identical (2^1.396 = 1 / 0.38).
-export const HOME_MAP_ZOOM = 18.6;
-
-export function detailMapZoom(homeScale: number): number {
-  const safeScale = Math.max(0.1, Math.min(2, homeScale));
-  return HOME_MAP_ZOOM + Math.log2(safeScale);
-}
+// Unified camera height for both home corner mini-map and expanded full map:
+// stays in BMapGL's clean main-road LOD tier (no cluttered dorm/POI labels),
+// eliminates zoom/LOD jumps on expand/collapse, and pairs with 100%x100% full-viewport
+// WebGL rendering so all tiles are pre-rendered before the very first tap.
+export const MAP_DEFAULT_ZOOM = 17.2;
 
 interface BMapGLPoint {
   lng: number;
@@ -78,8 +73,7 @@ declare global {
 
 /**
  * Clean light BMapGL palette tuned to closely match Android Baidu SDK theme 1:
- * cool off-white land, soft grey-blue highways (replacing loud yellow),
- * crisp white roads, subtle neutral campus areas, and soft mint parks.
+ * cool off-white land, crisp white roads, subtle neutral campus areas, and soft mint parks.
  */
 const VELORA_LIGHT_MAP_STYLE = [
   { featureType: 'background', elementType: 'geometry', stylers: { color: '#f4f5f7ff' } },
@@ -196,7 +190,6 @@ export interface BaiduMapViewProps {
   accuracyM: number;
   expanded: boolean;
   interactive: boolean;
-  homeScale: number;
   landscape: boolean;
   darkMap: boolean;
   trafficEnabled: boolean;
@@ -213,7 +206,6 @@ export function BaiduMapView({
   accuracyM,
   expanded,
   interactive,
-  homeScale,
   landscape,
   darkMap,
   trafficEnabled,
@@ -227,13 +219,9 @@ export function BaiduMapView({
   const initializedPosRef = useRef(false);
   const lastFollowedPosRef = useRef<{ lat: number; lng: number } | null>(null);
   const userDetachedRef = useRef(false);
+  const revealCleanupRef = useRef<(() => void) | null>(null);
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
-  const expandedRef = useRef(expanded);
-  expandedRef.current = expanded;
-  const detailZoom = detailMapZoom(homeScale);
-  const detailZoomRef = useRef(detailZoom);
-  detailZoomRef.current = detailZoom;
   const posRef = useRef({ hasPosition, latitude, longitude });
   posRef.current = { hasPosition, latitude, longitude };
 
@@ -260,7 +248,7 @@ export function BaiduMapView({
     };
   }, [ak, hasAk]);
 
-  // Instantiate BMapGL Map once SDK is ready
+  // Instantiate BMapGL Map at full 100%x100% viewport once SDK is ready
   useEffect(() => {
     const container = hostRef.current;
     const BMapGL = bmapNsRef.current;
@@ -274,15 +262,16 @@ export function BaiduMapView({
     initializedPosRef.current = false;
     userDetachedRef.current = false;
 
-    const handleDragStart = () => {
+    const handleUserCameraChange = () => {
       if (interactiveRef.current) {
         userDetachedRef.current = true;
       }
     };
-    map.addEventListener('dragstart', handleDragStart);
+    map.addEventListener('dragstart', handleUserCameraChange);
+    map.addEventListener('zoomstart', handleUserCameraChange);
 
-    // Seed neutrally (kept opacity 0 until first real position arrives)
-    map.centerAndZoom(new BMapGL.Point(118.7969, 32.0603), HOME_MAP_ZOOM);
+    // Seed neutrally at unified zoom (kept opacity 0 until first real position & tiles load)
+    map.centerAndZoom(new BMapGL.Point(118.7969, 32.0603), MAP_DEFAULT_ZOOM);
     map.setTilt(0);
     map.setHeading(0);
     map.disableDragging();
@@ -296,8 +285,11 @@ export function BaiduMapView({
     }
 
     return () => {
+      revealCleanupRef.current?.();
+      revealCleanupRef.current = null;
       try {
-        map.removeEventListener('dragstart', handleDragStart);
+        map.removeEventListener('dragstart', handleUserCameraChange);
+        map.removeEventListener('zoomstart', handleUserCameraChange);
         map.destroy?.();
       } catch {
         // Ignore SDK teardown exceptions
@@ -349,26 +341,24 @@ export function BaiduMapView({
     }
   }, [interactive, sdkReady]);
 
-  // Sync zoom cleanly between corner preview (18.6) and expanded detail (18.6 + log2(homeScale))
-  // without competing panTo calls interrupting BMapGL zoom transitions.
+  // Keep camera untouched during normal expand/collapse (identical 17.2 height);
+  // only restore center & default zoom on collapse if the user manually panned/zoomed.
   useEffect(() => {
     const map = mapRef.current;
     const BMapGL = bmapNsRef.current;
     if (!map || !BMapGL || !initializedPosRef.current) return;
-    const curPos = posRef.current;
-    if (!expanded) {
-      const wasDetached = userDetachedRef.current;
+    if (!expanded && userDetachedRef.current) {
       userDetachedRef.current = false;
-      if (wasDetached && curPos.hasPosition) {
+      const curPos = posRef.current;
+      if (curPos.hasPosition) {
         const bd = wgs84ToBd09(curPos.latitude, curPos.longitude);
-        map.centerAndZoom(new BMapGL.Point(bd.lng, bd.lat), HOME_MAP_ZOOM);
+        lastFollowedPosRef.current = { lat: curPos.latitude, lng: curPos.longitude };
+        map.centerAndZoom(new BMapGL.Point(bd.lng, bd.lat), MAP_DEFAULT_ZOOM);
       } else {
-        map.setZoom(HOME_MAP_ZOOM);
+        map.setZoom(MAP_DEFAULT_ZOOM);
       }
-    } else {
-      map.setZoom(detailZoom);
     }
-  }, [expanded, detailZoom, sdkReady]);
+  }, [expanded, sdkReady]);
 
   // Sync traffic layer (strictly off when collapsed on home screen)
   useEffect(() => {
@@ -413,8 +403,28 @@ export function BaiduMapView({
     if (!initializedPosRef.current) {
       initializedPosRef.current = true;
       lastFollowedPosRef.current = { lat: latitude, lng: longitude };
-      map.centerAndZoom(pt, expandedRef.current ? detailZoomRef.current : HOME_MAP_ZOOM);
-      setMapRevealed(true);
+
+      revealCleanupRef.current?.();
+      let revealed = false;
+      const finishReveal = () => {
+        if (revealed) return;
+        revealed = true;
+        cleanup();
+        setMapRevealed(true);
+      };
+      const timerId = window.setTimeout(finishReveal, 450);
+      const cleanup = () => {
+        window.clearTimeout(timerId);
+        try {
+          map.removeEventListener('tilesloaded', finishReveal);
+        } catch {
+          // Ignore listener removal errors
+        }
+      };
+      revealCleanupRef.current = cleanup;
+
+      map.addEventListener('tilesloaded', finishReveal);
+      map.centerAndZoom(pt, MAP_DEFAULT_ZOOM);
       return;
     }
 
@@ -439,7 +449,7 @@ export function BaiduMapView({
     const bd = wgs84ToBd09(curPos.latitude, curPos.longitude);
     const pt = new BMapGL.Point(bd.lng, bd.lat);
     lastFollowedPosRef.current = { lat: curPos.latitude, lng: curPos.longitude };
-    map.centerAndZoom(pt, detailZoomRef.current);
+    map.centerAndZoom(pt, MAP_DEFAULT_ZOOM);
   }, [recenterKey]);
 
   return (

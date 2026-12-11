@@ -33,18 +33,31 @@ export interface MapTransitionLayerProps {
 }
 
 /**
- * Computes CSS mask-image reproducing Android CruiseScreen.kt DstOut edge fade:
- * Horizontal: 0% transparent -> 13% 50% -> 42% opaque
- * Vertical (portrait): 78% opaque -> 90% 50% -> 100% transparent
+ * Computes progressive CSS mask-image on the full-viewport outer wrapper so the
+ * top-right feathered mini-map smoothly unveils to full screen while the inner
+ * BMapGL canvas stays 100%x100% (scale 1.0) at all times.
+ *
+ * At fadeAlpha = 1 (collapsed portrait):
+ *   visible right corner x in [62%..100%] (feathered 62%->78%), y in [0%..38%] (feathered 29.6%->38%).
+ * At fadeAlpha = 0 (expanded): returns 'none' (zero mask compositing cost).
  */
 export function buildMapFeatherMask(fadeAlpha: number, landscape: boolean): string {
   const a = Math.max(0, Math.min(1, fadeAlpha));
   if (a <= 0.001) return 'none';
-  const edge = (1 - a).toFixed(4);
-  const mid = (1 - 0.5 * a).toFixed(4);
-  const horiz = `linear-gradient(to right, rgba(0,0,0,${edge}) 0%, rgba(0,0,0,${mid}) 13%, #000 42%, #000 100%)`;
-  if (landscape) return horiz;
-  const vert = `linear-gradient(to bottom, #000 0%, #000 78%, rgba(0,0,0,${mid}) 90%, rgba(0,0,0,${edge}) 100%)`;
+  if (landscape) {
+    const hStart = (50 * a).toFixed(3);
+    const hMid = (56.5 * a).toFixed(3);
+    const hEnd = (71 * a).toFixed(3);
+    return `linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,0) ${hStart}%, rgba(0,0,0,0.5) ${hMid}%, #000 ${hEnd}%, #000 100%)`;
+  }
+  const hStart = (62 * a).toFixed(3);
+  const hMid = (67 * a).toFixed(3);
+  const hEnd = (78 * a).toFixed(3);
+  const vStart = (100 - 70.4 * a).toFixed(3);
+  const vMid = (100 - 65.8 * a).toFixed(3);
+  const vEnd = (100 - 62 * a).toFixed(3);
+  const horiz = `linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,0) ${hStart}%, rgba(0,0,0,0.5) ${hMid}%, #000 ${hEnd}%, #000 100%)`;
+  const vert = `linear-gradient(to bottom, #000 0%, #000 ${vStart}%, rgba(0,0,0,0.5) ${vMid}%, rgba(0,0,0,0) ${vEnd}%, rgba(0,0,0,0) 100%)`;
   return `${horiz}, ${vert}`;
 }
 
@@ -62,6 +75,7 @@ export function MapTransitionLayer({
   onOpenSettings,
 }: MapTransitionLayerProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const maskLayerRef = useRef<HTMLDivElement | null>(null);
   const mapLayerRef = useRef<HTMLDivElement | null>(null);
   const cruiseLayerRef = useRef<HTMLDivElement | null>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -94,7 +108,6 @@ export function MapTransitionLayer({
   }, []);
 
   const landscape = viewport.width > viewport.height;
-  const homeScale = landscape ? 1 : 0.38;
 
   const animRef = useRef({
     progress: mapExpanded ? 1 : 0,
@@ -104,14 +117,12 @@ export function MapTransitionLayer({
     pressVel: 0,
     targetPress: 1,
     landscape,
-    homeScale,
   });
 
   useEffect(() => {
     const a = animRef.current;
     a.targetProgress = mapExpanded ? 1 : 0;
     a.landscape = landscape;
-    a.homeScale = homeScale;
     if (!mapExpanded) {
       setMapSettled(false);
       setShowNavPicker(false);
@@ -124,7 +135,7 @@ export function MapTransitionLayer({
       setMapSettled(mapExpanded);
     }
     wakeRef.current?.();
-  }, [mapExpanded, landscape, homeScale]);
+  }, [mapExpanded, landscape]);
 
   useEffect(() => {
     let rafId: number | null = null;
@@ -133,30 +144,39 @@ export function MapTransitionLayer({
     const applyVisuals = () => {
       const a = animRef.current;
       const p = Math.max(0, Math.min(1, a.progress));
+      const fadeAlpha = 1 - p;
       const press = p < 0.05 ? a.pressScale : 1;
 
+      const maskEl = maskLayerRef.current;
+      if (maskEl) {
+        const mask = buildMapFeatherMask(fadeAlpha, a.landscape);
+        maskEl.style.maskImage = mask;
+        maskEl.style.webkitMaskImage = mask;
+        if (mask === 'none') {
+          maskEl.style.maskComposite = '';
+          (maskEl.style as CSSStyleDeclaration & { webkitMaskComposite?: string }).webkitMaskComposite = '';
+        } else if (!a.landscape) {
+          maskEl.style.maskComposite = 'intersect';
+          (maskEl.style as CSSStyleDeclaration & { webkitMaskComposite?: string }).webkitMaskComposite = 'source-in';
+        }
+        maskEl.style.transformOrigin = a.landscape ? '100% 50%' : '100% 0%';
+        maskEl.style.transform =
+          Math.abs(press - 1) > 0.0005 ? `scale(${press.toFixed(4)})` : 'none';
+      }
+
+      // Inner map stays 100%x100% (scale 1.0) at all times; pure GPU translate3d glides
+      // the blue location dot from top-right corner (81%, 19%) to center (50%, 50%).
       const mapEl = mapLayerRef.current;
       if (mapEl) {
-        if (a.landscape) {
-          mapEl.style.transformOrigin = '100% 50%';
-          const tx = (1 - p) * 50;
-          mapEl.style.transform = `translate3d(${tx.toFixed(3)}%, 0, 0) scale(${press.toFixed(4)})`;
+        if (fadeAlpha <= 0.0005) {
+          mapEl.style.transform = 'none';
+        } else if (a.landscape) {
+          const tx = 25 * fadeAlpha;
+          mapEl.style.transform = `translate3d(${tx.toFixed(3)}%, 0, 0)`;
         } else {
-          mapEl.style.transformOrigin = '100% 0%';
-          const scale = (a.homeScale + (1 - a.homeScale) * p) * press;
-          mapEl.style.transform = `scale(${scale.toFixed(5)})`;
-        }
-
-        const fadeAlpha = 1 - p;
-        const mask = buildMapFeatherMask(fadeAlpha, a.landscape);
-        mapEl.style.maskImage = mask;
-        mapEl.style.webkitMaskImage = mask;
-        if (mask === 'none') {
-          mapEl.style.maskComposite = '';
-          (mapEl.style as CSSStyleDeclaration & { webkitMaskComposite?: string }).webkitMaskComposite = '';
-        } else if (!a.landscape) {
-          mapEl.style.maskComposite = 'intersect';
-          (mapEl.style as CSSStyleDeclaration & { webkitMaskComposite?: string }).webkitMaskComposite = 'source-in';
+          const tx = 31 * fadeAlpha;
+          const ty = -31 * fadeAlpha;
+          mapEl.style.transform = `translate3d(${tx.toFixed(3)}%, ${ty.toFixed(3)}%, 0)`;
         }
       }
 
@@ -263,32 +283,42 @@ export function MapTransitionLayer({
         overflow: 'hidden',
       }}
     >
-      {/* Persistent single map layer: shrinks into top-right corner on home, expands smoothly to full screen */}
+      {/* Outer feathered reveal wrapper + inner 100%x100% persistent map layer (zero CSS scale) */}
       <div
-        ref={mapLayerRef}
+        ref={maskLayerRef}
         style={{
           position: 'absolute',
           inset: 0,
+          overflow: 'hidden',
           willChange: 'transform',
+          pointerEvents: mapExpanded ? 'auto' : 'none',
           zIndex: 1,
         }}
       >
-        <BaiduMapView
-          ak={browserMapAk}
-          latitude={gpsSample.latitude}
-          longitude={gpsSample.longitude}
-          hasPosition={hasPosition}
-          follow={cruiseState.showCruiseData}
-          accuracyM={gpsSample.accuracyM}
-          expanded={mapExpanded}
-          interactive={mapSettled}
-          homeScale={homeScale}
-          landscape={landscape}
-          darkMap={darkMap}
-          trafficEnabled={trafficEnabled}
-          recenterKey={recenterKey}
-          colors={colors}
-        />
+        <div
+          ref={mapLayerRef}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            willChange: 'transform',
+          }}
+        >
+          <BaiduMapView
+            ak={browserMapAk}
+            latitude={gpsSample.latitude}
+            longitude={gpsSample.longitude}
+            hasPosition={hasPosition}
+            follow={cruiseState.showCruiseData}
+            accuracyM={gpsSample.accuracyM}
+            expanded={mapExpanded}
+            interactive={mapSettled}
+            landscape={landscape}
+            darkMap={darkMap}
+            trafficEnabled={trafficEnabled}
+            recenterKey={recenterKey}
+            colors={colors}
+          />
+        </div>
       </div>
 
       {/* Home Cruise Layer + top-right borderless map hit-box */}

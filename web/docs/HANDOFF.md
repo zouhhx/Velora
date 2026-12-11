@@ -8,7 +8,7 @@
 
 ## 1. 一句话现状
 
-Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M0–M3、M4 部署模板与公网 HTTPS 首次跑通**，并最新落地了 **GPU 推入/弹出切页转场、纯 GPU `SevereEdgeGlow` 红光、1:1 复刻 Android 右上角羽化小地图 → 临界阻尼弹簧展开大地图（`0.38` 缩放到 `16.604` 比例尺连贯、`BMapGL` 活地图 + 蓝点 + 路况 + 归中 + `MapBackdrop` 降级）与顶栏「去导航」原生 App 外跳**；`web/server`（9/9）与 `web/client`（51/51）合计 **60 项单测全绿**；**本批地图/切页改动部署后的手机真机验收、iPhone Safari 真机验收及全部实车道路验证均仍处于【未验证】**。
+Web 端（iPhone Safari 优先 / 兼顾 Android 浏览器与 PWA）已完成 **M0–M3、M4 部署模板与公网 HTTPS 首次跑通**，并最新落地了 **GPU 推入/弹出切页转场、纯 GPU `SevereEdgeGlow` 红光、右上角羽化小地图 → 临界阻尼弹簧展开大地图（统一 `17.2` 相机高度 + 始终全尺寸 WebGL 画布纯 GPU 平移与外层羽化遮罩、`BMapGL` 活地图 + 蓝点 + 路况 + 归中 + `tilesloaded` 淡入）与顶栏「去导航」原生 App 外跳**；`web/server`（9/9）与 `web/client`（51/51）合计 **60 项单测全绿**；**本批零跳变展开修复部署后的手机真机验收、iPhone Safari 真机验收及全部实车道路验证均仍处于【未验证】**。
 
 ---
 
