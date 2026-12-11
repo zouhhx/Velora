@@ -12,7 +12,6 @@ import {
   type SlmColors,
   hexWithAlpha,
   prefersReducedMotion,
-  stepSpring,
 } from '../theme/tokens';
 import { AMapView } from './AMapView';
 import { BaiduMapView } from './BaiduMapView';
@@ -51,7 +50,7 @@ export function computeMapRevealTransforms(progress: number, landscape: boolean)
   const a = 1 - p;
   if (a <= 0.0005) {
     return {
-      mapTransform: 'none',
+      mapTransform: 'translate3d(0%, 0%, 0)',
       leftCurtainTransform: landscape ? 'translate3d(-73%, 0, 0)' : 'translate3d(-82%, 0, 0)',
       bottomCurtainTransform: 'translate3d(0, 74%, 0)',
       curtainOpacity: 0,
@@ -89,18 +88,13 @@ export function MapTransitionLayer({
   onOpenSettings,
 }: MapTransitionLayerProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const mapWrapperRef = useRef<HTMLDivElement | null>(null);
-  const mapLayerRef = useRef<HTMLDivElement | null>(null);
-  const leftCurtainRef = useRef<HTMLDivElement | null>(null);
-  const bottomCurtainRef = useRef<HTMLDivElement | null>(null);
-  const cruiseLayerRef = useRef<HTMLDivElement | null>(null);
-  const wakeRef = useRef<(() => void) | null>(null);
 
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
     height: typeof window !== 'undefined' ? window.innerHeight : 844,
   }));
-  const [mapSettled, setMapSettled] = useState(false);
+  const [mapSettled, setMapSettled] = useState(mapExpanded);
+  const [cornerPressed, setCornerPressed] = useState(false);
   const [recenterKey, setRecenterKey] = useState(0);
   const [showNavPicker, setShowNavPicker] = useState(false);
 
@@ -124,149 +118,27 @@ export function MapTransitionLayer({
   }, []);
 
   const landscape = viewport.width > viewport.height;
-
-  const animRef = useRef({
-    progress: mapExpanded ? 1 : 0,
-    progressVel: 0,
-    targetProgress: mapExpanded ? 1 : 0,
-    pressScale: 1,
-    pressVel: 0,
-    targetPress: 1,
-    landscape,
-  });
+  const reducedMotion = prefersReducedMotion();
 
   useEffect(() => {
-    const a = animRef.current;
-    a.targetProgress = mapExpanded ? 1 : 0;
-    a.landscape = landscape;
     if (!mapExpanded) {
       setMapSettled(false);
       setShowNavPicker(false);
+      setCornerPressed(false);
+      return;
     }
-    if (prefersReducedMotion()) {
-      a.progress = a.targetProgress;
-      a.progressVel = 0;
-      a.pressScale = 1;
-      a.pressVel = 0;
-      setMapSettled(mapExpanded);
+    if (reducedMotion) {
+      setMapSettled(true);
+      return;
     }
-    wakeRef.current?.();
-  }, [mapExpanded, landscape]);
+    // Fallback timer in case onTransitionEnd is skipped (e.g., backgrounded tab)
+    const timer = window.setTimeout(() => setMapSettled(true), 590);
+    return () => window.clearTimeout(timer);
+  }, [mapExpanded, reducedMotion]);
 
-  useEffect(() => {
-    let rafId: number | null = null;
-    let lastTs = performance.now();
-
-    const applyVisuals = () => {
-      const a = animRef.current;
-      const p = Math.max(0, Math.min(1, a.progress));
-      const press = p < 0.05 ? a.pressScale : 1;
-      const t = computeMapRevealTransforms(p, a.landscape);
-
-      const wrapperEl = mapWrapperRef.current;
-      if (wrapperEl) {
-        wrapperEl.style.transformOrigin = a.landscape ? '100% 50%' : '100% 0%';
-        wrapperEl.style.transform =
-          Math.abs(press - 1) > 0.0005 ? `scale(${press.toFixed(4)})` : 'none';
-      }
-
-      // Inner map stays 100%x100% (scale 1.0) at all times; pure GPU translate3d glides
-      // the blue location dot from top-right corner (81%, 19%) to center (50%, 50%).
-      const mapEl = mapLayerRef.current;
-      if (mapEl) {
-        mapEl.style.transform = t.mapTransform;
-      }
-
-      const curtainVisible = t.curtainOpacity > 0.002;
-      const leftEl = leftCurtainRef.current;
-      if (leftEl) {
-        leftEl.style.transform = t.leftCurtainTransform;
-        leftEl.style.opacity = t.curtainOpacity.toFixed(4);
-        leftEl.style.visibility = curtainVisible ? 'visible' : 'hidden';
-      }
-
-      const bottomEl = bottomCurtainRef.current;
-      if (bottomEl) {
-        bottomEl.style.transform = t.bottomCurtainTransform;
-        bottomEl.style.opacity = a.landscape ? '0' : t.curtainOpacity.toFixed(4);
-        bottomEl.style.visibility = !a.landscape && curtainVisible ? 'visible' : 'hidden';
-      }
-
-      const cruiseEl = cruiseLayerRef.current;
-      if (cruiseEl) {
-        const cruiseAlpha = Math.max(0, Math.min(1, 1 - p * 1.15));
-        const cruiseScale = 1 - 0.02 * p;
-        cruiseEl.style.opacity = cruiseAlpha.toFixed(4);
-        cruiseEl.style.transform = `scale(${cruiseScale.toFixed(4)})`;
-        cruiseEl.style.visibility = cruiseAlpha > 0.002 ? 'visible' : 'hidden';
-      }
-    };
-
-    const tick = (now: number) => {
-      rafId = null;
-      const dtSec = Math.max(0, Math.min(0.05, (now - lastTs) / 1000));
-      lastTs = now;
-      const a = animRef.current;
-      const reduced = prefersReducedMotion();
-
-      let pSettled = true;
-      let pressSettled = true;
-
-      if (!reduced) {
-        const nextP = stepSpring(
-          a.progress,
-          a.progressVel,
-          a.targetProgress,
-          SLM_MOTION.mapTransitionSpring,
-          dtSec,
-        );
-        a.progress = nextP.value;
-        a.progressVel = nextP.velocity;
-        pSettled = nextP.settled;
-
-        const nextPress = stepSpring(
-          a.pressScale,
-          a.pressVel,
-          a.targetPress,
-          SLM_MOTION.pressSpring,
-          dtSec,
-        );
-        a.pressScale = nextPress.value;
-        a.pressVel = nextPress.velocity;
-        pressSettled = nextPress.settled;
-      }
-
-      applyVisuals();
-
-      if (pSettled && a.targetProgress === 1) {
-        setMapSettled(true);
-      }
-
-      if (!pSettled || !pressSettled) {
-        rafId = window.requestAnimationFrame(tick);
-      }
-    };
-
-    const wake = () => {
-      if (rafId !== null) return;
-      lastTs = performance.now();
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    wakeRef.current = wake;
-    applyVisuals();
-    wake();
-
-    return () => {
-      wakeRef.current = null;
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-    };
-  }, []);
-
-  const setCornerPressed = (pressed: boolean) => {
-    if (mapExpanded || prefersReducedMotion()) return;
-    animRef.current.targetPress = pressed ? 0.985 : 1;
-    wakeRef.current?.();
+  const setCornerPressedSafe = (pressed: boolean) => {
+    if (mapExpanded || reducedMotion) return;
+    setCornerPressed(pressed);
   };
 
   const hasPosition = gpsHasPosition(gpsSample);
@@ -284,6 +156,22 @@ export function MapTransitionLayer({
   const over = cruiseState.showSpeed && (cruiseState.overSpeed === 'OVER' || cruiseState.overSpeed === 'SEVERE');
   const hasValidLimit = cruiseState.limit !== null && cruiseState.limit > 0;
   const useAmap = amapConfigured && amapJsKey.trim().length > 0;
+  const reveal = computeMapRevealTransforms(mapExpanded ? 1 : 0, landscape);
+
+  const mapTransformTransition = reducedMotion
+    ? 'none'
+    : 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)';
+  const curtainTransition = reducedMotion
+    ? 'none'
+    : 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)';
+  const cruiseTransition = reducedMotion
+    ? 'none'
+    : mapExpanded
+      ? 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out'
+      : 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms cubic-bezier(0.22, 1, 0.36, 1)';
+  const pressTransition = reducedMotion
+    ? 'none'
+    : 'transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1)';
 
   const leftCurtainBg = useMemo(() => {
     const bg = colors.bg;
@@ -315,22 +203,30 @@ export function MapTransitionLayer({
     >
       {/* Full-viewport 100%x100% persistent map layer (zero CSS scale; pointer-events none when collapsed) */}
       <div
-        ref={mapWrapperRef}
         style={{
           position: 'absolute',
           inset: 0,
           overflow: 'hidden',
           willChange: 'transform',
+          transformOrigin: landscape ? '100% 50%' : '100% 0%',
+          transform: !mapExpanded && cornerPressed ? 'scale(0.985)' : 'scale(1)',
+          transition: pressTransition,
           pointerEvents: mapExpanded ? 'auto' : 'none',
           zIndex: 1,
         }}
       >
         <div
-          ref={mapLayerRef}
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && e.propertyName === 'transform' && mapExpanded) {
+              setMapSettled(true);
+            }
+          }}
           style={{
             position: 'absolute',
             inset: 0,
             willChange: 'transform',
+            transform: reveal.mapTransform,
+            transition: mapTransformTransition,
           }}
         >
           {useAmap ? (
@@ -369,9 +265,8 @@ export function MapTransitionLayer({
         </div>
       </div>
 
-      {/* Static pre-rasterized feathered curtains (GPU translate3d + opacity only, 0 per-frame repaint) */}
+      {/* Static pre-rasterized feathered curtains driven purely by compositor-thread CSS transitions */}
       <div
-        ref={leftCurtainRef}
         aria-hidden="true"
         style={{
           position: 'absolute',
@@ -380,11 +275,13 @@ export function MapTransitionLayer({
           pointerEvents: 'none',
           willChange: 'transform, opacity',
           contain: 'strict',
+          transform: reveal.leftCurtainTransform,
+          opacity: reveal.curtainOpacity,
+          transition: curtainTransition,
           zIndex: 5,
         }}
       />
       <div
-        ref={bottomCurtainRef}
         aria-hidden="true"
         style={{
           position: 'absolute',
@@ -393,19 +290,24 @@ export function MapTransitionLayer({
           pointerEvents: 'none',
           willChange: 'transform, opacity',
           contain: 'strict',
+          transform: reveal.bottomCurtainTransform,
+          opacity: landscape ? 0 : reveal.curtainOpacity,
+          transition: curtainTransition,
           zIndex: 5,
         }}
       />
 
       {/* Home Cruise Layer + top-right borderless map hit-box */}
       <div
-        ref={cruiseLayerRef}
         style={{
           position: 'absolute',
           inset: 0,
           zIndex: 10,
           pointerEvents: mapExpanded ? 'none' : 'auto',
           willChange: 'transform, opacity',
+          opacity: mapExpanded ? 0 : 1,
+          transform: mapExpanded ? 'scale(0.98)' : 'scale(1)',
+          transition: cruiseTransition,
         }}
       >
         {landscape ? (
@@ -423,12 +325,12 @@ export function MapTransitionLayer({
         <button
           type="button"
           aria-label="展开地图"
-          onPointerDown={() => setCornerPressed(true)}
-          onPointerUp={() => setCornerPressed(false)}
-          onPointerCancel={() => setCornerPressed(false)}
-          onPointerLeave={() => setCornerPressed(false)}
+          onPointerDown={() => setCornerPressedSafe(true)}
+          onPointerUp={() => setCornerPressedSafe(false)}
+          onPointerCancel={() => setCornerPressedSafe(false)}
+          onPointerLeave={() => setCornerPressedSafe(false)}
           onClick={() => {
-            setCornerPressed(false);
+            setCornerPressedSafe(false);
             onExpandMap();
           }}
           style={{

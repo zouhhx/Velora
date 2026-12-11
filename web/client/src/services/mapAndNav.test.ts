@@ -24,7 +24,7 @@ describe('Map zoom, pure-GPU reveal curtains, and external nav schemes', () => {
     expect(portraitMid.curtainOpacity).toBeCloseTo(0.5, 4);
 
     const portraitExpanded = computeMapRevealTransforms(1, false);
-    expect(portraitExpanded.mapTransform).toBe('none');
+    expect(portraitExpanded.mapTransform).toBe('translate3d(0%, 0%, 0)');
     expect(portraitExpanded.curtainOpacity).toBe(0);
 
     const landscapeCollapsed = computeMapRevealTransforms(0, true);
